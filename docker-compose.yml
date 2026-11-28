@@ -14,7 +14,8 @@ services:
       - AI_MODE=${AI_MODE:-cached}
       - DEMO_MODE=${DEMO_MODE:-true}
       - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:-demo_session_secret_key_change_in_production_32b!}
-      - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:-demo_report_signing_key_secret_hmac256_change!}
+      - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:-}
+      - EXPORT_DIR=/app/exports
       - TEMP_WORKSPACE_DIR=/app/tmp_workspaces
       - FRONTEND_ORIGIN=http://localhost:5173
       - MAX_AI_RETRIES=2

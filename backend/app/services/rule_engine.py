@@ -5,6 +5,7 @@ from decimal import Decimal
 import duckdb
 import uuid
 
+from app.services.reconciliation import financial_source_findings
 from app.services.materializer import materialize_raw_to_canonical
 from app.services.validators.vin import validate_iso_3779_vin
 from app.services.validators.financials import validate_ro_line_sums, validate_gl_journals
@@ -72,6 +73,8 @@ def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) 
     # 7. RULE_TYPE_006: Types and date normalizations
     type_findings = validate_types_and_dates(conn, migration_id)
     all_findings.extend(type_findings)
+
+    all_findings.extend(financial_source_findings(conn, migration_id))
 
     # 8. Insert findings into DuckDB
     for f in all_findings:

@@ -6,6 +6,7 @@ from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, s
 from app.auth import require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.ingestion import (
     ingest_synthetic_bundle,
     ingest_csv_content,
@@ -40,7 +41,8 @@ async def upload_files(
         raise HTTPException(status_code=400, detail="No files provided.")
     
     mid = migration_id or f"MIG-{uuid.uuid4().hex[:8].upper()}"
-    conn = get_workspace_db(mid)
+    conn = active_workspace(mid) if migration_id else get_workspace_db(mid)
+    require_writable_workspace(conn, mid)
     
     staged_results = []
     for file in files:

@@ -101,7 +101,8 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
   const isGL = item.rule_id === 'RULE_GL_004';
   const requiresController = item.touches_money || item.tier === 3;
   const isMoneyBlocked = requiresController && !['controller', 'admin'].includes(userRole);
-  const canDecide = !isResolved && !isMoneyBlocked && userRole !== 'viewer';
+  const canDecide = !isResolved && !isMoneyBlocked && userRole !== 'viewer' && item.rule_id !== 'UNPARSEABLE_AMOUNT';
+  const canReject = canDecide && userRole !== 'specialist';
   const noteValid = note.trim().length >= 5;
   const isCorrecting = isGL && actionType === 'CONTROLLER_CORRECTING_ENTRY';
 
@@ -312,7 +313,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
               </button>
               <button
                 onClick={() => handleDecide('REJECTED')}
-                disabled={!canDecide || !noteValid || submitting}
+                disabled={!canReject || !noteValid || submitting}
                 data-reject
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold transition
                   bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#F87171]

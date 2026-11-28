@@ -9,7 +9,7 @@ import { MappingPage } from './pages/MappingPage';
 import { ValidationPage } from './pages/ValidationPage';
 import { DedupPage } from './pages/DedupPage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
-import { ReportPage } from './pages/Placeholders';
+import { ReportPage } from './pages/ReportPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();

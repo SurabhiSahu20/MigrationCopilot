@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.dedup import run_customer_deduplication
 
 router = APIRouter(prefix="/api/dedup", tags=["Deduplication"])
@@ -15,7 +16,10 @@ async def run_dedup(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
+    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 4:
+        raise HTTPException(409, "Run validation before deduplication.")
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_customers_%'").fetchone()[0]
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged customer tables found. Please ingest files first.")

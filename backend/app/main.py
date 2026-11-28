@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.formparsers import MultiPartParser
 from app.config import settings
 from app.routers import (
     auth_router,
@@ -11,8 +12,17 @@ from app.routers import (
     mapping_router,
     validation_router,
     dedup_router,
-    review_router
+    review_router,
+    report_router,
+    workspace_router,
 )
+
+# A zero spool threshold keeps multipart uploads in RAM on Starlette's
+# supported parser versions. Processing has no plaintext upload directory.
+if hasattr(MultiPartParser, "spool_max_size"):
+    MultiPartParser.spool_max_size = 0
+else:
+    MultiPartParser.max_file_size = 0
 
 app = FastAPI(
     title="Migration Copilot API",
@@ -44,6 +54,8 @@ app.include_router(mapping_router.router)
 app.include_router(validation_router.router)
 app.include_router(dedup_router.router)
 app.include_router(review_router.router)
+app.include_router(report_router.router)
+app.include_router(workspace_router.router)
 
 @app.get("/health")
 async def health_check():

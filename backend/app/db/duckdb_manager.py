@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS migrations (
     current_step INT NOT NULL DEFAULT 1,
     stale_from_step INT,
     status VARCHAR NOT NULL DEFAULT 'IN_PROGRESS',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    export_downloaded BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS mapping_proposals (
@@ -89,11 +90,18 @@ CREATE TABLE IF NOT EXISTS reconciliation_ledger (
     record_ref VARCHAR NOT NULL,
     tier INT NOT NULL,
     action VARCHAR NOT NULL,
-    legacy_amount DECIMAL(12, 2) DEFAULT 0.00,
-    verified_amount DECIMAL(12, 2) DEFAULT 0.00,
-    variance_amount DECIMAL(12, 2) DEFAULT 0.00,
+    legacy_amount DECIMAL(38, 2) DEFAULT 0.00,
+    verified_amount DECIMAL(38, 2) DEFAULT 0.00,
+    variance_amount DECIMAL(38, 2) DEFAULT 0.00,
     actor VARCHAR NOT NULL,
     logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS reconciliation_adjustments (
+    ledger_id VARCHAR NOT NULL,
+    money_field VARCHAR NOT NULL,
+    amount DECIMAL(38, 2) NOT NULL,
+    PRIMARY KEY (ledger_id, money_field)
 );
 
 CREATE TABLE IF NOT EXISTS signoff_records (
@@ -104,9 +112,9 @@ CREATE TABLE IF NOT EXISTS signoff_records (
     signed_by_user VARCHAR NOT NULL,
     signed_by_role VARCHAR NOT NULL,
     attestation_text VARCHAR NOT NULL,
-    total_legacy_dollars DECIMAL(12, 2) NOT NULL,
-    total_verified_dollars DECIMAL(12, 2) NOT NULL,
-    unexplained_dollars DECIMAL(12, 2) NOT NULL,
+    total_legacy_dollars DECIMAL(38, 2) NOT NULL,
+    total_verified_dollars DECIMAL(38, 2) NOT NULL,
+    unexplained_dollars DECIMAL(38, 2) NOT NULL,
     signed_at_utc TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -202,7 +210,7 @@ def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
     with _lock:
         if migration_id not in _active_workspaces:
             # Ephemeral in-memory database to prevent customer PII at rest
-            conn = duckdb.connect(":memory:")
+            conn = duckdb.connect(":memory:", config={"temp_directory": ""})
             conn.execute(SCHEMA_DDL)
             conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
             _active_workspaces[migration_id] = conn
@@ -224,3 +232,9 @@ def list_workspaces() -> list[str]:
     """List currently active in-memory migration workspaces."""
     with _lock:
         return list(_active_workspaces.keys())
+
+
+def find_workspace_db(migration_id: str) -> Optional[duckdb.DuckDBPyConnection]:
+    """Look up an active workspace without recreating wiped state."""
+    with _lock:
+        return _active_workspaces.get(migration_id)

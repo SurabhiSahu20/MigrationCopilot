@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.rule_engine import run_deterministic_rules
 
 router = APIRouter(prefix="/api/validation", tags=["Validation Engine"])
@@ -15,7 +16,10 @@ async def run_validation(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Execute 100% row scan across all deterministic validation rules."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
+    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 3:
+        raise HTTPException(409, "Run mapping before validation.")
     # Check if raw tables exist
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
     if raw_count == 0:

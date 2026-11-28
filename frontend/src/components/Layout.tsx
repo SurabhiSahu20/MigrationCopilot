@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { formatDollars } from './ControlTotalsTable';
 import { migrationApi } from '../api/client';
 import { MigrationStatus, RoleType } from '../api/types';
 import {
@@ -23,6 +24,7 @@ import {
 interface MigrationContext {
   migrationId: string | null;
   setActiveMigration: (id: string) => void;
+  clearActiveMigration: (id: string) => void;
   refreshStatus: () => Promise<void>;
 }
 
@@ -44,6 +46,13 @@ export const Layout: React.FC = () => {
     localStorage.setItem('active_migration_id', id);
     setStatus(null);
     setMigrationId(id);
+  };
+
+  const clearActiveMigration = (id: string) => {
+    localStorage.setItem('last_signed_migration_id', id);
+    localStorage.removeItem('active_migration_id');
+    setMigrationId(null);
+    setStatus(null);
   };
 
   const refreshStatus = useCallback(async () => {
@@ -75,7 +84,7 @@ export const Layout: React.FC = () => {
   }, []);
 
   const tier3Count = status?.tier3_pending_count ?? 0;
-  const unexplainedDollars = status?.unexplained_dollars;
+  const unexplainedDollars = status?.unexplained_dollars_decimal;
   const currentStep = status?.current_step ?? 0;
   const availableStep = Math.max(1, Math.min(currentStep + 1, status?.stale_from_step ?? 7));
 
@@ -242,15 +251,15 @@ export const Layout: React.FC = () => {
               className={`flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-xs font-semibold ${
                 unexplainedDollars === undefined || currentStep < 6
                   ? 'border-[#243554] text-[#94A3B8]'
-                  : unexplainedDollars !== 0
+                  : unexplainedDollars !== '0.00'
                     ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-[#F87171]'
                     : 'border-[#22C55E]/40 bg-[#22C55E]/15 text-[#4ADE80]'
               }`}
             >
               {unexplainedDollars === undefined || currentStep < 6 ? <Circle className="size-3.5" /> :
-                unexplainedDollars !== 0 ? <DollarSign className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}
+                unexplainedDollars !== '0.00' ? <DollarSign className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}
               <span>Unexplained Dollars: {unexplainedDollars === undefined || currentStep < 6
-                ? 'Pending review' : `$${unexplainedDollars.toFixed(2)}`}</span>
+                ? 'Pending review' : formatDollars(unexplainedDollars)}</span>
             </button>
 
             <button
@@ -268,7 +277,7 @@ export const Layout: React.FC = () => {
 
         {/* Page Content Viewport */}
         <main className="flex-1 overflow-y-auto p-6 bg-[#0A1120]">
-          {user?.role === 'viewer' && !migrationId ? (
+          {user?.role === 'viewer' && !migrationId && !(location.pathname === '/report' && localStorage.getItem('last_signed_migration_id')) ? (
             <div className="mx-auto max-w-lg py-16">
               <h1 className="text-xl font-semibold">No active migration</h1>
               <p className="mt-2 text-sm text-[#94A3B8]">A specialist can start a migration by uploading legacy files or loading the demo bundle.</p>
@@ -281,7 +290,7 @@ export const Layout: React.FC = () => {
                 </p>
               ) : activeStep && activeStep.num > availableStep && activeStep.num < 7 ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
-              ) : <Outlet context={{ migrationId, setActiveMigration, refreshStatus }} />}
+              ) : <Outlet context={{ migrationId, setActiveMigration, clearActiveMigration, refreshStatus }} />}
 
         </main>
       </div>

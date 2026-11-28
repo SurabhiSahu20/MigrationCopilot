@@ -7,6 +7,8 @@ import {
   MappingResponse,
   ValidationResponse,
   DedupResponse,
+  ReportPreview,
+  ReportSignoff,
   ReviewDecision,
   ReviewQueueResponse
 } from './types';
@@ -150,4 +152,26 @@ export const migrationApi = {
   getHealth: () => apiRequest<{ demo_mode: boolean }>('/health'),
   getStatus: (migrationId: string) =>
     apiRequest<MigrationStatus>(`/api/migrations/${migrationId}/status`),
+};
+
+export const reportApi = {
+  preview: (id: string) => apiRequest<ReportPreview>(`/api/report/${id}/preview`),
+  signoff: (id: string, name: string) => apiRequest<ReportSignoff>(`/api/export/${id}/signoff`, {
+    method: 'POST',
+    body: JSON.stringify({ controller_name: name, attested: true }),
+  }),
+  download: async (url: string, filename: string) => {
+    const response = await fetch(`${BASE_URL}${url}`, { credentials: 'include' });
+    if (!response.ok) throw new Error('The signed file could not be downloaded.');
+    const fileUrl = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = fileUrl;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+  },
+  wipe: (id: string) => apiRequest<{ status: 'WIPED' }>(`/api/workspace/${id}/wipe`, {
+    method: 'POST',
+    body: JSON.stringify({ download_confirmed: true }),
+  }),
 };

@@ -1,0 +1,200 @@
+"""Produce the STAR bundle and its signed before-and-after report."""
+
+import csv
+import hashlib
+import hmac
+import json
+from io import BytesIO, StringIO
+from xml.sax.saxutils import escape
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+from app.services.reconciliation import EXPORT_COLUMNS, records
+
+REPORT_JSON = "reconciliation_report.json"
+REPORT_PDF = "reconciliation_report.pdf"
+SIGNED_SECTIONS = ("control_totals", "merge_lineage", "quarantined_fields_and_exceptions")
+ATTESTATION = "I certify all financial exceptions have been reviewed."
+
+
+def canonical_json(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+
+
+def manifest_hash(csv_files, report):
+    digest = hashlib.sha256()
+    for name in sorted(csv_files):
+        digest.update(name.encode("utf-8") + b"\n")
+        digest.update(csv_files[name])
+    digest.update(canonical_json({key: report[key] for key in SIGNED_SECTIONS}))
+    return digest.hexdigest()
+
+
+def signature(message, key):
+    return hmac.digest(key.encode("utf-8"), message.encode("ascii"), "sha256").hex()
+
+
+def verify_bundle(archive, key):
+    expected = {f"star_package/{table}.csv" for table in EXPORT_COLUMNS}
+    with ZipFile(archive) as bundle:
+        names = bundle.namelist()
+        if len(names) != len(expected) + 2 or set(names) != expected | {REPORT_JSON, REPORT_PDF}:
+            return False
+        csv_files = {name.rsplit("/", 1)[-1]: bundle.read(name) for name in expected}
+        report = json.loads(bundle.read(REPORT_JSON))
+        stamp = report["signoff"]
+        digest = manifest_hash(csv_files, report)
+        pdf_hash = hashlib.sha256(bundle.read(REPORT_PDF)).hexdigest()
+        identity = report["quarantined_fields_and_exceptions"]["release_attestation"]
+        return (
+            all(stamp[key] == value for key, value in identity.items())
+            and hmac.compare_digest(digest, stamp["manifest_sha256"])
+            and hmac.compare_digest(signature(digest, key), stamp["signature_hex"])
+            and hmac.compare_digest(pdf_hash, stamp["pdf_sha256"])
+            and hmac.compare_digest(signature(f"pdf:{digest}:{pdf_hash}", key), stamp["pdf_signature_hex"])
+        )
+
+
+def report_sections(conn, migration_id, reconciliation):
+    quarantine = records(conn, """
+        SELECT legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target
+        FROM quarantined_columns WHERE migration_id = ? ORDER BY legacy_table, legacy_column
+    """, [migration_id])
+    for column in quarantine:
+        column["fill_rate"] = round(1 - column.pop("null_rate"), 4)
+    return {
+        "control_totals": reconciliation.summary(),
+        "merge_lineage": records(conn, """
+            SELECT unified_customer_id, legacy_source_table, legacy_customer_id,
+                   match_score, status, approved_by
+            FROM merge_lineage ORDER BY unified_customer_id, legacy_source_table, legacy_customer_id
+        """),
+        "quarantined_fields_and_exceptions": {
+            "quarantined_fields": quarantine,
+            "decisions": records(conn, """
+                SELECT record_ref, entity_table, rule_id, tier, status, decision_note, reviewer_role, decided_at
+                FROM review_queue WHERE migration_id = ? ORDER BY tier DESC, record_ref, rule_id, review_id
+            """, [migration_id]),
+            "ledger": records(conn, """
+                SELECT entity_table, record_ref, tier, action, legacy_amount, verified_amount, variance_amount, actor, logged_at
+                FROM reconciliation_ledger WHERE migration_id = ? ORDER BY logged_at, ledger_id
+            """, [migration_id]),
+            "money_adjustments": records(conn, """
+                SELECT l.entity_table, l.record_ref, a.money_field, a.amount
+                FROM reconciliation_adjustments a JOIN reconciliation_ledger l USING (ledger_id)
+                WHERE l.migration_id = ? ORDER BY l.entity_table, l.record_ref, a.money_field, l.ledger_id
+            """, [migration_id]),
+            "financial_exclusions": reconciliation.exclusions,
+            "void_order_count": conn.execute("""
+                SELECT COUNT(*) FROM reconciliation_ledger
+                WHERE migration_id = ? AND action = 'VOID_EXCLUDED_FROM_REVENUE'
+            """, [migration_id]).fetchone()[0],
+        },
+    }
+
+
+def create_bundle(report, package, signing_key):
+    csv_files = {}
+    for table, (columns, rows) in package.items():
+        output = StringIO(newline="")
+        writer = csv.DictWriter(output, fieldnames=columns, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows.values())
+        csv_files[f"{table}.csv"] = output.getvalue().encode("utf-8")
+
+    stamp = report["signoff"]
+    digest = manifest_hash(csv_files, report)
+    stamp["manifest_sha256"] = digest
+    stamp["signature_hex"] = signature(digest, signing_key)
+    pdf = render_pdf(report)
+    stamp["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
+    stamp["pdf_signature_hex"] = signature(f'pdf:{digest}:{stamp["pdf_sha256"]}', signing_key)
+
+    archive = BytesIO()
+    with ZipFile(archive, "w", ZIP_DEFLATED) as bundle:
+        for name in sorted(csv_files):
+            bundle.writestr(f"star_package/{name}", csv_files[name])
+        bundle.writestr(REPORT_JSON, canonical_json(report))
+        bundle.writestr(REPORT_PDF, pdf)
+    return archive.getvalue()
+
+
+def render_pdf(report):
+    output = BytesIO()
+    styles = getSampleStyleSheet()
+    styles["BodyText"].fontSize = 9
+    styles["BodyText"].leading = 12
+    styles["Heading2"].textColor = colors.HexColor("#0F766E")
+    styles["Title"].textColor = colors.HexColor("#111C33")
+    doc = SimpleDocTemplate(output, pagesize=letter, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=38,
+                            title="Migration Copilot Reconciliation Report")
+    numeric = ParagraphStyle("ReconciliationAmount", parent=styles["BodyText"], alignment=TA_RIGHT)
+    story = [Paragraph("Before &amp; After Reconciliation Report", styles["Title"])]
+    totals = report["control_totals"]
+    stamp = report["signoff"]
+    story.append(Paragraph(f'Migration {escape(stamp["migration_id"])}', styles["BodyText"]))
+
+    def section(title, headings, rows, widths, numeric_columns=()):
+        heading = Paragraph(title, styles["Heading2"])
+        if not rows:
+            story.extend([heading, Paragraph("No entries.", styles["BodyText"])])
+            return
+        content = [[heading] + [""] * (len(headings) - 1)]
+        content.extend([
+            [Paragraph(escape(str(value if value is not None else "")),
+                       numeric if index in numeric_columns else styles["BodyText"])
+             for index, value in enumerate(row)]
+            for row in [headings, *rows]
+        ])
+        table = LongTable(content, colWidths=widths, repeatRows=2)
+        table.setStyle(TableStyle([
+            ("SPAN", (0, 0), (-1, 0)),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#D5F3EE")),
+            ("ROWBACKGROUNDS", (0, 2), (-1, -1), [colors.white, colors.HexColor("#F1F5F9")]),
+            ("LINEBELOW", (0, 1), (-1, 1), 0.5, colors.HexColor("#0F766E")),
+        ]))
+        story.extend([table, Spacer(1, 9)])
+
+    section("1. Control totals", ["Protected field", "Legacy", "Verified", "Adjustments", "Excluded", "Variance"],
+            [[row[key] for key in ("field", "legacy_total", "verified_total", "approved_adjustments",
+                                  "explicitly_excluded_dollars", "unexplained_dollars")]
+             for row in totals["control_totals"]], [117, 86, 86, 81, 86, 80], numeric_columns=(1, 2, 3, 4, 5))
+    story.append(Paragraph(
+        f'Unexplained dollars: ${totals["unexplained_dollars"]} &nbsp; | &nbsp; Pending Tier 3: {totals["tier3_pending_count"]}',
+        styles["BodyText"]))
+    section("2. Duplicate merge lineage", ["Unified customer", "Source", "Legacy ID", "Score", "Disposition"],
+            [[r[k] for k in ("unified_customer_id", "legacy_source_table", "legacy_customer_id", "match_score", "status")]
+             for r in report["merge_lineage"] if r["match_score"] != 100.0 or r["approved_by"] != "SYSTEM"],
+            [105, 166, 75, 55, 135])
+    exceptions = report["quarantined_fields_and_exceptions"]
+    section("3. Quarantined fields and exceptions", ["Source", "Field", "Fill rate", "Disposition"],
+            [[r["legacy_table"], r["legacy_column"], f'{r["fill_rate"]:.1%}', r["resolution_status"]]
+             for r in exceptions["quarantined_fields"]], [135, 138, 75, 188])
+    story.append(Paragraph(f'VOID orders excluded from revenue: {exceptions["void_order_count"]}', styles["BodyText"]))
+    story.append(Paragraph(
+        f'Financial exclusions documented in the signed JSON: {len(exceptions["financial_exclusions"])}',
+        styles["BodyText"]))
+    section("Controller review", ["Record", "Rule", "State", "Decision note"],
+            [[r[k] for k in ("record_ref", "rule_id", "status", "decision_note")] for r in exceptions["decisions"]],
+            [125, 105, 79, 227])
+    section("4. Controller signed and verified", ["Attestation", "Value"], [
+        ["Signed by", f'{stamp["controller_name"]} ({stamp["signed_by_user"]}, {stamp["signed_by_role"]})'],
+        ["Signed at (UTC)", stamp["signed_at_utc"]],
+        ["Attestation", stamp["attestation_text"]],
+        ["Manifest SHA-256", stamp["manifest_sha256"]],
+        ["HMAC-SHA256 signature", stamp["signature_hex"]],
+    ], [140, 396])
+
+    def page_number(canvas, document):
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#475569"))
+        canvas.drawRightString(576, 20, f"Migration Copilot  |  {document.page}")
+
+    doc.build(story, onFirstPage=page_number, onLaterPages=page_number)
+    return output.getvalue()

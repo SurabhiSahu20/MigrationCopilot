@@ -1,0 +1,127 @@
+"""Read-only reconciliation preview and immutable controller sign-off."""
+
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import uuid4
+from zipfile import ZipFile
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, StringConstraints
+
+from app.auth import get_current_user, require_role
+from app.config import settings
+from app.db.duckdb_manager import find_workspace_db
+from app.models.auth import User
+from app.services.reconciliation import reconcile
+from app.services.report_generator import ATTESTATION, REPORT_JSON, REPORT_PDF, create_bundle, report_sections
+from app.services.workspace import active_workspace, package_path, publish_package
+
+router = APIRouter(tags=["Reconciliation Report"])
+
+
+class SignoffRequest(BaseModel):
+    controller_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    attested: Literal[True]
+
+
+def signed_report(path):
+    with ZipFile(path) as archive:
+        return json.loads(archive.read(REPORT_JSON))
+
+
+def stamp_response(report):
+    stamp = report["signoff"]
+    download = f'/api/export/{stamp["migration_id"]}/download'
+    return {
+        **stamp, "sha256_hash": stamp["manifest_sha256"],
+        "download_urls": {"bundle": download, "pdf": f"{download}?artifact=pdf", "json": f"{download}?artifact=json"},
+    }
+
+
+@router.get("/api/report/{migration_id}/preview")
+async def preview(migration_id: str, user: User = Depends(get_current_user)):
+    path = package_path(migration_id)
+    if path.is_file():
+        report = signed_report(path)
+        conn = find_workspace_db(migration_id)
+        downloaded = conn.execute("SELECT export_downloaded FROM migrations").fetchone()[0] if conn else True
+        return {**report, "signoff": stamp_response(report), "downloaded": downloaded, "wiped": conn is None}
+    conn = active_workspace(migration_id)
+    return {**report_sections(conn, migration_id, reconcile(conn, migration_id)),
+            "signoff": None, "downloaded": False, "wiped": False}
+
+
+@router.post("/api/export/{migration_id}/signoff")
+async def signoff(
+    migration_id: str,
+    request: SignoffRequest,
+    user: User = Depends(require_role(["controller", "admin"])),
+):
+    path = package_path(migration_id)
+    if path.is_file():
+        return stamp_response(signed_report(path))
+    conn = active_workspace(migration_id)
+    reconciliation = reconcile(conn, migration_id)
+    summary = reconciliation.summary()
+    if not summary["can_release"]:
+        raise HTTPException(409, "Resolve all reconciliation differences and Tier 3 blockers before sign-off.")
+    if not settings.REPORT_SIGNING_KEY.strip() or settings.REPORT_SIGNING_KEY.startswith("demo_report_signing_key_"):
+        raise HTTPException(503, "Set a private REPORT_SIGNING_KEY to enable report signing.")
+
+    report = report_sections(conn, migration_id, reconciliation)
+    signed_at = datetime.now(timezone.utc)
+    identity = {
+        "signoff_id": str(uuid4()), "migration_id": migration_id, "controller_name": request.controller_name,
+        "signed_by_user": user.username, "signed_by_role": user.role, "attestation_text": ATTESTATION,
+        "signed_at_utc": signed_at.isoformat(),
+    }
+    report["quarantined_fields_and_exceptions"]["release_attestation"] = identity
+    report["signoff"] = dict(identity)
+    archive = create_bundle(report, reconciliation.package, settings.REPORT_SIGNING_KEY)
+    stamp = report["signoff"]
+    conn.begin()
+    try:
+        conn.execute("""
+            INSERT INTO signoff_records (
+                signoff_id, migration_id, manifest_sha256, signature_hex, signed_by_user, signed_by_role,
+                attestation_text, total_legacy_dollars, total_verified_dollars, unexplained_dollars, signed_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, [identity["signoff_id"], migration_id, stamp["manifest_sha256"], stamp["signature_hex"],
+              user.username, user.role, ATTESTATION,
+              sum(Decimal(row["legacy_total"]) for row in reconciliation.control_totals),
+              sum(Decimal(row["verified_total"]) for row in reconciliation.control_totals),
+              reconciliation.unexplained_dollars, signed_at.replace(tzinfo=None)])
+        conn.execute("UPDATE migrations SET status = 'SIGNED', current_step = 7 WHERE migration_id = ?", [migration_id])
+        publish_package(migration_id, archive)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return stamp_response(report)
+
+
+@router.get("/api/export/{migration_id}/download")
+async def download(
+    migration_id: str,
+    artifact: Literal["bundle", "pdf", "json"] = "bundle",
+    user: User = Depends(get_current_user),
+):
+    path = package_path(migration_id)
+    if not path.is_file():
+        active_workspace(migration_id)
+        raise HTTPException(409, "A controller must sign off before download.")
+
+    if artifact == "bundle":
+        conn = find_workspace_db(migration_id)
+        if conn:
+            conn.execute("UPDATE migrations SET export_downloaded = TRUE WHERE migration_id = ?", [migration_id])
+        return FileResponse(path, media_type="application/zip", filename=f"{migration_id}_migration_package.zip")
+
+    name = REPORT_PDF if artifact == "pdf" else REPORT_JSON
+    with ZipFile(path) as archive:
+        content = archive.read(name)
+    return Response(content, media_type="application/pdf" if artifact == "pdf" else "application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

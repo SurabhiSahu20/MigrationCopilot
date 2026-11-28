@@ -1,0 +1,170 @@
+import json
+from decimal import Decimal
+from io import BytesIO
+from zipfile import ZipFile
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.db.duckdb_manager import close_workspace_db, find_workspace_db
+from app.main import app
+from app.services.report_generator import REPORT_JSON, REPORT_PDF, verify_bundle
+
+SIGNOFF = {"controller_name": "Sarah Jenkins", "attested": True}
+NOTE = "Checked original synthetic source records."
+
+
+def login(client, role):
+    passwords = {"controller": settings.DEMO_CONTROLLER_PASSWORD,
+                 "specialist": settings.DEMO_SPECIALIST_PASSWORD, "viewer": "viewer123"}
+    assert client.post("/api/auth/login", json={"role": role, "password": passwords[role]}).status_code == 200
+
+
+@pytest.fixture
+def migration(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "TEMP_WORKSPACE_DIR", str(tmp_path / "temp"))
+    monkeypatch.setattr(settings, "EXPORT_DIR", str(tmp_path / "exports"))
+    monkeypatch.setattr(settings, "REPORT_SIGNING_KEY", "phase-8 fixture key")
+    monkeypatch.setattr(settings, "AI_MODE", "cached")
+    with TestClient(app) as client:
+        login(client, "controller")
+        migration_id = client.post("/api/upload/synthetic").json()["migration_id"]
+        try:
+            yield client, migration_id, find_workspace_db(migration_id)
+        finally:
+            close_workspace_db(migration_id)
+
+
+def run_pipeline(client, migration_id):
+    for step in ("mapping", "validation", "dedup", "routing"):
+        response = client.post(f"/api/{step}/{migration_id}/run")
+        assert response.status_code == 200, response.text
+
+
+def decide_tier3(client, migration_id, conn, *, correct_gl=False):
+    queue = client.get(f"/api/review/{migration_id}/queue?tier=3").json()
+    for item in queue["items"]:
+        if item["rule_id"] == "UNPARSEABLE_AMOUNT":
+            continue
+        decision = {"decision": "REJECTED", "note": NOTE}
+        if correct_gl and item["rule_id"] == "RULE_GL_004":
+            debit, credit = conn.execute("""
+                SELECT SUM(debit_amount), SUM(credit_amount) FROM gl_journal_lines WHERE journal_entry_id = ?
+            """, [item["record_ref"]]).fetchone()
+            decision.update(decision="APPROVED", action_type="CONTROLLER_CORRECTING_ENTRY",
+                            account_code="4020", resolved_amount=str(abs(debit - credit)))
+        response = client.post(f'/api/review/{item["review_id"]}/decide', json=decision)
+        assert response.status_code == 200, response.text
+
+
+def test_release_signing_and_confirmed_wipe(migration, tmp_path):
+    client, mid, conn = migration
+    run_pipeline(client, mid)
+    sign = f"/api/export/{mid}/signoff"
+    download = f"/api/export/{mid}/download"
+    wipe = f"/api/workspace/{mid}/wipe"
+    preview = f"/api/report/{mid}/preview"
+
+    assert client.post(sign, json=SIGNOFF).status_code == 409
+    assert client.get(download).status_code == 409
+    assert client.post(wipe, json={"download_confirmed": True}).status_code == 409
+    login(client, "specialist")
+    assert client.post(sign, json=SIGNOFF).status_code == 403
+    assert client.post(wipe, json={"download_confirmed": True}).status_code == 403
+    login(client, "controller")
+
+    decide_tier3(client, mid, conn, correct_gl=True)
+    summary = client.get(preview).json()["control_totals"]
+    assert summary["can_release"]
+    assert summary["unexplained_dollars"] == "0.00"
+    totals = {row["field"]: row for row in summary["control_totals"]}
+    assert len(totals) == 6
+    assert Decimal(totals["gl_credits"]["approved_adjustments"]) != 0
+    assert Decimal(totals["ro_line_total"]["explicitly_excluded_dollars"]) > 0
+    assert client.get(f"/api/migrations/{mid}/status").json()["unexplained_dollars"] == 0
+
+    # A non-financial pending item still blocks a fully balanced migration.
+    conn.execute("""
+        INSERT INTO review_queue
+            (review_id, migration_id, tier, item_type, entity_table, record_ref, legacy_payload_json, proposed_payload_json)
+        VALUES ('additional-pending', ?, 3, 'DATA_INTEGRITY', 'vehicles', 'UNKNOWN', '{}', '{}')
+    """, [mid])
+    summary = client.get(preview).json()["control_totals"]
+    assert summary["unexplained_dollars"] == "0.00" and summary["tier3_pending_count"] == 1
+    assert client.post(sign, json=SIGNOFF).status_code == 409
+    conn.execute("DELETE FROM review_queue WHERE review_id = 'additional-pending'")
+
+    signed = client.post(sign, json=SIGNOFF)
+    assert signed.status_code == 200, signed.text
+    assert conn.execute("SELECT COUNT(*) FROM signoff_records").fetchone() == (1,)
+    assert client.post(sign, json=SIGNOFF).json() == signed.json()
+    assert client.post(f"/api/validation/{mid}/run").status_code == 409
+    assert client.post(wipe, json={"download_confirmed": True}).status_code == 409
+    assert client.get(f"{download}?artifact=pdf").content.startswith(b"%PDF")
+    assert client.post(wipe, json={"download_confirmed": True}).status_code == 409
+
+    login(client, "viewer")
+    bundle = client.get(download)
+    assert bundle.status_code == 200
+    assert verify_bundle(BytesIO(bundle.content), settings.REPORT_SIGNING_KEY)
+    assert not verify_bundle(BytesIO(bundle.content), "wrong key")
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        assert len(archive.namelist()) == 8
+        report = json.loads(archive.read(REPORT_JSON))
+        assert report["signoff"]["signature_hex"] == signed.json()["signature_hex"]
+        assert report["quarantined_fields_and_exceptions"]["void_order_count"] == 5
+        assert "VOID" not in archive.read("star_package/repair_orders.csv").decode()
+        for member in (REPORT_PDF, REPORT_JSON, "star_package/repair_orders.csv"):
+            changed = BytesIO()
+            with ZipFile(changed, "w") as rewritten:
+                for name in archive.namelist():
+                    data = archive.read(name)
+                    if name == member:
+                        if name == REPORT_JSON:
+                            parsed = json.loads(data)
+                            parsed["control_totals"]["unexplained_dollars"] = "1.00"
+                            data = json.dumps(parsed).encode()
+                        else:
+                            data += b"altered"
+                    rewritten.writestr(name, data)
+            assert not verify_bundle(changed, settings.REPORT_SIGNING_KEY)
+
+    login(client, "controller")
+    temp_workspace = tmp_path / "temp" / mid
+    assert not list(temp_workspace.iterdir())
+    (temp_workspace / "disposable_fixture").write_text("temporary")
+    assert client.post(wipe, json={"download_confirmed": False}).status_code == 422
+    assert client.post(wipe, json={"download_confirmed": True}).json()["status"] == "WIPED"
+    assert not temp_workspace.exists()
+    assert find_workspace_db(mid) is None
+    assert client.get(f"/api/migrations/{mid}/status").status_code == 404
+    assert client.get(download).content == bundle.content
+    assert client.get(preview).json()["wiped"]
+
+
+def test_unparseable_and_orphaned_source_amounts_block_release(migration):
+    client, mid, conn = migration
+    conn.execute("UPDATE raw_ro_lines SET LBR_AMT = 'unknown' WHERE _raw_row_num = '1'")
+    conn.execute("UPDATE raw_ro_lines SET RO_NUM_FK = 'missing-ro' WHERE _raw_row_num = '2'")
+    run_pipeline(client, mid)
+    queue = client.get(f"/api/review/{mid}/queue?tier=3").json()["items"]
+    assert any(item["rule_id"] == "UNPARSEABLE_AMOUNT" for item in queue)
+    assert any(item["entity_table"] == "ro_lines" and item["rule_id"] == "RULE_FK_005_PRE" for item in queue)
+    decide_tier3(client, mid, conn)
+    summary = client.get(f"/api/report/{mid}/preview").json()["control_totals"]
+    assert [blocker["code"] for blocker in summary["blockers"]] == ["UNPARSEABLE_AMOUNT"]
+    assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
+
+
+def test_opposite_unexplained_changes_cannot_net_to_zero(migration):
+    client, mid, conn = migration
+    run_pipeline(client, mid)
+    decide_tier3(client, mid, conn)
+    ids = conn.execute("SELECT unified_customer_id FROM customers_unified WHERE tier = 1 ORDER BY unified_customer_id LIMIT 2").fetchall()
+    for (ref,), delta in zip(ids, (Decimal("0.01"), Decimal("-0.01"))):
+        conn.execute("UPDATE customers_unified SET balance_due = balance_due + ? WHERE unified_customer_id = ?", [delta, ref])
+    summary = client.get(f"/api/report/{mid}/preview").json()["control_totals"]
+    assert summary["tier3_pending_count"] == 0
+    assert summary["unexplained_dollars"] == "0.02"
+    assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409

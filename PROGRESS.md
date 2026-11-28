@@ -1,8 +1,26 @@
 # Migration Copilot progress
 
+## Phase 8 · 2026-11-28
+
+**Completed** — Reconciliation, signed STAR release, and workspace wipe. Paused before Phase 9 pending the next instruction.
+
+- The report and top bar now use six independent Decimal control totals. The gate counts held money and source exclusions, uses ledger-backed field adjustments, blocks unparseable amounts, and checks absolute per-record residuals before netting. Pending Tier 3 records remain outside the verified export.
+- Controller/admin sign-off publishes a STAR ZIP with six CSVs, a four-section PDF, and signed JSON. The manifest uses HMAC-SHA256 and the PDF has a separately authenticated digest. The verifier rejects a changed CSV, report JSON, PDF, or signing key.
+- Temporary uploads and DuckDB stay in RAM. Fernet protects export staging. Confirmed wipe removes temporary work only after the bundle is downloaded, and the signed archive remains independently downloadable.
+- Browser walkthrough verified the locked report, $0.00 after resolving 33 Tier 3 records, required controller attestation, sign-off, ZIP download, and the wipe confirmation. The API integration suite verified actual wipe, untouched downloads after wipe, separate 409 gates for unexplained dollars and pending Tier 3, and 403 for a specialist. All 16 backend tests, TypeScript, and the Vite build passed. The generated seven-page PDF was rendered and inspected.
+
+**Open issues** — A private `REPORT_SIGNING_KEY` is required in the local environment. Reconciliation uses the source columns supported by the current materializer and blocks release for unsupported confirmed money mappings. Upstream edits after routing require a fresh migration to review. General mapping/materialization gaps and live Anthropic verification are still open.
+
+### Next three tasks
+
+1. Compute mapping accuracy, deterministic fault precision/recall, and dedup F1 against the ground-truth manifest.
+2. Expose evaluation results through the API and the sidebar evaluation modal.
+3. Verify the full suite against target metrics and document remaining fixture coverage.
+
+
 ## Phase 7 · 2026-11-28
 
-**Completed** — Controller Review Interface and Diff Flow. Paused before Phase 8 pending the next instruction.
+**Completed** — Controller Review Interface and Diff Flow.
 
 - Review uses the active migration. Tier 1 shows auto-applied ledger rows, Tiers 2 and 3 show pending items, and history shows decisions and notes.
 - The global status pill and sidebar refresh from migration status. The review provides RO and GL line breakdowns, merge-source details, the money-gate badge, and keyboard triage. The native role dialog is gated by `DEMO_MODE`.
@@ -10,7 +28,7 @@
 - Fixed the mapping, validation, and dedup loading paths. The dedup screen now loads canonical cluster details after a run.
 - Verification on the synthetic bundle included browser inspection and decisions on a broken RO, unbalanced GL journal and fuzzy merge. The live pill changed from $7,655.77 to $6,975.27 after the RO and GL actions. The specialist money controls were disabled and the API returned 403. The controller API sweep cleared 33 Tier 3 items and brought the pending-dollar indicator to $0.00. Backend tests passed (13), as did TypeScript and the Vite build.
 
-**Open issues** — The status pill still sums pending Tier 3 money deltas. The six-field reconciliation equation, export/sign-off gate, signing, and wipe are Phase 8 work. Full stale-downstream propagation and replay after upstream edits, non-review API contract gaps, and the remaining privacy/materialization gaps below are open. Live Anthropic was outside this phase's verification.
+**Open at the end of Phase 7** — The status pill summed pending Tier 3 money deltas. The six-field reconciliation equation, export/sign-off gate, signing, and wipe are Phase 8 work. Full stale-downstream propagation and replay after upstream edits, non-review API contract gaps, and the remaining privacy/materialization gaps below are open. Live Anthropic was outside this phase's verification.
 
 ### Next three tasks
 

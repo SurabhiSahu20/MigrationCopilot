@@ -11,7 +11,8 @@ class Settings(BaseSettings):
     AI_MODE: Literal["live", "cached"] = "cached"
     DEMO_MODE: bool = True
     SESSION_SECRET_KEY: str = "demo_session_secret_key_change_in_production_32b!"
-    REPORT_SIGNING_KEY: str = "demo_report_signing_key_secret_hmac256_change!"
+    REPORT_SIGNING_KEY: str = ""
+    EXPORT_DIR: str = "./exports"
     TEMP_WORKSPACE_DIR: str = "./tmp_workspaces"
     FRONTEND_ORIGIN: str = "http://localhost:5173"
     MAX_AI_RETRIES: int = 2

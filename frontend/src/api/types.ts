@@ -199,6 +199,67 @@ export interface MigrationStatus {
   stale_from_step: number | null;
   status: string;
   unexplained_dollars: number;
+  unexplained_dollars_decimal: string;
   tier3_pending_count: number;
   privacy_wall_active: boolean;
+}
+
+export interface ControlTotal {
+  field: string;
+  legacy_total: string;
+  verified_total: string;
+  approved_adjustments: string;
+  explicitly_excluded_dollars: string;
+  unexplained_dollars: string;
+  unexplained_absolute: string;
+}
+
+export interface ReconciliationSummary {
+  control_totals: ControlTotal[];
+  unexplained_dollars: string;
+  tier3_pending_count: number;
+  blockers: { code: string; record_ref?: string; table?: string; field?: string; fields?: string[] }[];
+  can_release: boolean;
+}
+
+export interface ReportSignoff {
+  controller_name: string;
+  signed_by_role: string;
+  signed_at_utc: string;
+  manifest_sha256: string;
+  signature_hex: string;
+  download_urls: Record<'bundle' | 'pdf' | 'json', string>;
+}
+
+export interface ReportPreview {
+  control_totals: ReconciliationSummary;
+  merge_lineage: {
+    unified_customer_id: string;
+    legacy_source_table: string;
+    legacy_customer_id: string;
+    match_score: number;
+    status: string;
+  }[];
+  quarantined_fields_and_exceptions: {
+    quarantined_fields: {
+      legacy_table: string;
+      legacy_column: string;
+      fill_rate: number;
+      resolution_status: string;
+      reason: string;
+    }[];
+    decisions: {
+      entity_table: string;
+      record_ref: string;
+      rule_id: string | null;
+      tier: number;
+      status: string;
+      decision_note: string | null;
+    }[];
+    financial_exclusions: { entity_table: string; record_ref: string; field: string; amount: string }[];
+    void_order_count: number;
+  };
+  signoff: ReportSignoff | null;
+  downloaded: boolean;
+  wiped: boolean;
 }

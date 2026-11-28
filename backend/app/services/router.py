@@ -5,6 +5,7 @@ import uuid
 from decimal import Decimal
 from typing import Dict, List, Any
 import duckdb
+from app.services.reconciliation import log_void_orders, reconcile
 
 def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
     """Route all records into Tier 1 (Auto-Apply), Tier 2 (One-Click), and Tier 3 (Blocked Human Queue)."""
@@ -214,12 +215,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             ) VALUES (?, ?, ?, ?, 1, 'AUTO_APPLY_STAGING', ?, ?, 0.00, 'SYSTEM_DETERMINISTIC')
         """, [f"ledg_{uuid.uuid4().hex[:10]}", migration_id, "repair_orders", r_id, tot, tot])
 
-    # Compute live unexplained dollars from pending Tier 3 items touching money
-    unexplained = conn.execute("""
-        SELECT COALESCE(SUM(ABS(dollar_delta)), 0.0)
-        FROM review_queue
-        WHERE migration_id = ? AND tier = 3 AND status = 'PENDING' AND touches_money = TRUE
-    """, [migration_id]).fetchone()[0]
+    log_void_orders(conn, migration_id)
 
     conn.execute("UPDATE migrations SET current_step = 6 WHERE migration_id = ?", [migration_id])
 
@@ -236,5 +232,5 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         "tier1_auto_applied_count": auto_applied,
         "tier2_queue_count": counts.get(2, 0),
         "tier3_queue_count": counts.get(3, 0),
-        "unexplained_dollars": float(unexplained)
+        "unexplained_dollars": float(reconcile(conn, migration_id).unexplained_dollars)
     }

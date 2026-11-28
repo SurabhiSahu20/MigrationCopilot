@@ -3,7 +3,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db, list_workspaces
+from app.db.duckdb_manager import find_workspace_db
+from app.services.reconciliation import reconcile
 
 router = APIRouter(prefix="/api/migrations", tags=["Migrations"])
 
@@ -13,9 +14,9 @@ async def get_migration_status(
     user: User = Depends(get_current_user)
 ):
     """Retrieve live status, stepper position, and unexplained dollars for top bar."""
-    if migration_id not in list_workspaces():
+    conn = find_workspace_db(migration_id)
+    if conn is None:
         raise HTTPException(404, "Migration not found")
-    conn = get_workspace_db(migration_id)
     row = conn.execute(
         "SELECT current_step, stale_from_step, status FROM migrations WHERE migration_id = ?",
         [migration_id]
@@ -26,24 +27,15 @@ async def get_migration_status(
     
     current_step, stale_from_step, status_str = row
     
-    # Count pending Tier 3 items
-    t3_pending = conn.execute(
-        "SELECT COUNT(*) FROM review_queue WHERE migration_id = ? AND tier = 3 AND status = 'PENDING'",
-        [migration_id]
-    ).fetchone()[0]
-    
-    # Calculate unexplained dollars from review queue delta or ledger
-    unexplained = conn.execute(
-        "SELECT COALESCE(SUM(ABS(dollar_delta)), 0.0) FROM review_queue WHERE migration_id = ? AND status = 'PENDING' AND touches_money = TRUE",
-        [migration_id]
-    ).fetchone()[0]
-    
+    reconciliation = reconcile(conn, migration_id) if current_step >= 6 else None
+
     return {
         "migration_id": migration_id,
         "current_step": current_step,
         "stale_from_step": stale_from_step,
         "status": status_str,
-        "unexplained_dollars": float(unexplained),
-        "tier3_pending_count": t3_pending,
+        "unexplained_dollars": float(reconciliation.unexplained_dollars) if reconciliation else 0,
+        "unexplained_dollars_decimal": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
+        "tier3_pending_count": reconciliation.tier3_pending_count if reconciliation else 0,
         "privacy_wall_active": True
     }

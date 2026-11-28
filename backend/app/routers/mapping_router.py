@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.services.materializer import materialize_raw_to_canonical
 
@@ -27,7 +28,8 @@ async def run_mapping(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Trigger Claude tool-use agent (or fallback) to map all staged legacy tables."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
@@ -101,7 +103,8 @@ async def update_proposal(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Confirm or manually remap a column proposal."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
     updates = []
     params = []
     if req.target_table:
@@ -117,7 +120,8 @@ async def update_proposal(
     params.extend([proposal_id, migration_id])
     conn.execute(f"UPDATE mapping_proposals SET {', '.join(updates)} WHERE proposal_id = ? AND migration_id = ?", params)
     
-    # Materialize canonical tables on mapping adjustment
+    # Remapping invalidates downstream validation and review.
+    conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
     materialize_raw_to_canonical(conn, migration_id)
     return {"status": "updated", "proposal_id": proposal_id}
 
@@ -129,7 +133,8 @@ async def resolve_quarantine(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Resolve a quarantined column: either assign a STAR target or preserve in audit pack."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
     resolved_target = f"{req.target_table}.{req.target_column}" if req.target_table and req.target_column else None
     
     conn.execute("""
@@ -146,12 +151,14 @@ async def confirm_all_high_confidence(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """One-click approval of all proposals with confidence >= 0.85."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
     conn.execute("""
         UPDATE mapping_proposals
         SET status = 'confirmed'
         WHERE migration_id = ? AND confidence >= 0.85
     """, [migration_id])
     
+    conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
     materialize_raw_to_canonical(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db, list_workspaces
+from app.services.reconciliation import reconcile, record_amounts
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
 
 router = APIRouter(tags=["Review Queue"])
@@ -30,7 +32,13 @@ async def run_routing(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
     """Execute 3-tier deterministic routing on validation and dedup findings."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    require_writable_workspace(conn, migration_id)
+    step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
+    if step < 5:
+        raise HTTPException(409, "Complete validation and deduplication before routing.")
+    if step == 5 and conn.execute("SELECT 1 FROM review_queue LIMIT 1").fetchone():
+        raise HTTPException(409, "The source pipeline changed after routing. Start a new migration to review it.")
     conn.begin()
     try:
         result = build_three_tier_review_queue(conn, migration_id)
@@ -48,8 +56,8 @@ async def get_review_queue(
     user: User = Depends(get_current_user)
 ):
     """Retrieve items in the review queue with optional tier and status filters."""
-    conn = get_workspace_db(migration_id)
-    
+    conn = active_workspace(migration_id)
+
     auto_applied = conn.execute("""
         SELECT record_ref, entity_table, legacy_amount, verified_amount
         FROM reconciliation_ledger
@@ -99,24 +107,12 @@ async def get_review_queue(
             "decided_at": str(r[16]) if r[16] else None
         })
         
-    # Calculate live unexplained dollars from pending Tier 3 items
-    unexplained = conn.execute("""
-        SELECT COALESCE(SUM(ABS(dollar_delta)), 0.0)
-        FROM review_queue
-        WHERE migration_id = ? AND tier = 3 AND status = 'PENDING' AND touches_money = TRUE
-    """, [migration_id]).fetchone()[0]
-
-    tier3_pending = conn.execute("""
-        SELECT COUNT(*)
-        FROM review_queue
-        WHERE migration_id = ? AND tier = 3 AND status = 'PENDING'
-    """, [migration_id]).fetchone()[0]
-
+    reconciliation = reconcile(conn, migration_id)
     return {
         "migration_id": migration_id,
         "count": len(items),
-        "unexplained_dollars": float(unexplained),
-        "tier3_pending_count": tier3_pending,
+        "unexplained_dollars": float(reconciliation.unexplained_dollars),
+        "tier3_pending_count": reconciliation.tier3_pending_count,
         "items": items,
         "auto_applied": [
             {"record_ref": ref, "entity_table": table, "legacy_amount": str(legacy),
@@ -146,6 +142,7 @@ async def decide_review_item(
 
 
 def apply_review(conn, migration_id, review_id, req, user):
+    require_writable_workspace(conn, migration_id)
     item = conn.execute("""
         SELECT tier, item_type, entity_table, record_ref, rule_id, touches_money,
                dollar_delta, status, proposed_payload_json
@@ -157,6 +154,12 @@ def apply_review(conn, migration_id, review_id, req, user):
     tier, item_type, table, ref, rule, touches_money, _, state, proposal = item
     if (touches_money or tier == 3) and user.role not in ("controller", "admin"):
         raise HTTPException(403, "Requires Dealership Controller approval (RULE_MONEY_007).")
+    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 6:
+        raise HTTPException(409, "Routing is out of date. Review the current source in a new migration.")
+    if rule == "UNPARSEABLE_AMOUNT":
+        raise HTTPException(409, "Correct the unparseable amount in the source before release.")
+    if req.decision == "REJECTED" and user.role == "specialist":
+        raise HTTPException(403, "Controller approval is required to exclude a source record.")
     if state != "PENDING":
         raise HTTPException(409, "This review item has already been decided.")
 
@@ -166,16 +169,24 @@ def apply_review(conn, migration_id, review_id, req, user):
 
     conn.begin()
     try:
+        before = record_amounts(conn, table, ref)
         legacy_amount, verified_amount, action = apply_decision(
-            conn, req, item_type, ref, rule, json.loads(proposal), note, user.username
+            conn, req, item_type, table, ref, rule, json.loads(proposal), note, user.username
         )
+        ledger_id = str(uuid.uuid4())
         conn.execute("""
             INSERT INTO reconciliation_ledger (
                 ledger_id, migration_id, entity_table, record_ref, tier,
                 action, legacy_amount, verified_amount, variance_amount, actor
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, [str(uuid.uuid4()), migration_id, table, ref, tier, action,
+        """, [ledger_id, migration_id, table, ref, tier, action,
               legacy_amount, verified_amount, legacy_amount - verified_amount, user.username])
+        if action == "APPROVED_WITH_ADJUSTMENT":
+            after = record_amounts(conn, table, ref)
+            for field, amount in before.items():
+                if amount != after[field]:
+                    conn.execute("INSERT INTO reconciliation_adjustments VALUES (?, ?, ?)",
+                                 [ledger_id, field, amount - after[field]])
         conn.execute("""
             UPDATE review_queue
             SET status = ?, reviewer_id = ?, reviewer_role = ?, decision = ?,
@@ -187,15 +198,12 @@ def apply_review(conn, migration_id, review_id, req, user):
         conn.rollback()
         raise
 
-    unexplained = conn.execute("""
-        SELECT COALESCE(SUM(ABS(dollar_delta)), 0.00) FROM review_queue
-        WHERE migration_id = ? AND tier = 3 AND status = 'PENDING' AND touches_money
-    """, [migration_id]).fetchone()[0]
+    unexplained = reconcile(conn, migration_id).unexplained_dollars
     return {"status": "success", "review_id": review_id, "decision": req.decision,
             "reviewer": user.username, "unexplained_dollars": float(unexplained)}
 
 
-def apply_decision(conn, req, item_type, ref, rule, proposed, note, actor):
+def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor):
     zero = Decimal("0.00")
     if req.decision == "REJECTED" or (
         rule == "RULE_GL_004" and req.action_type == "HOLD_FOR_SOURCE_CORRECTION"
@@ -204,11 +212,11 @@ def apply_decision(conn, req, item_type, ref, rule, proposed, note, actor):
         if item_type == "CUSTOMER_DEDUP":
             conn.execute("UPDATE merge_lineage SET status = 'REJECTED', approved_by = ? WHERE unified_customer_id = ?", [actor, ref])
             amount = sum((Decimal(str(proposed[key])) for key in ("customer_deposit", "balance_due")), zero)
-        elif rule == "RULE_RO_003":
+        elif table == "repair_orders":
             amount = conn.execute("SELECT ro_total FROM repair_orders WHERE ro_id = ?", [ref]).fetchone()[0]
-        elif rule == "RULE_RO_008":
+        elif table == "ro_lines":
             amount = conn.execute("SELECT line_total FROM ro_lines WHERE ro_line_id = ?", [ref]).fetchone()[0]
-        elif rule == "RULE_GL_004":
+        elif table == "gl_journals":
             debit, credit = journal_totals(conn, ref)
             amount = debit + credit
         return amount, zero, "EXCLUDED_BY_CONTROLLER"
