@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { EvaluationModal } from './EvaluationModal';
 import { formatDollars } from './ControlTotalsTable';
 import { migrationApi } from '../api/client';
 import { MigrationStatus, RoleType } from '../api/types';
@@ -192,6 +193,7 @@ export const Layout: React.FC = () => {
 
         {/* Bottom Utility Section */}
         <div className="p-3 border-t border-[#243554] space-y-2">
+          <EvaluationModal migrationId={migrationId} />
           <div className="pt-2 flex items-center justify-between border-t border-[#243554]/60">
             {demoMode && <button
               onClick={openRoleDialog}

@@ -7,6 +7,7 @@ import {
   MappingResponse,
   ValidationResponse,
   DedupResponse,
+  EvaluationResult,
   ReportPreview,
   ReportSignoff,
   ReviewDecision,
@@ -174,4 +175,8 @@ export const reportApi = {
     method: 'POST',
     body: JSON.stringify({ download_confirmed: true }),
   }),
+};
+
+export const evaluationApi = {
+  get: (migrationId: string) => apiRequest<EvaluationResult>(`/api/evaluate/${migrationId}`),
 };

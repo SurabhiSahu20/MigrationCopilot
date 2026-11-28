@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS migrations (
     stale_from_step INT,
     status VARCHAR NOT NULL DEFAULT 'IN_PROGRESS',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    export_downloaded BOOLEAN NOT NULL DEFAULT FALSE
+    export_downloaded BOOLEAN NOT NULL DEFAULT FALSE,
+    synthetic_manifest JSON,
+    mapping_mode VARCHAR,
+    mapping_benchmark JSON
 );
 
 CREATE TABLE IF NOT EXISTS mapping_proposals (

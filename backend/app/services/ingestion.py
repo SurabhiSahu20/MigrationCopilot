@@ -1,6 +1,7 @@
 """Ingestion service loading CSV/XLSX legacy DMS exports into in-memory DuckDB raw_* tables."""
 
 import os
+import json
 import re
 import csv
 import io
@@ -139,6 +140,17 @@ def ingest_synthetic_bundle(migration_id: str, bundle_dir: Optional[str] = None)
                 res = ingest_csv_content(conn, file_handle.read(), raw_table)
                 staged_results.append(res)
     
-    # Update migration status
-    conn.execute("UPDATE migrations SET current_step = 2 WHERE migration_id = ?", [migration_id])
+    # Bind the evaluation labels to the synthetic inputs loaded in this workspace.
+    with open(os.path.join(bundle_dir, "ground_truth_manifest.json"), encoding="utf-8") as fixture:
+        manifest = json.load(fixture)
+    loaded = {table["table_name"]: table for table in staged_results}
+    complete = len(loaded) == len(manifest["tables"]) and all(
+        (stage := loaded.get(map_filename_to_raw_table(name))) is not None
+        and stage["row_count"] == table["row_count"] and stage["columns"] == table["columns"]
+        for name, table in manifest["tables"].items()
+    )
+    conn.execute("""
+        UPDATE migrations SET current_step = 2, synthetic_manifest = ?,
+            mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
+    """, [json.dumps(manifest) if complete else None, migration_id])
     return staged_results

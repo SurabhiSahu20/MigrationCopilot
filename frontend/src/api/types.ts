@@ -263,3 +263,35 @@ export interface ReportPreview {
   downloaded: boolean;
   wiped: boolean;
 }
+
+export type EvaluationMetric = 'mapping_accuracy' | 'precision' | 'recall' | 'dedup_f1';
+
+interface ClassificationMetrics {
+  true_positives: number;
+  false_positives: number;
+  false_negatives: number;
+  precision: number;
+  recall: number;
+  f1: number;
+}
+
+export interface EvaluationResult extends Record<EvaluationMetric, number> {
+  migration_id: string;
+  dataset: { seed: number; total_records: number };
+  mapping_mode: 'cached' | 'fallback' | 'mixed' | 'live';
+  targets: Record<EvaluationMetric, number>;
+  meets_targets: Record<EvaluationMetric, boolean>;
+  mapping: {
+    correct_fields: number;
+    expected_fields: number;
+    unexpected_fields: number;
+    mismatches: { legacy_table: string; legacy_column: string }[];
+  };
+  fault_detection: ClassificationMetrics & {
+    by_rule: (ClassificationMetrics & { rule_id: string })[];
+    check_digit_x_controls: { total: number; passed: number };
+  };
+  deduplication: ClassificationMetrics & {
+    same_surname_phone_controls: { total: number; passed: number };
+  };
+}

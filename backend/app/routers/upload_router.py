@@ -43,6 +43,10 @@ async def upload_files(
     mid = migration_id or f"MIG-{uuid.uuid4().hex[:8].upper()}"
     conn = active_workspace(mid) if migration_id else get_workspace_db(mid)
     require_writable_workspace(conn, mid)
+    conn.execute("""
+        UPDATE migrations SET current_step = 2, synthetic_manifest = NULL,
+            mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
+    """, [mid])
     
     staged_results = []
     for file in files:
@@ -62,7 +66,6 @@ async def upload_files(
                 detail=f"Unsupported file format '{fname}'. Only CSV and XLSX are supported."
             )
     
-    conn.execute("UPDATE migrations SET current_step = 2 WHERE migration_id = ?", [mid])
     return {
         "migration_id": mid,
         "tables": staged_results,

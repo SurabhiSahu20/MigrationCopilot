@@ -49,3 +49,52 @@ def test_pii_firewall_zero_leakage():
     
     # Cleanup
     close_workspace_db(migration_id)
+
+
+@pytest.mark.asyncio
+async def test_live_tool_loop_checks_the_complete_request_on_every_turn(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    import anthropic
+    from anthropic.types import ToolUseBlock
+
+    from app.config import settings
+    from app.services import ai_mapper
+
+    mid = "test_live_privacy_firewall"
+    conn = get_workspace_db(mid)
+    conn.execute("CREATE TABLE raw_customers_sales (CST_FNAME VARCHAR)")
+    conn.execute("INSERT INTO raw_customers_sales VALUES ('PrivateName')")
+    checked = []
+    verify = ai_mapper.assert_no_pii_in_payload
+
+    def observe(payload, raw_tokens):
+        if isinstance(payload, dict) and "messages" in payload:
+            checked.append(json.loads(json.dumps(payload)))
+        return verify(payload, raw_tokens)
+
+    tool_result = ToolUseBlock(
+        type="tool_use", id="test-tool", name="get_star_target_schema", input={"entity_name": "customers_unified"},
+    )
+    contaminated_result = ToolUseBlock(
+        type="tool_use", id="test-leak", name="get_star_target_schema", input={"entity_name": "PrivateName"},
+    )
+    outbound = AsyncMock(side_effect=[
+        SimpleNamespace(content=[tool_result]), SimpleNamespace(content=[contaminated_result]),
+    ])
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=outbound))))
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only-credential")
+    monkeypatch.setattr(ai_mapper, "assert_no_pii_in_payload", observe)
+    try:
+        _, fallback = await ai_mapper.map_single_table(conn, mid, "raw_customers_sales", {"privatename"})
+    finally:
+        close_workspace_db(mid)
+
+    assert fallback
+    assert outbound.await_count == 2
+    assert len(checked) == 3
+    assert all({"tools", "messages", "model"} <= request.keys() for request in checked)
+    assert all("PrivateName" not in json.dumps(request) for request in checked[:2])
+    assert "PrivateName" in json.dumps(checked[2])

@@ -1,8 +1,32 @@
 # Migration Copilot progress
 
+## Phase 9 · 2026-11-28
+
+**Completed** — Synthetic evaluation harness, tests, and sidebar metrics. Paused before Phase 10 pending the next instruction.
+
+| Metric | Target | Seed-42 cached run |
+| --- | --- | --- |
+| Field mapping accuracy | ≥90% | 100% (55/55 outcomes, including two quarantines) |
+| Fault precision | ≥95% | 100% (41 true positives, zero false positives) |
+| Fault recall | 100% | 100% (41 of 41 labeled faults) |
+| Pairwise dedup F1 | ≥0.90 | 1.000 (45 true positives, zero false positives or false negatives) |
+
+- `GET /api/evaluate/{migration_id}` scores original mapping proposals, deterministic findings, and proposed lineage against the labels bound to the synthetic run. It checks the target table and column, the name-split hint, and quarantine. Multiple findings under the same rule and record count once. The five valid check-digit-X VINs and the one distinct-customer pair passed their controls.
+- Fixed the cached GL journal date destination and kept cached/fallback provenance on reload. The browser verified the sidebar's empty state, scores, cached label, control counts, and Escape dismissal.
+- Full-request firewall checks run before each Anthropic call, and schema requests share a bounded tool loop. A mocked call verified that a contaminated follow-up is blocked. The backend suite passed (19), along with TypeScript and the Vite production build.
+
+**Open issues** — These are benchmark results for the bundled synthetic data in cached mode. Live Anthropic mapping and the full outbound-request UI inspector remain unverified or incomplete. The existing custom-file materialization limitations still apply. Demo rehearsal and backup recording are Phase 10.
+
+### Next three tasks
+
+1. Rehearse the five-minute flow from a clean start with the signed download, verification, and wipe.
+2. Check cached fallback and resolve demo-blocking usability issues.
+3. Record rehearsal timing and prepare the backup walkthrough.
+
+
 ## Phase 8 · 2026-11-28
 
-**Completed** — Reconciliation, signed STAR release, and workspace wipe. Paused before Phase 9 pending the next instruction.
+**Completed** — Reconciliation, signed STAR release, and workspace wipe.
 
 - The report and top bar now use six independent Decimal control totals. The gate counts held money and source exclusions, uses ledger-backed field adjustments, blocks unparseable amounts, and checks absolute per-record residuals before netting. Pending Tier 3 records remain outside the verified export.
 - Controller/admin sign-off publishes a STAR ZIP with six CSVs, a four-section PDF, and signed JSON. The manifest uses HMAC-SHA256 and the PDF has a separately authenticated digest. The verifier rejects a changed CSV, report JSON, PDF, or signing key.

@@ -87,8 +87,12 @@ async def get_mappings(
             "resolved_target": r[7]
         })
         
+    row = conn.execute("SELECT mapping_mode FROM migrations WHERE migration_id = ?", [migration_id]).fetchone()
+    mapping_mode = row[0] if row else None
     return {
         "migration_id": migration_id,
+        "mapping_mode": mapping_mode,
+        "ai_fallback_mode": mapping_mode in {"cached", "fallback", "mixed"},
         "proposals": proposals,
         "quarantined": quarantined,
         "count_mapped": len(proposals),

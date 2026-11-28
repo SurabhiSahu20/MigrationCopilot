@@ -166,6 +166,9 @@ def validate_mapping_proposal(
     mapped_legacy = {m.legacy_column for m in proposal.mappings}
     quarantined_legacy = {q.legacy_column for q in proposal.quarantined}
     
+    if len(mapped_legacy) != len(proposal.mappings) or len(quarantined_legacy) != len(proposal.quarantined):
+        errors.append("Each staged column must appear only once.")
+
     # Check for overlap
     overlap = mapped_legacy & quarantined_legacy
     if overlap:
@@ -200,13 +203,13 @@ def generate_fallback_mapping(
     mappings: List[ColumnMappingProposal] = []
     quarantined: List[QuarantinedColumnProposal] = []
     
-    for col in all_table_cols:
+    for col in sorted(all_table_cols):
         if col in known_mappings:
             tgt_col, conf, reason, transform = known_mappings[col]
             mappings.append(ColumnMappingProposal(
                 legacy_table=table_name,
                 legacy_column=col,
-                target_table=target_table,
+                target_table="gl_journals" if table_name == "raw_gl_journals" and col == "POST_DT" else target_table,
                 target_column=tgt_col,
                 confidence=conf,
                 reasoning=reason,
@@ -319,17 +322,19 @@ async def map_single_table(
         ]
 
         retries = 0
-        while retries <= settings.MAX_AI_RETRIES:
-            # Pre-flight assertion on every turn
-            assert_no_pii_in_payload(messages, raw_pii_set)
-            
-            response = await client.messages.create(
-                model=settings.ANTHROPIC_MODEL,
-                temperature=0.0,
-                max_tokens=4000,
-                tools=tools,
-                messages=messages
-            )
+        for _ in range(settings.MAX_AI_RETRIES + 2):
+            if retries > settings.MAX_AI_RETRIES:
+                break
+            request = {
+                "model": settings.ANTHROPIC_MODEL,
+                "temperature": 0.0,
+                "max_tokens": 4000,
+                "tools": tools,
+                "messages": messages,
+            }
+            assert_no_pii_in_payload(request, raw_pii_set)
+            response = await client.messages.create(**request)
+            response_blocks = [block.model_dump(exclude_none=True) for block in response.content]
 
             # Check tool use calls
             tool_calls = [b for b in response.content if b.type == "tool_use"]
@@ -346,7 +351,7 @@ async def map_single_table(
                         else:
                             # Revision loop
                             retries += 1
-                            messages.append({"role": "assistant", "content": response.content})
+                            messages.append({"role": "assistant", "content": response_blocks})
                             messages.append({
                                 "role": "user",
                                 "content": [
@@ -359,7 +364,7 @@ async def map_single_table(
                             })
                     except ValidationError as ve:
                         retries += 1
-                        messages.append({"role": "assistant", "content": response.content})
+                        messages.append({"role": "assistant", "content": response_blocks})
                         messages.append({
                             "role": "user",
                             "content": [
@@ -372,7 +377,7 @@ async def map_single_table(
                         })
                 elif tc.name == "get_star_target_schema":
                     schema_data = get_star_schema(tc.input.get("entity_name", ""))
-                    messages.append({"role": "assistant", "content": response.content})
+                    messages.append({"role": "assistant", "content": response_blocks})
                     messages.append({
                         "role": "user",
                         "content": [
@@ -465,14 +470,28 @@ async def run_ai_mapping_all_tables(
                 "resolution_status": "QUARANTINED"
             })
 
-    # Update migrations table to step 3
-    conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
+    if not any_fallback:
+        mapping_mode = "live"
+    elif settings.AI_MODE == "cached":
+        mapping_mode = "cached"
+    elif all(is_fallback for _, is_fallback in results):
+        mapping_mode = "fallback"
+    else:
+        mapping_mode = "mixed"
+
+    # Preserve the proposals as run, even if a reviewer later remaps a column.
+    conn.execute("""
+        UPDATE migrations SET current_step = 3, mapping_mode = ?, mapping_benchmark =
+            CASE WHEN synthetic_manifest IS NULL THEN NULL ELSE CAST(? AS JSON) END
+        WHERE migration_id = ?
+    """, [mapping_mode, json.dumps({"proposals": all_proposals, "quarantined": all_quarantined}), migration_id])
 
     return {
         "migration_id": migration_id,
         "proposals": all_proposals,
         "quarantined": all_quarantined,
         "ai_fallback_mode": any_fallback,
+        "mapping_mode": mapping_mode,
         "total_mapped": len(all_proposals),
         "total_quarantined": len(all_quarantined)
     }

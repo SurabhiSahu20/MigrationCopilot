@@ -67,3 +67,9 @@ venv/bin/python backend/scripts/verify_report.py /path/to/migration_package.zip
 ```
 
 The manifest hashes each UTF-8 CSV basename, one newline, and the exact CSV bytes in basename order. It appends the UTF-8 JSON for sections 1–3 with sorted keys, compact separators, and no trailing newline. HMAC-SHA256 signs the lowercase manifest digest. A second, domain-separated HMAC authenticates the PDF bytes against that manifest.
+
+### Synthetic evaluation
+
+After loading the built-in synthetic bundle, run mapping, validation, and deduplication. Open **Evaluation Metrics** in the sidebar to view the scores and targets. The read-only API is `GET /api/evaluate/{migration_id}`.
+
+Mapping accuracy uses the original proposals and quarantine outcomes, including target tables and columns. Fault precision and recall use distinct rule, entity, and record combinations. Dedup F1 uses proposed source-record pairs from merge lineage. The modal shows mapping provenance so cached results are labeled.

@@ -39,6 +39,7 @@ export const MappingPage: React.FC = () => {
       const res = await mappingApi.getMappings(activeMigrationId);
       setProposals(res.proposals || []);
       setQuarantined(res.quarantined || []);
+      setIsFallbackMode(Boolean(res.ai_fallback_mode));
     } catch {
       // Not run yet
     } finally {
