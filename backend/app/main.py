@@ -1,0 +1,40 @@
+"""FastAPI application entrypoint, CORS configuration, and router aggregation."""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import settings
+from app.routers import auth_router
+
+app = FastAPI(
+    title="Migration Copilot API",
+    description="AI-Verified Dealership Data Migration: Safe Division of Work, Privacy Wall, and Deterministic Financial Proof.",
+    version="1.0.0"
+)
+
+# CORS Configuration
+origins = [
+    settings.FRONTEND_ORIGIN,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router.router)
+
+@app.get("/health")
+async def health_check():
+    return {
+        "status": "healthy",
+        "app_env": settings.APP_ENV,
+        "ai_mode": settings.AI_MODE,
+        "demo_mode": settings.DEMO_MODE,
+        "anthropic_model": settings.ANTHROPIC_MODEL
+    }

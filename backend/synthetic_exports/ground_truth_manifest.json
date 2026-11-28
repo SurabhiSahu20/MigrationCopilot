@@ -1,0 +1,745 @@
+{
+  "seed": 42,
+  "total_records": 680,
+  "tables": {
+    "legacy_customers_sales.csv": {
+      "row_count": 60,
+      "columns": [
+        "_raw_row_num",
+        "SLS_CUST_ID",
+        "CST_FNAME",
+        "CST_LNAME",
+        "EMAIL_ADDR",
+        "PH_NUM",
+        "STR_ADDR",
+        "DEP_BAL_AMT",
+        "LEGACY_FLAG_X"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_sales.csv"
+    },
+    "legacy_customers_service.csv": {
+      "row_count": 60,
+      "columns": [
+        "_raw_row_num",
+        "SVC_CUST_NO",
+        "FULL_NM",
+        "CONTACT_MAIL",
+        "MOBILE_NO",
+        "MAILING_ADDR",
+        "AR_BAL_DUE"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_service.csv"
+    },
+    "legacy_customers_accounting.csv": {
+      "row_count": 30,
+      "columns": [
+        "_raw_row_num",
+        "ACCT_CUST_ID",
+        "FIRST_NAME",
+        "LAST_NAME",
+        "EMAIL",
+        "PHONE_NUM",
+        "BILLING_STREET",
+        "DEP_AMT",
+        "AR_BAL"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_accounting.csv"
+    },
+    "legacy_vehicles.csv": {
+      "row_count": 100,
+      "columns": [
+        "_raw_row_num",
+        "VH_ID_17",
+        "MOD_YR",
+        "VEH_MK",
+        "VEH_MDL",
+        "TRIM_CD",
+        "ODO_LAST",
+        "OWNER_REF_ID"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_vehicles.csv"
+    },
+    "legacy_repair_orders.csv": {
+      "row_count": 120,
+      "columns": [
+        "_raw_row_num",
+        "RO_NUM",
+        "CUST_REF",
+        "VIN_REF",
+        "RO_STAT",
+        "OPEN_DT",
+        "CLOSE_DT",
+        "ODO_IN",
+        "RO_AMT_TOT",
+        "BAL_OWED",
+        "OLD_BAY_NOTE_99"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_repair_orders.csv"
+    },
+    "legacy_ro_lines.csv": {
+      "row_count": 250,
+      "columns": [
+        "_raw_row_num",
+        "LINE_UID",
+        "RO_NUM_FK",
+        "SEQ_NO",
+        "OP_CD",
+        "JOB_DESC",
+        "LBR_AMT",
+        "PRT_AMT",
+        "LN_TOT_AMT"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_ro_lines.csv"
+    },
+    "legacy_gl_journals.csv": {
+      "row_count": 60,
+      "columns": [
+        "_raw_row_num",
+        "JRNL_ID",
+        "LN_ID",
+        "POST_DT",
+        "ACCT_NO",
+        "ACCT_DESC",
+        "DR_AMT",
+        "CR_AMT",
+        "MEMO_TXT"
+      ],
+      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_gl_journals.csv"
+    }
+  },
+  "ground_truth_mappings": {
+    "legacy_customers_sales": {
+      "SLS_CUST_ID": "unified_customer_id",
+      "CST_FNAME": "first_name",
+      "CST_LNAME": "last_name",
+      "EMAIL_ADDR": "email",
+      "PH_NUM": "phone",
+      "STR_ADDR": "address",
+      "DEP_BAL_AMT": "customer_deposit",
+      "LEGACY_FLAG_X": "quarantined"
+    },
+    "legacy_customers_service": {
+      "SVC_CUST_NO": "unified_customer_id",
+      "FULL_NM": "first_name",
+      "CONTACT_MAIL": "email",
+      "MOBILE_NO": "phone",
+      "MAILING_ADDR": "address",
+      "AR_BAL_DUE": "balance_due"
+    },
+    "legacy_customers_accounting": {
+      "ACCT_CUST_ID": "unified_customer_id",
+      "FIRST_NAME": "first_name",
+      "LAST_NAME": "last_name",
+      "EMAIL": "email",
+      "PHONE_NUM": "phone",
+      "BILLING_STREET": "address",
+      "DEP_AMT": "customer_deposit",
+      "AR_BAL": "balance_due"
+    },
+    "legacy_vehicles": {
+      "VH_ID_17": "vin",
+      "MOD_YR": "model_year",
+      "VEH_MK": "make",
+      "VEH_MDL": "model",
+      "TRIM_CD": "trim",
+      "ODO_LAST": "current_odometer",
+      "OWNER_REF_ID": "unified_customer_id"
+    },
+    "legacy_repair_orders": {
+      "RO_NUM": "ro_id",
+      "CUST_REF": "legacy_customer_id",
+      "VIN_REF": "vin",
+      "RO_STAT": "status",
+      "OPEN_DT": "ro_open_date",
+      "CLOSE_DT": "ro_close_date",
+      "ODO_IN": "odometer_reading",
+      "RO_AMT_TOT": "ro_total",
+      "BAL_OWED": "balance_due",
+      "OLD_BAY_NOTE_99": "quarantined"
+    },
+    "legacy_ro_lines": {
+      "LINE_UID": "ro_line_id",
+      "RO_NUM_FK": "ro_id",
+      "SEQ_NO": "line_number",
+      "OP_CD": "op_code",
+      "JOB_DESC": "description",
+      "LBR_AMT": "labor_amount",
+      "PRT_AMT": "parts_amount",
+      "LN_TOT_AMT": "line_total"
+    },
+    "legacy_gl_journals": {
+      "JRNL_ID": "journal_entry_id",
+      "LN_ID": "gl_line_id",
+      "POST_DT": "entry_date",
+      "ACCT_NO": "account_code",
+      "ACCT_DESC": "account_name",
+      "DR_AMT": "debit_amount",
+      "CR_AMT": "credit_amount",
+      "MEMO_TXT": "memo"
+    }
+  },
+  "injected_flaws": {
+    "duplicate_customer_pairs": [
+      {
+        "source_1": "S-0001",
+        "source_2": "V-0001",
+        "base_id": "BASE-0000",
+        "touches_money": true,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0002",
+        "source_2": "V-0002",
+        "base_id": "BASE-0001",
+        "touches_money": true,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0003",
+        "source_2": "V-0003",
+        "base_id": "BASE-0002",
+        "touches_money": true,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0004",
+        "source_2": "V-0004",
+        "base_id": "BASE-0003",
+        "touches_money": true,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0005",
+        "source_2": "V-0005",
+        "base_id": "BASE-0004",
+        "touches_money": true,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0006",
+        "source_2": "V-0006",
+        "base_id": "BASE-0005",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0007",
+        "source_2": "V-0007",
+        "base_id": "BASE-0006",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0008",
+        "source_2": "V-0008",
+        "base_id": "BASE-0007",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0009",
+        "source_2": "V-0009",
+        "base_id": "BASE-0008",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0010",
+        "source_2": "V-0010",
+        "base_id": "BASE-0009",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0011",
+        "source_2": "V-0011",
+        "base_id": "BASE-0010",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0012",
+        "source_2": "V-0012",
+        "base_id": "BASE-0011",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0013",
+        "source_2": "V-0013",
+        "base_id": "BASE-0012",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0014",
+        "source_2": "V-0014",
+        "base_id": "BASE-0013",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0015",
+        "source_2": "V-0015",
+        "base_id": "BASE-0014",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0016",
+        "source_2": "V-0016",
+        "base_id": "BASE-0015",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0017",
+        "source_2": "V-0017",
+        "base_id": "BASE-0016",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0018",
+        "source_2": "V-0018",
+        "base_id": "BASE-0017",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0019",
+        "source_2": "V-0019",
+        "base_id": "BASE-0018",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0020",
+        "source_2": "V-0020",
+        "base_id": "BASE-0019",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0021",
+        "source_2": "V-0021",
+        "base_id": "BASE-0020",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0022",
+        "source_2": "V-0022",
+        "base_id": "BASE-0021",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0023",
+        "source_2": "V-0023",
+        "base_id": "BASE-0022",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0024",
+        "source_2": "V-0024",
+        "base_id": "BASE-0023",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0025",
+        "source_2": "V-0025",
+        "base_id": "BASE-0024",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0026",
+        "source_2": "V-0026",
+        "base_id": "BASE-0025",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0027",
+        "source_2": "V-0027",
+        "base_id": "BASE-0026",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0028",
+        "source_2": "V-0028",
+        "base_id": "BASE-0027",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0029",
+        "source_2": "V-0029",
+        "base_id": "BASE-0028",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "S-0030",
+        "source_2": "V-0030",
+        "base_id": "BASE-0029",
+        "touches_money": false,
+        "notes": "Sales vs Service duplicate pair"
+      },
+      {
+        "source_1": "V-0031",
+        "source_2": "A-0001",
+        "base_id": "BASE-0060",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0032",
+        "source_2": "A-0002",
+        "base_id": "BASE-0061",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0033",
+        "source_2": "A-0003",
+        "base_id": "BASE-0062",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0034",
+        "source_2": "A-0004",
+        "base_id": "BASE-0063",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0035",
+        "source_2": "A-0005",
+        "base_id": "BASE-0064",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0036",
+        "source_2": "A-0006",
+        "base_id": "BASE-0065",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0037",
+        "source_2": "A-0007",
+        "base_id": "BASE-0066",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0038",
+        "source_2": "A-0008",
+        "base_id": "BASE-0067",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0039",
+        "source_2": "A-0009",
+        "base_id": "BASE-0068",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0040",
+        "source_2": "A-0010",
+        "base_id": "BASE-0069",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0041",
+        "source_2": "A-0011",
+        "base_id": "BASE-0070",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0042",
+        "source_2": "A-0012",
+        "base_id": "BASE-0071",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0043",
+        "source_2": "A-0013",
+        "base_id": "BASE-0072",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0044",
+        "source_2": "A-0014",
+        "base_id": "BASE-0073",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      },
+      {
+        "source_1": "V-0045",
+        "source_2": "A-0015",
+        "base_id": "BASE-0074",
+        "touches_money": false,
+        "notes": "Service vs Accounting duplicate pair"
+      }
+    ],
+    "hard_negative_customer_pairs": [
+      {
+        "cust1": "S-0051",
+        "cust2": "V-0051",
+        "reason": "Different first name & address despite same last name or phone suffix"
+      }
+    ],
+    "invalid_vins": [
+      {
+        "vin": "5WTCRYSF9017UEBW4",
+        "type": "check_digit_mismatch",
+        "row": 1
+      },
+      {
+        "vin": "8W9WLVZU9VAXVGFHY",
+        "type": "check_digit_mismatch",
+        "row": 2
+      },
+      {
+        "vin": "JFHML6901ER0D5TTM",
+        "type": "check_digit_mismatch",
+        "row": 3
+      },
+      {
+        "vin": "DTR2RX1N9KRTEYEHU",
+        "type": "check_digit_mismatch",
+        "row": 4
+      },
+      {
+        "vin": "SAWI2S267U9WB4GRL",
+        "type": "illegal_character",
+        "row": 5
+      },
+      {
+        "vin": "RHTO6X244NE532FC2",
+        "type": "illegal_character",
+        "row": 6
+      },
+      {
+        "vin": "X8DWGPA81AK72KRS",
+        "type": "truncated_length",
+        "row": 7
+      },
+      {
+        "vin": "F7K83NUP85ZM1TY7",
+        "type": "truncated_length",
+        "row": 8
+      }
+    ],
+    "hard_negative_vins_x": [
+      {
+        "vin": "AKJV8WKSXHZYV63UL",
+        "row": 9
+      },
+      {
+        "vin": "E2H3BXVHXBUY6XNTM",
+        "row": 10
+      },
+      {
+        "vin": "T0T7YTH3XPDVVFP7P",
+        "row": 11
+      },
+      {
+        "vin": "BG49T85XXVPZ7VZE3",
+        "row": 12
+      },
+      {
+        "vin": "LL0V5XVKXH4NZ5KWV",
+        "row": 13
+      }
+    ],
+    "odometer_rollbacks": [
+      {
+        "ro_num": "RO-8004",
+        "vin": "7M093JX94XV162GD0",
+        "earlier_odo": 50000,
+        "rollback_odo": 42000
+      },
+      {
+        "ro_num": "RO-8005",
+        "vin": "8JFK84FT3W58Y2ZF0",
+        "earlier_odo": 50000,
+        "rollback_odo": 42000
+      },
+      {
+        "ro_num": "RO-8006",
+        "vin": "NFTB6P5Z4Z2RX3RPG",
+        "earlier_odo": 50000,
+        "rollback_odo": 42000
+      },
+      {
+        "ro_num": "RO-8007",
+        "vin": "NF7M93NM4BWXB95W3",
+        "earlier_odo": 50000,
+        "rollback_odo": 42000
+      }
+    ],
+    "broken_ro_totals": [
+      {
+        "ro_num": "RO-8027",
+        "line_sum": "377.00",
+        "header_total": "377.01",
+        "diff": "0.01"
+      },
+      {
+        "ro_num": "RO-8028",
+        "line_sum": "198.15",
+        "header_total": "378.65",
+        "diff": "180.50"
+      },
+      {
+        "ro_num": "RO-8029",
+        "line_sum": "537.24",
+        "header_total": "492.24",
+        "diff": "-45.00"
+      },
+      {
+        "ro_num": "RO-8030",
+        "line_sum": "1122.74",
+        "header_total": "1462.74",
+        "diff": "340.00"
+      },
+      {
+        "ro_num": "RO-8031",
+        "line_sum": "1082.00",
+        "header_total": "1069.50",
+        "diff": "-12.50"
+      },
+      {
+        "ro_num": "RO-8032",
+        "line_sum": "708.24",
+        "header_total": "833.24",
+        "diff": "125.00"
+      }
+    ],
+    "unbalanced_gl_journals": [
+      {
+        "jrnl_id": "JRNL-1003",
+        "diff": "45.00"
+      },
+      {
+        "jrnl_id": "JRNL-1007",
+        "diff": "120.00"
+      },
+      {
+        "jrnl_id": "JRNL-1012",
+        "diff": "500.00"
+      },
+      {
+        "jrnl_id": "JRNL-1016",
+        "diff": "0.01"
+      }
+    ],
+    "orphaned_open_ros": [
+      {
+        "ro_num": "RO-8008",
+        "cust_ref": "S-9999",
+        "vin_ref": "JFHML6901ER0D5TTM",
+        "status": "OPEN"
+      },
+      {
+        "ro_num": "RO-8009",
+        "cust_ref": "V-8888",
+        "vin_ref": "1HGCR2F8XEA999999",
+        "status": "OPEN"
+      },
+      {
+        "ro_num": "RO-8010",
+        "cust_ref": "S-9999",
+        "vin_ref": "ZWP4XY212T12HJ2ZU",
+        "status": "OPEN"
+      },
+      {
+        "ro_num": "RO-8011",
+        "cust_ref": "V-8888",
+        "vin_ref": "1HGCR2F8XEA999999",
+        "status": "OPEN"
+      }
+    ],
+    "non_iso_dates": [
+      {
+        "ro_num": "RO-8012",
+        "raw_date": "06/26/2024"
+      },
+      {
+        "ro_num": "RO-8013",
+        "raw_date": "22-Jun-24"
+      },
+      {
+        "ro_num": "RO-8014",
+        "raw_date": "09/16/2024"
+      },
+      {
+        "ro_num": "RO-8015",
+        "raw_date": "15-Feb-24"
+      },
+      {
+        "ro_num": "RO-8016",
+        "raw_date": "08/05/2024"
+      },
+      {
+        "ro_num": "RO-8017",
+        "raw_date": "21-Sep-24"
+      },
+      {
+        "ro_num": "RO-8018",
+        "raw_date": "06/14/2024"
+      },
+      {
+        "ro_num": "RO-8019",
+        "raw_date": "08-May-24"
+      },
+      {
+        "ro_num": "RO-8020",
+        "raw_date": "06/27/2024"
+      },
+      {
+        "ro_num": "RO-8021",
+        "raw_date": "22-May-24"
+      },
+      {
+        "ro_num": "RO-8022",
+        "raw_date": "08/17/2024"
+      },
+      {
+        "ro_num": "RO-8023",
+        "raw_date": "06-Nov-24"
+      },
+      {
+        "ro_num": "RO-8024",
+        "raw_date": "03/09/2024"
+      },
+      {
+        "ro_num": "RO-8025",
+        "raw_date": "19-Sep-24"
+      },
+      {
+        "ro_num": "RO-8026",
+        "raw_date": "04/30/2024"
+      }
+    ],
+    "quarantined_columns": [
+      "LEGACY_FLAG_X",
+      "OLD_BAY_NOTE_99"
+    ]
+  }
+}

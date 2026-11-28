@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/node_modules/
+
+# Local Workspaces & Data
+tmp_workspaces/
+exports/
+*.duckdb
+*.duckdb.wal
+
+# Environment & Secrets
+.env
+.DS_Store

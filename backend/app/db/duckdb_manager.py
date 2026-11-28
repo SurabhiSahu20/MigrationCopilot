@@ -1,0 +1,226 @@
+"""Per-workspace in-memory DuckDB connection manager & schema initializer."""
+
+import duckdb
+from typing import Dict, Optional
+import threading
+
+_lock = threading.Lock()
+_active_workspaces: Dict[str, duckdb.DuckDBPyConnection] = {}
+
+SCHEMA_DDL = """
+-- Core Workflow & Tracking Tables
+CREATE TABLE IF NOT EXISTS migrations (
+    migration_id VARCHAR PRIMARY KEY,
+    current_step INT NOT NULL DEFAULT 1,
+    stale_from_step INT,
+    status VARCHAR NOT NULL DEFAULT 'IN_PROGRESS',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS mapping_proposals (
+    proposal_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    legacy_table VARCHAR NOT NULL,
+    legacy_column VARCHAR NOT NULL,
+    target_table VARCHAR NOT NULL,
+    target_column VARCHAR NOT NULL,
+    confidence DOUBLE NOT NULL,
+    reasoning VARCHAR NOT NULL,
+    transform_hint VARCHAR DEFAULT 'none',
+    status VARCHAR NOT NULL DEFAULT 'proposed_high_confidence',
+    retry_count INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (migration_id, legacy_table, legacy_column)
+);
+
+CREATE TABLE IF NOT EXISTS quarantined_columns (
+    quarantine_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    legacy_table VARCHAR NOT NULL,
+    legacy_column VARCHAR NOT NULL,
+    reason VARCHAR NOT NULL,
+    sample_pattern VARCHAR NOT NULL,
+    null_rate DOUBLE DEFAULT 0.0,
+    resolution_status VARCHAR NOT NULL DEFAULT 'QUARANTINED',
+    resolved_target VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS validation_findings (
+    finding_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    rule_id VARCHAR NOT NULL,
+    severity VARCHAR NOT NULL,
+    tier INT NOT NULL,
+    touches_money BOOLEAN NOT NULL,
+    entity_table VARCHAR NOT NULL,
+    record_ref VARCHAR NOT NULL,
+    legacy_value VARCHAR,
+    expected_value VARCHAR,
+    delta_amount DECIMAL(12, 2) DEFAULT 0.00,
+    message VARCHAR NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS review_queue (
+    review_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    tier INT NOT NULL,
+    item_type VARCHAR NOT NULL,
+    entity_table VARCHAR NOT NULL,
+    record_ref VARCHAR NOT NULL,
+    rule_id VARCHAR,
+    touches_money BOOLEAN NOT NULL DEFAULT FALSE,
+    legacy_payload_json VARCHAR NOT NULL,
+    proposed_payload_json VARCHAR NOT NULL,
+    dollar_delta DECIMAL(12, 2) DEFAULT 0.00,
+    status VARCHAR NOT NULL DEFAULT 'PENDING',
+    reviewer_id VARCHAR,
+    reviewer_role VARCHAR,
+    decision VARCHAR,
+    decision_note VARCHAR,
+    decided_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS reconciliation_ledger (
+    ledger_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    entity_table VARCHAR NOT NULL,
+    record_ref VARCHAR NOT NULL,
+    tier INT NOT NULL,
+    action VARCHAR NOT NULL,
+    legacy_amount DECIMAL(12, 2) DEFAULT 0.00,
+    verified_amount DECIMAL(12, 2) DEFAULT 0.00,
+    variance_amount DECIMAL(12, 2) DEFAULT 0.00,
+    actor VARCHAR NOT NULL,
+    logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS signoff_records (
+    signoff_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    manifest_sha256 VARCHAR NOT NULL,
+    signature_hex VARCHAR NOT NULL,
+    signed_by_user VARCHAR NOT NULL,
+    signed_by_role VARCHAR NOT NULL,
+    attestation_text VARCHAR NOT NULL,
+    total_legacy_dollars DECIMAL(12, 2) NOT NULL,
+    total_verified_dollars DECIMAL(12, 2) NOT NULL,
+    unexplained_dollars DECIMAL(12, 2) NOT NULL,
+    signed_at_utc TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Canonical STAR Target Tables
+CREATE TABLE IF NOT EXISTS customers_unified (
+    unified_customer_id VARCHAR PRIMARY KEY,
+    first_name VARCHAR,
+    last_name VARCHAR,
+    email VARCHAR,
+    phone VARCHAR,
+    address VARCHAR,
+    customer_deposit DECIMAL(12, 2) DEFAULT 0.00,
+    balance_due DECIMAL(12, 2) DEFAULT 0.00,
+    source_departments VARCHAR,
+    tier INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS merge_lineage (
+    lineage_id VARCHAR PRIMARY KEY,
+    unified_customer_id VARCHAR NOT NULL,
+    legacy_source_table VARCHAR NOT NULL,
+    legacy_customer_id VARCHAR NOT NULL,
+    match_score DOUBLE NOT NULL,
+    match_method VARCHAR NOT NULL,
+    status VARCHAR NOT NULL DEFAULT 'PENDING',
+    approved_by VARCHAR
+);
+
+CREATE TABLE IF NOT EXISTS vehicles (
+    vin VARCHAR PRIMARY KEY,
+    model_year INT,
+    make VARCHAR,
+    model VARCHAR,
+    trim VARCHAR,
+    current_odometer INT,
+    unified_customer_id VARCHAR,
+    vin_valid BOOLEAN DEFAULT TRUE,
+    tier INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS repair_orders (
+    ro_id VARCHAR PRIMARY KEY,
+    legacy_customer_id VARCHAR,
+    unified_customer_id VARCHAR,
+    vin VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    ro_open_date DATE,
+    raw_ro_open_date_str VARCHAR,
+    ro_close_date DATE,
+    raw_ro_close_date_str VARCHAR,
+    odometer_reading INT,
+    ro_total DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    calculated_line_sum DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    balance_due DECIMAL(12, 2) DEFAULT 0.00,
+    tier INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS ro_lines (
+    ro_line_id VARCHAR PRIMARY KEY,
+    ro_id VARCHAR NOT NULL,
+    line_number INT NOT NULL,
+    op_code VARCHAR,
+    description VARCHAR,
+    labor_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    parts_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    line_total DECIMAL(12, 2) NOT NULL DEFAULT 0.00
+);
+
+CREATE TABLE IF NOT EXISTS gl_journals (
+    journal_entry_id VARCHAR PRIMARY KEY,
+    entry_date DATE,
+    raw_entry_date_str VARCHAR,
+    description VARCHAR,
+    total_debits DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    total_credits DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    is_balanced BOOLEAN NOT NULL DEFAULT TRUE,
+    tier INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS gl_journal_lines (
+    gl_line_id VARCHAR PRIMARY KEY,
+    journal_entry_id VARCHAR NOT NULL,
+    account_code VARCHAR NOT NULL,
+    account_name VARCHAR,
+    memo VARCHAR,
+    debit_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    credit_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00
+);
+"""
+
+def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
+    """Get or initialize in-memory DuckDB connection for a given migration."""
+    with _lock:
+        if migration_id not in _active_workspaces:
+            # Ephemeral in-memory database to prevent customer PII at rest
+            conn = duckdb.connect(":memory:")
+            conn.execute(SCHEMA_DDL)
+            conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
+            _active_workspaces[migration_id] = conn
+        return _active_workspaces[migration_id]
+
+def close_workspace_db(migration_id: str) -> bool:
+    """Close and wipe in-memory DuckDB workspace."""
+    with _lock:
+        if migration_id in _active_workspaces:
+            conn = _active_workspaces.pop(migration_id)
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return True
+        return False
+
+def list_workspaces() -> list[str]:
+    """List currently active in-memory migration workspaces."""
+    with _lock:
+        return list(_active_workspaces.keys())

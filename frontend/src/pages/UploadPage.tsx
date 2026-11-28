@@ -1,0 +1,179 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { uploadApi } from '../api/client';
+import { StagedTableInfo } from '../api/types';
+import {
+  UploadCloud,
+  CheckCircle2,
+  Sparkles,
+  ArrowRight,
+  Database,
+  AlertCircle
+} from 'lucide-react';
+
+export const UploadPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
+  const [migrationId, setMigrationId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleLoadSynthetic = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await uploadApi.loadSynthetic();
+      setMigrationId(res.migration_id);
+      setStagedTables(res.tables);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load synthetic legacy DMS bundle');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const formData = new FormData();
+      Array.from(e.target.files).forEach((f) => formData.append('files', f));
+      const res = await uploadApi.uploadFiles(formData);
+      setMigrationId(res.migration_id);
+      setStagedTables(res.tables);
+    } catch (err: any) {
+      setError(err.message || 'Upload failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      {/* Step Header */}
+      <div>
+        <div className="flex items-center space-x-2 text-xs text-[#14B8A6] font-semibold uppercase tracking-wider mb-1">
+          <span>Step 1 of 7</span>
+          <span>·</span>
+          <span>File Ingestion</span>
+        </div>
+        <h1 className="text-2xl font-bold text-[#F1F5F9]">Ingest Legacy DMS Exports</h1>
+        <p className="text-xs text-[#94A3B8] mt-1">
+          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 6-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
+        </p>
+      </div>
+
+      {error && (
+        <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Main Ingest Action Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Synthetic Bundle Card (Primary Demo Flow) */}
+        <div className="md:col-span-1 bg-[#111C33] border border-[#14B8A6]/40 p-5 rounded-xl shadow-lg flex flex-col justify-between">
+          <div>
+            <div className="w-9 h-9 rounded-lg bg-[#14B8A6]/20 border border-[#14B8A6]/40 flex items-center justify-center text-[#14B8A6] mb-3">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <h3 className="font-bold text-sm text-[#F1F5F9]">Load Synthetic Demo Bundle</h3>
+            <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
+              One-click ingestion of 6 legacy CSVs (~680 rows) with realistic flaw injections: 8 invalid VINs, 6 broken ROs, 3 unbalanced GLs, 45 customer duplicates, and 2 unrecognized columns.
+            </p>
+          </div>
+
+          <button
+            onClick={handleLoadSynthetic}
+            disabled={loading}
+            className="mt-6 w-full flex items-center justify-center space-x-2 py-2 px-3 rounded bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs transition disabled:opacity-50"
+          >
+            <span>{loading ? 'Ingesting into DuckDB...' : 'Load Synthetic Legacy DMS Bundle'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Drag-and-Drop Uploader */}
+        <div className="md:col-span-2 bg-[#111C33] border border-dashed border-[#243554] hover:border-[#14B8A6]/50 transition rounded-xl p-6 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 rounded-full bg-[#192744] flex items-center justify-center text-[#94A3B8] mb-3">
+            <UploadCloud className="w-6 h-6 text-[#14B8A6]" />
+          </div>
+          <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
+          <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
+            Drag and drop legacy CSV exports (Sales, Service, Vehicles, ROs, GL) or browse from disk.
+          </p>
+          <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
+            <span>Browse CSV Files</span>
+            <input
+              type="file"
+              multiple
+              accept=".csv,.xlsx"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Staged Tables Preview */}
+      {stagedTables.length > 0 && (
+        <div className="bg-[#111C33] border border-[#243554] rounded-xl overflow-hidden shadow-lg">
+          <div className="p-4 border-b border-[#243554] flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Database className="w-4 h-4 text-[#14B8A6]" />
+              <h3 className="font-semibold text-xs text-[#F1F5F9]">
+                Staged Raw Tables in Ephemeral DuckDB {migrationId && <span className="font-mono text-[10px] text-[#94A3B8]">({migrationId})</span>}
+              </h3>
+              <span className="text-[10px] font-mono bg-[#14B8A6]/20 text-[#14B8A6] px-2 py-0.5 rounded border border-[#14B8A6]/30">
+                {stagedTables.length} Tables Loaded
+              </span>
+            </div>
+            <button
+              onClick={() => navigate('/profile')}
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
+            >
+              <span>Proceed to Step 2: Profile & Mask</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-[#243554] text-left text-xs">
+              <thead className="bg-[#192744] text-[#94A3B8] uppercase text-[10px] font-semibold tracking-wider">
+                <tr>
+                  <th scope="col" className="px-4 py-2.5">DuckDB Raw Table</th>
+                  <th scope="col" className="px-4 py-2.5 text-right">Row Count</th>
+                  <th scope="col" className="px-4 py-2.5">Staged Cryptic Columns</th>
+                  <th scope="col" className="px-4 py-2.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#243554]/50">
+                {stagedTables.map((t) => (
+                  <tr key={t.table_name} className="hover:bg-[#192744]/40 transition">
+                    <td className="px-4 py-3 font-mono font-medium text-[#14B8A6]">
+                      {t.table_name}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-[#F1F5F9]">
+                      {t.row_count.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-[#94A3B8] font-mono max-w-md truncate">
+                      {t.columns.join(', ')}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <span className="inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80]">
+                        <CheckCircle2 className="w-3 h-3 text-[#4ADE80]" />
+                        <span>STAGED</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

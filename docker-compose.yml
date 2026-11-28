@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=production
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      - AI_MODE=${AI_MODE:-cached}
+      - DEMO_MODE=${DEMO_MODE:-true}
+      - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:-demo_session_secret_key_change_in_production_32b!}
+      - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:-demo_report_signing_key_secret_hmac256_change!}
+      - TEMP_WORKSPACE_DIR=/app/tmp_workspaces
+      - FRONTEND_ORIGIN=http://localhost:5173
+      - MAX_AI_RETRIES=2
+    volumes:
+      - ./tmp_workspaces:/app/tmp_workspaces
+      - ./exports:/app/exports
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000
+    depends_on:
+      - backend
