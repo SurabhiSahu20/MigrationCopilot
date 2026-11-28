@@ -1,12 +1,5 @@
 import React from 'react';
 
-export const MappingPage: React.FC = () => (
-  <div className="space-y-4">
-    <h1 className="text-xl font-bold text-[#F1F5F9]">Step 3: AI Column Mapping Review</h1>
-    <p className="text-xs text-[#94A3B8]">Review Claude's proposed mappings and manage quarantined columns.</p>
-  </div>
-);
-
 export const ValidationPage: React.FC = () => (
   <div className="space-y-4">
     <h1 className="text-xl font-bold text-[#F1F5F9]">Step 4: Deterministic Validation Findings</h1>

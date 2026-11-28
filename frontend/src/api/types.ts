@@ -43,6 +43,40 @@ export interface ProfileResponse {
   outbound_ai_payload_preview: any;
 }
 
+export interface MappingProposal {
+  proposal_id: string;
+  legacy_table: string;
+  legacy_column: string;
+  target_table: string;
+  target_column: string;
+  confidence: number;
+  reasoning: string;
+  transform_hint: string;
+  status: string;
+}
+
+export interface QuarantinedColumn {
+  quarantine_id: string;
+  legacy_table: string;
+  legacy_column: string;
+  reason: string;
+  sample_pattern: string;
+  null_rate: number;
+  resolution_status: string;
+  resolved_target?: string;
+}
+
+export interface MappingResponse {
+  migration_id: string;
+  proposals: MappingProposal[];
+  quarantined: QuarantinedColumn[];
+  ai_fallback_mode?: boolean;
+  total_mapped?: number;
+  total_quarantined?: number;
+  count_mapped?: number;
+  count_quarantined?: number;
+}
+
 export interface MigrationStatus {
   migration_id: string;
   current_step: number;

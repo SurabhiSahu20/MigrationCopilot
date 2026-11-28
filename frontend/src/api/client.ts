@@ -1,4 +1,11 @@
-import { RoleType, User, UploadResponse, MigrationStatus, ProfileResponse } from './types';
+import {
+  RoleType,
+  User,
+  UploadResponse,
+  MigrationStatus,
+  ProfileResponse,
+  MappingResponse
+} from './types';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -63,6 +70,33 @@ export const uploadApi = {
 export const profileApi = {
   getProfile: (migrationId: string) =>
     apiRequest<ProfileResponse>(`/api/profile/${migrationId}`),
+};
+
+export const mappingApi = {
+  runMapping: (migrationId: string) =>
+    apiRequest<MappingResponse>(`/api/mapping/${migrationId}/run`, { method: 'POST' }),
+  getMappings: (migrationId: string, table?: string) => {
+    const url = table ? `/api/mapping/${migrationId}?table=${table}` : `/api/mapping/${migrationId}`;
+    return apiRequest<MappingResponse>(url);
+  },
+  confirmProposal: (migrationId: string, proposalId: string) =>
+    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/proposal/${proposalId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'confirmed' }),
+    }),
+  confirmAllHighConfidence: (migrationId: string) =>
+    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/confirm-all`, { method: 'POST' }),
+  resolveQuarantine: (
+    migrationId: string,
+    quarantineId: string,
+    action: string,
+    targetTable?: string,
+    targetColumn?: string
+  ) =>
+    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/quarantine/${quarantineId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn }),
+    }),
 };
 
 export const migrationApi = {

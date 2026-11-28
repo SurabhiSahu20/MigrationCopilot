@@ -5,8 +5,8 @@ import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { UploadPage } from './pages/UploadPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { MappingPage } from './pages/MappingPage';
 import {
-  MappingPage,
   ValidationPage,
   DedupPage,
   ReviewQueuePage,

@@ -8,7 +8,8 @@ from app.routers import (
     upload_router,
     profile_router,
     migrations_router,
-    validation_router
+    validation_router,
+    mapping_router
 )
 
 app = FastAPI(
@@ -37,6 +38,7 @@ app.include_router(auth_router.router)
 app.include_router(upload_router.router)
 app.include_router(profile_router.router)
 app.include_router(migrations_router.router)
+app.include_router(mapping_router.router)
 app.include_router(validation_router.router)
 
 @app.get("/health")

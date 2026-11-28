@@ -1,0 +1,157 @@
+"""AI Column Mapping endpoints supporting proposal review, remapping, and quarantine resolution."""
+
+from typing import Optional, List
+from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.auth import get_current_user, require_role
+from app.models.auth import User
+from app.db.duckdb_manager import get_workspace_db
+from app.services.ai_mapper import run_ai_mapping_all_tables
+from app.services.materializer import materialize_raw_to_canonical
+
+router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
+
+class UpdateProposalRequest(BaseModel):
+    target_table: Optional[str] = None
+    target_column: Optional[str] = None
+    status: Optional[str] = "confirmed"
+
+class ResolveQuarantineRequest(BaseModel):
+    action: str # "MAPPED_MANUALLY" | "PRESERVE_QUARANTINED"
+    target_table: Optional[str] = None
+    target_column: Optional[str] = None
+
+@router.post("/{migration_id}/run")
+async def run_mapping(
+    migration_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """Trigger Claude tool-use agent (or fallback) to map all staged legacy tables."""
+    conn = get_workspace_db(migration_id)
+    raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
+    if raw_count == 0:
+        raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
+    
+    result = await run_ai_mapping_all_tables(conn, migration_id)
+    return result
+
+@router.get("/{migration_id}")
+async def get_mappings(
+    migration_id: str,
+    table: Optional[str] = Query(None),
+    user: User = Depends(get_current_user)
+):
+    """Retrieve mapping proposals and quarantined columns for the active migration."""
+    conn = get_workspace_db(migration_id)
+    
+    prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, status FROM mapping_proposals WHERE migration_id = ?"
+    params = [migration_id]
+    if table:
+        prop_query += " AND legacy_table = ?"
+        params.append(table)
+    prop_query += " ORDER BY legacy_table, legacy_column"
+    
+    proposals = []
+    for r in conn.execute(prop_query, params).fetchall():
+        proposals.append({
+            "proposal_id": r[0],
+            "legacy_table": r[1],
+            "legacy_column": r[2],
+            "target_table": r[3],
+            "target_column": r[4],
+            "confidence": float(r[5]),
+            "reasoning": r[6],
+            "transform_hint": r[7],
+            "status": r[8]
+        })
+        
+    quar_query = "SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ?"
+    q_params = [migration_id]
+    if table:
+        quar_query += " AND legacy_table = ?"
+        q_params.append(table)
+    quar_query += " ORDER BY legacy_table, legacy_column"
+    
+    quarantined = []
+    for r in conn.execute(quar_query, q_params).fetchall():
+        quarantined.append({
+            "quarantine_id": r[0],
+            "legacy_table": r[1],
+            "legacy_column": r[2],
+            "reason": r[3],
+            "sample_pattern": r[4],
+            "null_rate": float(r[5]),
+            "resolution_status": r[6],
+            "resolved_target": r[7]
+        })
+        
+    return {
+        "migration_id": migration_id,
+        "proposals": proposals,
+        "quarantined": quarantined,
+        "count_mapped": len(proposals),
+        "count_quarantined": len(quarantined)
+    }
+
+@router.patch("/{migration_id}/proposal/{proposal_id}")
+async def update_proposal(
+    migration_id: str,
+    proposal_id: str,
+    req: UpdateProposalRequest,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """Confirm or manually remap a column proposal."""
+    conn = get_workspace_db(migration_id)
+    updates = []
+    params = []
+    if req.target_table:
+        updates.append("target_table = ?")
+        params.append(req.target_table)
+    if req.target_column:
+        updates.append("target_column = ?")
+        params.append(req.target_column)
+    if req.status:
+        updates.append("status = ?")
+        params.append(req.status)
+        
+    params.extend([proposal_id, migration_id])
+    conn.execute(f"UPDATE mapping_proposals SET {', '.join(updates)} WHERE proposal_id = ? AND migration_id = ?", params)
+    
+    # Materialize canonical tables on mapping adjustment
+    materialize_raw_to_canonical(conn, migration_id)
+    return {"status": "updated", "proposal_id": proposal_id}
+
+@router.patch("/{migration_id}/quarantine/{quarantine_id}")
+async def resolve_quarantine(
+    migration_id: str,
+    quarantine_id: str,
+    req: ResolveQuarantineRequest,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """Resolve a quarantined column: either assign a STAR target or preserve in audit pack."""
+    conn = get_workspace_db(migration_id)
+    resolved_target = f"{req.target_table}.{req.target_column}" if req.target_table and req.target_column else None
+    
+    conn.execute("""
+        UPDATE quarantined_columns 
+        SET resolution_status = ?, resolved_target = ?
+        WHERE quarantine_id = ? AND migration_id = ?
+    """, [req.action, resolved_target, quarantine_id, migration_id])
+    
+    return {"status": "resolved", "quarantine_id": quarantine_id, "action": req.action}
+
+@router.post("/{migration_id}/confirm-all")
+async def confirm_all_high_confidence(
+    migration_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """One-click approval of all proposals with confidence >= 0.85."""
+    conn = get_workspace_db(migration_id)
+    conn.execute("""
+        UPDATE mapping_proposals
+        SET status = 'confirmed'
+        WHERE migration_id = ? AND confidence >= 0.85
+    """, [migration_id])
+    
+    materialize_raw_to_canonical(conn, migration_id)
+    return {"status": "confirmed_all_high_confidence"}
