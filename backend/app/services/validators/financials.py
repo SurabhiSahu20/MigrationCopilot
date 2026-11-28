@@ -1,0 +1,145 @@
+"""Financial validators: RO line sums, GL journal debits=credits, and money guardrails."""
+
+from decimal import Decimal, ROUND_HALF_UP
+from typing import List, Dict, Any
+import duckdb
+import uuid
+
+def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) -> List[Dict[str, Any]]:
+    """RULE_RO_003 & RULE_RO_008: Verify ro_lines line_total and repair_orders total ($0.00 tolerance)."""
+    findings = []
+    
+    # RULE_RO_008: Verify line_total == labor_amount + parts_amount
+    line_rows = conn.execute("""
+        SELECT ro_line_id, ro_id, labor_amount, parts_amount, line_total
+        FROM ro_lines
+    """).fetchall()
+    
+    for l_id, r_id, lbr, prt, tot in line_rows:
+        lbr_dec = Decimal(str(lbr or 0.0))
+        prt_dec = Decimal(str(prt or 0.0))
+        tot_dec = Decimal(str(tot or 0.0))
+        expected_line = lbr_dec + prt_dec
+        line_diff = tot_dec - expected_line
+        if abs(line_diff) != Decimal("0.00"):
+            findings.append({
+                "finding_id": f"find_{uuid.uuid4().hex[:10]}",
+                "migration_id": migration_id,
+                "rule_id": "RULE_RO_008",
+                "severity": "CRITICAL",
+                "tier": 3,
+                "touches_money": True,
+                "entity_table": "ro_lines",
+                "record_ref": l_id,
+                "legacy_value": f"{tot_dec:.2f}",
+                "expected_value": f"{expected_line:.2f}",
+                "delta_amount": float(line_diff),
+                "message": f"RO line {l_id} total ${tot_dec:.2f} != labor (${lbr_dec:.2f}) + parts (${prt_dec:.2f}), delta: ${line_diff:.2f}"
+            })
+
+    # RULE_RO_003: Verify SUM(ro_lines.line_total) == repair_orders.ro_total
+    ro_sum_rows = conn.execute("""
+        SELECT 
+            ro.ro_id,
+            ro.ro_total,
+            COALESCE(SUM(lines.line_total), 0.0) as calculated_sum,
+            COUNT(lines.ro_line_id) as line_count,
+            ro.status
+        FROM repair_orders ro
+        LEFT JOIN ro_lines lines ON ro.ro_id = lines.ro_id
+        GROUP BY ro.ro_id, ro.ro_total, ro.status
+    """).fetchall()
+    
+    for r_id, ro_tot, calc_sum, l_cnt, st in ro_sum_rows:
+        tot_dec = Decimal(str(ro_tot or 0.0))
+        sum_dec = Decimal(str(calc_sum or 0.0))
+        diff = tot_dec - sum_dec
+        
+        # Check for 0-line non-VOID ROs
+        if l_cnt == 0 and st != "VOID":
+            findings.append({
+                "finding_id": f"find_{uuid.uuid4().hex[:10]}",
+                "migration_id": migration_id,
+                "rule_id": "RULE_RO_003",
+                "severity": "CRITICAL",
+                "tier": 3,
+                "touches_money": True,
+                "entity_table": "repair_orders",
+                "record_ref": r_id,
+                "legacy_value": f"{tot_dec:.2f}",
+                "expected_value": "0.00",
+                "delta_amount": float(tot_dec),
+                "message": f"Active repair order {r_id} has 0 line items but billed total of ${tot_dec:.2f}."
+            })
+            continue
+
+        if abs(diff) != Decimal("0.00"):
+            findings.append({
+                "finding_id": f"find_{uuid.uuid4().hex[:10]}",
+                "migration_id": migration_id,
+                "rule_id": "RULE_RO_003",
+                "severity": "CRITICAL",
+                "tier": 3,
+                "touches_money": True,
+                "entity_table": "repair_orders",
+                "record_ref": r_id,
+                "legacy_value": f"{tot_dec:.2f}",
+                "expected_value": f"{sum_dec:.2f}",
+                "delta_amount": float(diff),
+                "message": f"RO {r_id} header total (${tot_dec:.2f}) does not match line item sum (${sum_dec:.2f}), discrepancy: ${diff:.2f}"
+            })
+            # Also update repair_orders calculated_line_sum
+            conn.execute(
+                "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
+                [float(sum_dec), r_id]
+            )
+        else:
+            conn.execute(
+                "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
+                [float(sum_dec), r_id]
+            )
+            
+    return findings
+
+def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> List[Dict[str, Any]]:
+    """RULE_GL_004: Verify SUM(debit_amount) == SUM(credit_amount) per journal_entry_id ($0.00 tolerance)."""
+    findings = []
+    
+    gl_rows = conn.execute("""
+        SELECT 
+            journal_entry_id,
+            COALESCE(SUM(debit_amount), 0.0) as sum_debits,
+            COALESCE(SUM(credit_amount), 0.0) as sum_credits
+        FROM gl_journal_lines
+        GROUP BY journal_entry_id
+    """).fetchall()
+    
+    for j_id, dr, cr in gl_rows:
+        dr_dec = Decimal(str(dr or 0.0))
+        cr_dec = Decimal(str(cr or 0.0))
+        diff = dr_dec - cr_dec
+        
+        is_balanced = (abs(diff) == Decimal("0.00"))
+        conn.execute("""
+            UPDATE gl_journals 
+            SET total_debits = ?, total_credits = ?, is_balanced = ?, tier = ?
+            WHERE journal_entry_id = ?
+        """, [float(dr_dec), float(cr_dec), is_balanced, 1 if is_balanced else 3, j_id])
+        
+        if not is_balanced:
+            findings.append({
+                "finding_id": f"find_{uuid.uuid4().hex[:10]}",
+                "migration_id": migration_id,
+                "rule_id": "RULE_GL_004",
+                "severity": "CRITICAL",
+                "tier": 3,
+                "touches_money": True,
+                "entity_table": "gl_journals",
+                "record_ref": j_id,
+                "legacy_value": f"DR: ${dr_dec:.2f}, CR: ${cr_dec:.2f}",
+                "expected_value": f"DR == CR (${dr_dec:.2f})",
+                "delta_amount": float(diff),
+                "message": f"GL Journal {j_id} is out of balance: Debits (${dr_dec:.2f}) != Credits (${cr_dec:.2f}), delta: ${diff:.2f}"
+            })
+            
+    return findings

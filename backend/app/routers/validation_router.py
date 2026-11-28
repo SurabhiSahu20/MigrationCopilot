@@ -1,0 +1,71 @@
+"""Deterministic Rule Engine API endpoints."""
+
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.auth import get_current_user, require_role
+from app.models.auth import User
+from app.db.duckdb_manager import get_workspace_db
+from app.services.rule_engine import run_deterministic_rules
+
+router = APIRouter(prefix="/api/validation", tags=["Validation Engine"])
+
+@router.post("/{migration_id}/run")
+async def run_validation(
+    migration_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """Execute 100% row scan across all deterministic validation rules."""
+    conn = get_workspace_db(migration_id)
+    # Check if raw tables exist
+    raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
+    if raw_count == 0:
+        raise HTTPException(status_code=400, detail="No staged legacy tables found. Please ingest files first.")
+    
+    result = run_deterministic_rules(conn, migration_id)
+    return result
+
+@router.get("/{migration_id}/findings")
+async def get_findings(
+    migration_id: str,
+    tier: Optional[int] = Query(None, description="Filter by tier (2 or 3)"),
+    rule_id: Optional[str] = Query(None, description="Filter by rule ID"),
+    user: User = Depends(get_current_user)
+):
+    """Retrieve deterministic rule findings with optional tier and rule filtering."""
+    conn = get_workspace_db(migration_id)
+    query = "SELECT finding_id, migration_id, rule_id, severity, tier, touches_money, entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at FROM validation_findings WHERE migration_id = ?"
+    params = [migration_id]
+    
+    if tier is not None:
+        query += " AND tier = ?"
+        params.append(tier)
+    if rule_id is not None:
+        query += " AND rule_id = ?"
+        params.append(rule_id)
+        
+    query += " ORDER BY tier DESC, touches_money DESC, created_at ASC"
+    
+    rows = conn.execute(query, params).fetchall()
+    findings = []
+    for r in rows:
+        findings.append({
+            "finding_id": r[0],
+            "migration_id": r[1],
+            "rule_id": r[2],
+            "severity": r[3],
+            "tier": r[4],
+            "touches_money": r[5],
+            "entity_table": r[6],
+            "record_ref": r[7],
+            "legacy_value": r[8],
+            "expected_value": r[9],
+            "delta_amount": float(r[10] or 0.0),
+            "message": r[11],
+            "created_at": str(r[12])
+        })
+    
+    return {
+        "migration_id": migration_id,
+        "count": len(findings),
+        "findings": findings
+    }

@@ -341,6 +341,8 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
 
     base_date = datetime(2024, 1, 15)
 
+    vin_history: Dict[str, Dict[str, Any]] = {}
+
     for i in range(120):
         ro_num = f"RO-{8000 + i}"
         status = "OPEN" if i < 35 else ("VOID" if i >= 115 else "CLOSED")
@@ -352,8 +354,9 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
             open_dt = base_date + timedelta(days=i*10)
             close_dt = open_dt + timedelta(days=2)
             odo_in = 50000
+            vin_history[vin_ref] = {"last_dt": open_dt, "last_odo": odo_in}
         elif i < 8:
-            # Later RO on rollback VIN with rollback!
+            # Later RO on rollback VIN with intentional rollback!
             vin_ref = rollback_vins[i - 4]
             open_dt = base_date + timedelta(days=(i + 10)*10)
             close_dt = open_dt + timedelta(days=2)
@@ -364,12 +367,23 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
                 "earlier_odo": 50000,
                 "rollback_odo": 42000
             })
+            vin_history[vin_ref] = {"last_dt": open_dt, "last_odo": odo_in}
         else:
-            v_chosen = rng.choice(vehicles)
+            # Exclude the 4 designated rollback vehicles from random assignment so only the 4 injected rollbacks occur
+            non_rollback_vehicles = [v for v in vehicles if v["VH_ID_17"] not in rollback_vins]
+            v_chosen = rng.choice(non_rollback_vehicles)
             vin_ref = v_chosen["VH_ID_17"]
-            open_dt = base_date + timedelta(days=rng.randint(1, 300))
-            close_dt = open_dt + timedelta(days=rng.randint(1, 5))
-            odo_in = int(v_chosen["ODO_LAST"]) - rng.randint(0, 5000)
+            if vin_ref in vin_history:
+                # Subsequent visit on same vehicle: monotonic increase
+                prev_info = vin_history[vin_ref]
+                open_dt = prev_info["last_dt"] + timedelta(days=rng.randint(30, 90))
+                close_dt = open_dt + timedelta(days=rng.randint(1, 5))
+                odo_in = prev_info["last_odo"] + rng.randint(1500, 8000)
+            else:
+                open_dt = base_date + timedelta(days=rng.randint(1, 150))
+                close_dt = open_dt + timedelta(days=rng.randint(1, 5))
+                odo_in = max(1000, int(v_chosen["ODO_LAST"]) - rng.randint(2000, 10000))
+            vin_history[vin_ref] = {"last_dt": open_dt, "last_odo": odo_in}
 
         # Customer selection
         if 8 <= i < 12:
