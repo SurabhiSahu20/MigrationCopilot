@@ -1,8 +1,26 @@
 # Migration Copilot progress
 
+## Phase 7 · 2026-11-28
+
+**Completed** — Controller Review Interface and Diff Flow. Paused before Phase 8 pending the next instruction.
+
+- Review uses the active migration. Tier 1 shows auto-applied ledger rows, Tiers 2 and 3 show pending items, and history shows decisions and notes.
+- The global status pill and sidebar refresh from migration status. The review provides RO and GL line breakdowns, merge-source details, the money-gate badge, and keyboard triage. The native role dialog is gated by `DEMO_MODE`.
+- Tier 3 and money decisions require a note. Controllers can enter an exact GL balancing amount and account or hold for source correction. The review API enforces roles and logs decisions transactionally. Routing retries retain decisions and Tier 1 ledger entries.
+- Fixed the mapping, validation, and dedup loading paths. The dedup screen now loads canonical cluster details after a run.
+- Verification on the synthetic bundle included browser inspection and decisions on a broken RO, unbalanced GL journal and fuzzy merge. The live pill changed from $7,655.77 to $6,975.27 after the RO and GL actions. The specialist money controls were disabled and the API returned 403. The controller API sweep cleared 33 Tier 3 items and brought the pending-dollar indicator to $0.00. Backend tests passed (13), as did TypeScript and the Vite build.
+
+**Open issues** — The status pill still sums pending Tier 3 money deltas. The six-field reconciliation equation, export/sign-off gate, signing, and wipe are Phase 8 work. Full stale-downstream propagation and replay after upstream edits, non-review API contract gaps, and the remaining privacy/materialization gaps below are open. Live Anthropic was outside this phase's verification.
+
+### Next three tasks
+
+1. Compute exact per-field control totals, including approved adjustments, explicit exclusions, orphan rows, and unparseable amounts. Use the totals and pending Tier 3 count for the hard release gate.
+2. Build the signed STAR package, PDF/JSON report, verification script, and report UI.
+3. Verify sign-off roles, the 409/403 release gate, signature verification, download, and workspace wipe before closing Phase 8.
+
 ## Recovery Report · 2026-11-28
 
-**Current phase** — Phase 7, Controller Review Interface. Review code was committed in `fde1c59` under the title `chore: initial project setup (WIP)`. The audit began on clean `main`, tracking `origin/main`, with no diff and seven commits in the local history. The supplied errata and six specifications are now in [docs](docs/). No application changes were made during recovery.
+**Phase at recovery** — Phase 7, Controller Review Interface. Review code was committed in `fde1c59` under the title `chore: initial project setup (WIP)`. The audit began on clean `main`, tracking `origin/main`, with no diff and seven commits in the local history. The supplied errata and six specifications are now in [docs](docs/). No application changes were made during recovery.
 
 ### Works
 
@@ -51,7 +69,7 @@ Backend dependency install and `npm ci` succeeded. Backend `pytest -q` yielded *
 - Missing `ControlTotalsTable.tsx`, `SignOffStamp.tsx` and a dedicated `ReportPage.tsx`. The route points to [Placeholders.tsx](frontend/src/pages/Placeholders.tsx).
 - Implemented additions include the errata's materializer, migrations and profile routers, plus auth models, API types, privacy and quarantine drawers, and synthetic fixtures.
 
-### Next three tasks after approval
+### Recovery fix order
 
 1. Restore the frontend build and connect the review page, layout and sidebar to the active migration ID and status.
 2. Complete Tier 1 visibility, the diff and note flows, role gating, the live pill and keyboard interactions. Close review correctness gaps required for the Phase 7 demo.

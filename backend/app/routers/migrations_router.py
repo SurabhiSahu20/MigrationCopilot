@@ -3,8 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db
-from decimal import Decimal
+from app.db.duckdb_manager import get_workspace_db, list_workspaces
 
 router = APIRouter(prefix="/api/migrations", tags=["Migrations"])
 
@@ -14,6 +13,8 @@ async def get_migration_status(
     user: User = Depends(get_current_user)
 ):
     """Retrieve live status, stepper position, and unexplained dollars for top bar."""
+    if migration_id not in list_workspaces():
+        raise HTTPException(404, "Migration not found")
     conn = get_workspace_db(migration_id)
     row = conn.execute(
         "SELECT current_step, stale_from_step, status FROM migrations WHERE migration_id = ?",

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { dedupApi } from '../api/client';
 import { DedupCluster, DedupResponse } from '../api/types';
@@ -18,21 +19,13 @@ export const DedupPage: React.FC = () => {
   const [tierFilter, setTierFilter] = useState<'all' | 'tier2' | 'tier3'>('all');
   const [error, setError] = useState<string | null>(null);
 
-  const migrationId = localStorage.getItem('active_migration_id') || 'MIG-DEMO-01';
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
-        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
-        <p className="text-xs text-[#94A3B8]">Loading customer duplicate clusters...</p>
-      </div>
-    );
-  }
+  const { migrationId, refreshStatus } = useMigration();
+  const activeMigrationId = migrationId ?? '';
 
   const loadClusters = async () => {
     setLoading(true);
     try {
-      const res = await dedupApi.getClusters(migrationId);
+      const res = await dedupApi.getClusters(activeMigrationId);
       setClusters(res.clusters || []);
     } catch {
       // Not executed yet
@@ -49,9 +42,11 @@ export const DedupPage: React.FC = () => {
     setRunning(true);
     setError(null);
     try {
-      const res = await dedupApi.runDedup(migrationId);
+      const res = await dedupApi.runDedup(activeMigrationId);
       setDedupResult(res);
-      setClusters(res.clusters.filter((c) => c.sources.length > 1));
+      void refreshStatus();
+      const details = await dedupApi.getClusters(activeMigrationId);
+      setClusters(details.clusters);
     } catch (err: any) {
       setError(err.message || 'Deduplication failed');
     } finally {
@@ -64,6 +59,15 @@ export const DedupPage: React.FC = () => {
     if (tierFilter === 'tier3' && c.tier !== 3) return false;
     return true;
   });
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
+        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
+        <p className="text-xs text-[#94A3B8]">Loading customer duplicate clusters...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">

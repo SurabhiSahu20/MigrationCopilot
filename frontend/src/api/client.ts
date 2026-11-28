@@ -7,6 +7,7 @@ import {
   MappingResponse,
   ValidationResponse,
   DedupResponse,
+  ReviewDecision,
   ReviewQueueResponse
 } from './types';
 
@@ -33,7 +34,9 @@ export async function apiRequest<T>(
     let errorDetail = 'Request failed';
     try {
       const errJson = await res.json();
-      errorDetail = errJson.detail || JSON.stringify(errJson);
+      errorDetail = Array.isArray(errJson.detail)
+        ? errJson.detail.map((issue: { msg: string }) => issue.msg).join(' ')
+        : errJson.detail || JSON.stringify(errJson);
     } catch {
       errorDetail = await res.text() || res.statusText;
     }
@@ -136,30 +139,15 @@ export const reviewApi = {
     if (status) url += `status=${status}&`;
     return apiRequest<ReviewQueueResponse>(url);
   },
-  decide: (
-    migrationId: string,
-    reviewId: string,
-    decision: string,
-    decisionNote: string,
-    resolvedAmount?: number,
-    actionType?: string
-  ) =>
-    apiRequest<{ status: string; review_id: string; decision: string; reviewer: string; unexplained_dollars: number }>(
-      `/api/review/${migrationId}/decide`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          review_id: reviewId,
-          decision,
-          decision_note: decisionNote,
-          resolved_amount: resolvedAmount,
-          action_type: actionType,
-        }),
-      }
+  decide: (reviewId: string, decision: ReviewDecision) =>
+    apiRequest<{ status: string; unexplained_dollars: number }>(
+      `/api/review/${reviewId}/decide`,
+      { method: 'POST', body: JSON.stringify(decision) },
     ),
 };
 
 export const migrationApi = {
+  getHealth: () => apiRequest<{ demo_mode: boolean }>('/health'),
   getStatus: (migrationId: string) =>
     apiRequest<MigrationStatus>(`/api/migrations/${migrationId}/status`),
 };

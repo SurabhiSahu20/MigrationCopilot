@@ -79,7 +79,7 @@ async def get_clusters(
             "tier": r[9],
             "member_count": r[10],
             "score": round(float(r[11] or 100.0), 2),
-            "touches_money": (float(r[6] or 0.0) > 0) or (float(r[7] or 0.0) > 0),
+            "touches_money": bool(r[6] or r[7]),
             "sources": [
                 {
                     "source_table": m[0],

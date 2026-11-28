@@ -8,24 +8,17 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
-  AlertTriangle,
-  DollarSign,
   Shield,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { ReviewItem } from '../api/types';
+import { TierBadge } from './TierBadge';
+import { ReviewDecision, ReviewItem } from '../api/types';
 
 interface DiffCardProps {
   item: ReviewItem;
   userRole: string;
-  onDecide: (
-    reviewId: string,
-    decision: string,
-    decisionNote: string,
-    resolvedAmount?: number,
-    actionType?: string
-  ) => Promise<void>;
+  onDecide: (reviewId: string, decision: ReviewDecision) => Promise<void>;
   isFocused: boolean;
 }
 
@@ -54,18 +47,18 @@ const LineItemTable: React.FC<{ items: any[]; type: 'ro' | 'gl' }> = ({ items, t
         <tr className="border-b border-[#243554] text-[#94A3B8]">
           {type === 'ro' ? (
             <>
-              <th className="text-left py-1 px-1">#</th>
-              <th className="text-left py-1 px-1">Op Code</th>
-              <th className="text-right py-1 px-1">Labor</th>
-              <th className="text-right py-1 px-1">Parts</th>
-              <th className="text-right py-1 px-1">Total</th>
+              <th scope="col" className="text-left py-1 px-1">#</th>
+              <th scope="col" className="text-left py-1 px-1">Op Code</th>
+              <th scope="col" className="text-right py-1 px-1">Labor</th>
+              <th scope="col" className="text-right py-1 px-1">Parts</th>
+              <th scope="col" className="text-right py-1 px-1">Total</th>
             </>
           ) : (
             <>
-              <th className="text-left py-1 px-1">Account</th>
-              <th className="text-right py-1 px-1">Debit</th>
-              <th className="text-right py-1 px-1">Credit</th>
-              <th className="text-left py-1 px-1">Memo</th>
+              <th scope="col" className="text-left py-1 px-1">Account</th>
+              <th scope="col" className="text-right py-1 px-1">Debit</th>
+              <th scope="col" className="text-right py-1 px-1">Credit</th>
+              <th scope="col" className="text-left py-1 px-1">Memo</th>
             </>
           )}
         </tr>
@@ -100,31 +93,31 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
   const [note, setNote] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [actionType, setActionType] = useState<string>('ACCEPT_CALCULATED');
+  const [actionType, setActionType] = useState('HOLD_FOR_SOURCE_CORRECTION');
+  const [accountCode, setAccountCode] = useState('');
+  const [amount, setAmount] = useState('');
 
   const isResolved = item.status !== 'PENDING';
-  const canDecide =
-    !isResolved &&
-    (item.touches_money || item.tier === 3
-      ? ['controller', 'admin'].includes(userRole)
-      : true);
-  const isMoneyBlocked =
-    !isResolved &&
-    (item.touches_money || item.tier === 3) &&
-    !['controller', 'admin'].includes(userRole);
+  const isGL = item.rule_id === 'RULE_GL_004';
+  const requiresController = item.touches_money || item.tier === 3;
+  const isMoneyBlocked = requiresController && !['controller', 'admin'].includes(userRole);
+  const canDecide = !isResolved && !isMoneyBlocked && userRole !== 'viewer';
   const noteValid = note.trim().length >= 5;
+  const isCorrecting = isGL && actionType === 'CONTROLLER_CORRECTING_ENTRY';
 
-  const handleDecide = async (decision: string) => {
-    if (!noteValid || submitting) return;
+  const handleDecide = async (decision: ReviewDecision['decision']) => {
+    if (!canDecide || submitting) return;
     setSubmitting(true);
     try {
-      await onDecide(
-        item.review_id,
+      await onDecide(item.review_id, {
         decision,
-        note.trim(),
-        undefined,
-        item.rule_id === 'RULE_GL_004' ? actionType : undefined
-      );
+        note: note.trim(),
+        ...(isGL && decision === 'APPROVED' && { action_type: actionType }),
+        ...(isCorrecting && decision === 'APPROVED' && {
+          resolved_amount: amount.trim(),
+          account_code: accountCode.trim(),
+        }),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -134,7 +127,6 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
     item.tier === 3
       ? 'border-[#EF4444]/50 bg-[#EF4444]/5'
       : 'border-[#F59E0B]/50 bg-[#F59E0B]/5';
-  const tierLabel = item.tier === 3 ? 'Tier 3 · Blocker' : 'Tier 2 · One-Click';
 
   const legacy = item.legacy_payload || {};
   const proposed = item.proposed_payload || {};
@@ -151,15 +143,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
       {/* Header Bar */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#243554]/40">
         <div className="flex items-center space-x-3">
-          <span
-            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-              item.tier === 3
-                ? 'bg-[#EF4444]/20 text-[#F87171]'
-                : 'bg-[#F59E0B]/20 text-[#FBBF24]'
-            }`}
-          >
-            {tierLabel}
-          </span>
+          <TierBadge tier={item.tier} touchesMoney={item.touches_money} />
           <span className="text-[11px] font-mono text-[#94A3B8]">{item.item_type}</span>
           {item.rule_id && (
             <span className="text-[10px] font-mono text-[#94A3B8] bg-[#192744] px-1.5 py-0.5 rounded">
@@ -168,20 +152,17 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           )}
         </div>
         <div className="flex items-center space-x-2">
-          {item.touches_money && (
-            <span className="flex items-center space-x-1 text-[10px] text-[#F87171] font-semibold">
-              <DollarSign className="w-3 h-3" />
-              <span>MONEY</span>
-            </span>
-          )}
           {Math.abs(item.dollar_delta) > 0 && (
             <span className="text-xs font-mono font-bold text-[#F87171] bg-[#EF4444]/10 border border-[#EF4444]/30 px-2 py-0.5 rounded">
-              Δ ${Math.abs(item.dollar_delta).toFixed(2)}
+              Variance: ${item.dollar_delta.toFixed(2)}
             </span>
           )}
           <button
+            aria-expanded={expanded}
+            aria-label={expanded ? 'Hide line items' : 'Show line items'}
             onClick={() => setExpanded(!expanded)}
             className="text-[#94A3B8] hover:text-[#F1F5F9] p-1"
+            hidden={!hasROLines && !hasGLLines}
           >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
@@ -206,11 +187,11 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
       </div>
 
       {/* Side-by-Side Diff */}
-      <div className="grid grid-cols-2 divide-x divide-[#243554]/40">
+      <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
         {/* Left: Legacy Source */}
-        <div className="p-4">
+        <div className="border-l-2 border-[#EF4444]/30 p-4">
           <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] mb-2">
-            Legacy Source
+            Legacy DMS Value
           </h4>
           <div className="space-y-0.5">
             {Object.entries(legacy)
@@ -219,6 +200,8 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
                 <PayloadRow key={k} label={k} value={v} />
               ))}
           </div>
+          {hasROLines && expanded && <LineItemTable items={proposed.line_items} type="ro" />}
+          {hasGLLines && expanded && <LineItemTable items={proposed.journal_lines} type="gl" />}
           {/* Legacy source members for dedup */}
           {Array.isArray(legacy.sources) && (
             <div className="mt-2">
@@ -235,9 +218,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
         </div>
 
         {/* Right: Verified Proposed */}
-        <div className="p-4">
+        <div className="border-l-2 border-[#14B8A6]/30 p-4">
           <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#14B8A6] mb-2">
-            Verified Proposed
+            Verified / Proposed Value
           </h4>
           <div className="space-y-0.5">
             {Object.entries(proposed)
@@ -246,12 +229,6 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
                 <PayloadRow key={k} label={k} value={v} />
               ))}
           </div>
-          {hasROLines && expanded && (
-            <LineItemTable items={proposed.line_items} type="ro" />
-          )}
-          {hasGLLines && expanded && (
-            <LineItemTable items={proposed.journal_lines} type="gl" />
-          )}
           {(hasROLines || hasGLLines) && !expanded && (
             <button
               onClick={() => setExpanded(true)}
@@ -274,18 +251,31 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           )}
 
           {/* GL action type selector */}
-          {item.rule_id === 'RULE_GL_004' && canDecide && (
+          {isGL && canDecide && (
             <div className="mb-2 flex items-center space-x-2">
-              <span className="text-[10px] text-[#94A3B8]">Action:</span>
+              <label htmlFor={`action-${item.review_id}`} className="text-xs text-[#94A3B8]">Journal resolution</label>
               <select
+                id={`action-${item.review_id}`}
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value)}
                 className="bg-[#192744] border border-[#243554] text-[11px] text-[#F1F5F9] rounded px-2 py-1 focus:border-[#14B8A6] outline-none"
               >
-                <option value="ACCEPT_CALCULATED">Accept Calculated</option>
                 <option value="CONTROLLER_CORRECTING_ENTRY">Controller Correcting Entry</option>
                 <option value="HOLD_FOR_SOURCE_CORRECTION">Hold for Source Correction</option>
               </select>
+            </div>
+          )}
+
+          {isCorrecting && canDecide && (
+            <div className="mb-3 flex flex-wrap gap-3 text-xs">
+              <label className="grid gap-1">Account code
+                <input value={accountCode} onChange={(e) => setAccountCode(e.target.value)}
+                  className="rounded border border-[#243554] bg-[#192744] px-2 py-1 font-mono" />
+              </label>
+              <label className="grid gap-1">Balancing amount
+                <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+                  className="rounded border border-[#243554] bg-[#192744] px-2 py-1 font-mono" />
+              </label>
             </div>
           )}
 
@@ -293,9 +283,11 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           <div className="flex items-start space-x-3">
             <div className="flex-1">
               <textarea
+                aria-label="Decision note"
+                disabled={!canDecide}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Decision note (min 5 chars) — required for audit trail..."
+                placeholder={requiresController ? "Decision note · required" : "Decision note · required to reject"}
                 rows={2}
                 className="w-full bg-[#0A1120] border border-[#243554] rounded-lg px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#14B8A6] outline-none resize-none"
               />
@@ -306,7 +298,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
             <div className="flex flex-col space-y-1.5 pt-0.5">
               <button
                 onClick={() => handleDecide('APPROVED')}
-                disabled={!canDecide || !noteValid || submitting}
+                disabled={!canDecide || submitting || (requiresController && !noteValid) ||
+                  (isCorrecting && (!accountCode.trim() || !/^\d+(\.\d{1,2})?$/.test(amount.trim())))}
+                data-approve
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold transition
                   bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80]
                   hover:bg-[#22C55E]/25
@@ -314,11 +308,12 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
                 title={isMoneyBlocked ? 'Controller required' : 'Approve'}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Approve</span>
+                <span>{isGL && actionType === 'HOLD_FOR_SOURCE_CORRECTION' ? 'Hold for correction' : 'Approve & Resolve'}</span>
               </button>
               <button
                 onClick={() => handleDecide('REJECTED')}
                 disabled={!canDecide || !noteValid || submitting}
+                data-reject
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold transition
                   bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#F87171]
                   hover:bg-[#EF4444]/25

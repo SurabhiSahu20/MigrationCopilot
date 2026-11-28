@@ -33,9 +33,11 @@ async def test_review_queue_rbac_and_decisions():
         queue_data = queue_res.json()
         items = queue_data["items"]
         assert len(items) > 0
+        assert len(queue_data["auto_applied"]) > 0
 
         # Find a money-touching Tier 3 item (e.g. broken RO)
-        t3_money_item = next(i for i in items if i["tier"] == 3 and i["touches_money"])
+        t3_money_item = next(i for i in items if i["rule_id"] == "RULE_RO_003"
+                             and i["proposed_payload"]["line_items"])
         
         # 2. Assert Specialist is BLOCKED with HTTP 403 on financial items
         spec_decide = await client.post(
@@ -73,6 +75,13 @@ async def test_review_queue_rbac_and_decisions():
         })
         ctrl_cookies = ctrl_login.cookies
 
+        decide_url = f"/api/review/{migration_id}/decide"
+        missing_note = await client.post(decide_url, json={
+            "review_id": t3_money_item["review_id"], "decision": "APPROVED",
+            "decision_note": "     ",
+        }, cookies=ctrl_cookies)
+        assert missing_note.status_code == 422
+
         # Controller CAN approve financial Tier 3 item
         initial_unexplained = queue_data["unexplained_dollars"]
         ctrl_decide = await client.post(
@@ -88,8 +97,55 @@ async def test_review_queue_rbac_and_decisions():
         assert ctrl_decide.status_code == 200
         assert ctrl_decide.json()["unexplained_dollars"] < initial_unexplained
 
+        status_res = await client.get(f"/api/migrations/{migration_id}/status", cookies=ctrl_cookies)
+        assert status_res.json()["unexplained_dollars"] == ctrl_decide.json()["unexplained_dollars"]
+        duplicate = await client.post(decide_url, json={
+            "review_id": t3_money_item["review_id"], "decision": "APPROVED",
+            "decision_note": "Duplicate decision",
+        }, cookies=ctrl_cookies)
+        assert duplicate.status_code == 409
+
+        gl_item = next(i for i in items if i["rule_id"] == "RULE_GL_004")
+        gl_ref = gl_item["record_ref"]
+        before = conn.execute("""
+            SELECT SUM(debit_amount), SUM(credit_amount) FROM gl_journal_lines
+            WHERE journal_entry_id = ?
+        """, [gl_ref]).fetchone()
+        gl_data = {
+            "review_id": gl_item["review_id"], "decision": "APPROVED",
+            "decision_note": "Controller verified the clearing offset",
+            "action_type": "CONTROLLER_CORRECTING_ENTRY", "account_code": "4020",
+        }
+        invalid = await client.post(decide_url, json={
+            **gl_data, "resolved_amount": "0.00",
+        }, cookies=ctrl_cookies)
+        assert invalid.status_code == 422
+        corrected = await client.post(f"/api/review/{gl_item['review_id']}/decide", json={
+            "decision": "APPROVED", "note": gl_data["decision_note"],
+            "action_type": gl_data["action_type"], "account_code": gl_data["account_code"],
+            "resolved_amount": str(abs(before[0] - before[1])),
+        }, cookies=ctrl_cookies)
+        assert corrected.status_code == 200
+        after = conn.execute("""
+            SELECT SUM(debit_amount), SUM(credit_amount) FROM gl_journal_lines
+            WHERE journal_entry_id = ?
+        """, [gl_ref]).fetchone()
+        assert after[0] == after[1] == max(before)
+        assert conn.execute("""
+            SELECT account_code FROM gl_journal_lines WHERE journal_entry_id = ? AND memo = ?
+        """, [gl_ref, gl_data["decision_note"]]).fetchone() == ("4020",)
+        assert conn.execute("""
+            SELECT variance_amount FROM reconciliation_ledger
+            WHERE record_ref = ? AND action = 'APPROVED_WITH_ADJUSTMENT'
+        """, [gl_ref]).fetchone() == (-abs(before[0] - before[1]),)
+
+        rerouted = await client.post(f"/api/routing/{migration_id}/run", cookies=ctrl_cookies)
+        assert rerouted.status_code == 200
+        assert rerouted.json()["unexplained_dollars"] == corrected.json()["unexplained_dollars"]
+        assert rerouted.json()["tier1_auto_applied_count"] == len(queue_data["auto_applied"])
+
         # 5. Reject action: verify EXCLUDED_BY_CONTROLLER is recorded in ledger
-        another_t3 = next(i for i in items if i["tier"] == 3 and i["review_id"] != t3_money_item["review_id"])
+        another_t3 = next(i for i in items if i["tier"] == 3 and i["review_id"] not in {t3_money_item["review_id"], gl_item["review_id"]})
         reject_res = await client.post(
             f"/api/review/{migration_id}/decide",
             json={

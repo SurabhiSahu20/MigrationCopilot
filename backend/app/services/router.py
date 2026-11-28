@@ -9,12 +9,11 @@ import duckdb
 def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
     """Route all records into Tier 1 (Auto-Apply), Tier 2 (One-Click), and Tier 3 (Blocked Human Queue)."""
     
-    # Clear existing review queue for this migration to avoid duplication
-    conn.execute("DELETE FROM review_queue WHERE migration_id = ?", [migration_id])
-    
-    tier1_items = []
-    tier2_items = []
-    tier3_items = []
+    # Keep reviewed decisions and skip already-routed findings on retries.
+    routed = set(conn.execute("""
+        SELECT entity_table, record_ref, rule_id, item_type FROM review_queue
+        WHERE migration_id = ?
+    """, [migration_id]).fetchall())
 
     # 1. ROUTE VALIDATION FINDINGS
     findings = conn.execute("""
@@ -32,6 +31,9 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         delta_dec = Decimal(str(delta or 0.0))
         item_type = "FINANCIAL_DISCREPANCY" if touches_money else ("DATA_INTEGRITY" if tier == 3 else "DATE_NORMALIZATION")
         
+        if (tbl, ref, r_id, item_type) in routed:
+            continue
+
         legacy_payload = {
             "entity": tbl,
             "record_id": ref,
@@ -102,23 +104,10 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         """, [
             rev_id, migration_id, tier, item_type, tbl,
             ref, r_id, touches_money, json.dumps(legacy_payload),
-            json.dumps(proposed_payload), float(delta_dec), "PENDING"
+            json.dumps(proposed_payload), delta_dec, "PENDING"
         ])
         
-        queue_item = {
-            "review_id": rev_id,
-            "tier": tier,
-            "item_type": item_type,
-            "entity_table": tbl,
-            "record_ref": ref,
-            "rule_id": r_id,
-            "touches_money": touches_money,
-            "dollar_delta": float(delta_dec)
-        }
-        if tier == 3:
-            tier3_items.append(queue_item)
-        else:
-            tier2_items.append(queue_item)
+
 
     # 2. ROUTE CUSTOMER DEDUPLICATION MERGES
     # Fetch clusters with >1 members
@@ -143,9 +132,12 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
 
     for c in clusters:
         uid, fname, lname, em, ph, addr, dep, bal, depts, c_tier, score = c
+        if any((("customers_unified", uid, rule, "CUSTOMER_DEDUP") in routed)
+               for rule in (None, "RULE_MONEY_007")):
+            continue
         dep_dec = Decimal(str(dep or 0.0))
         bal_dec = Decimal(str(bal or 0.0))
-        touches_money = (dep_dec > Decimal("0.00")) or (bal_dec > Decimal("0.00"))
+        touches_money = bool(dep_dec or bal_dec)
         
         # Errata §1.3 & §2.3: deposits or balance forces merge to Tier 3 human review
         tier = 3 if touches_money else (2 if score >= 90.0 else 3)
@@ -195,33 +187,24 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             rev_id, migration_id, tier, "CUSTOMER_DEDUP", "customers_unified",
             uid, "RULE_MONEY_007" if touches_money else None, touches_money,
             json.dumps(legacy_payload), json.dumps(proposed_payload),
-            float(money_delta), "PENDING"
+            money_delta, "PENDING"
         ])
         
-        queue_item = {
-            "review_id": rev_id,
-            "tier": tier,
-            "item_type": "CUSTOMER_DEDUP",
-            "entity_table": "customers_unified",
-            "record_ref": uid,
-            "rule_id": "RULE_MONEY_007" if touches_money else None,
-            "touches_money": touches_money,
-            "dollar_delta": float(money_delta)
-        }
-        if tier == 3:
-            tier3_items.append(queue_item)
-        else:
-            tier2_items.append(queue_item)
+
 
     # 3. LOG TIER 1 AUTO-APPLIED CLEAN ROWS
     # Clean singletons and clean vehicles/ROs/GLs log directly to reconciliation_ledger
-    conn.execute("DELETE FROM reconciliation_ledger WHERE migration_id = ? AND tier = 1", [migration_id])
     
     clean_ro_rows = conn.execute("""
         SELECT ro_id, ro_total
         FROM repair_orders
         WHERE tier = 1 AND status != 'VOID'
-    """).fetchall()
+          AND NOT EXISTS (
+              SELECT 1 FROM reconciliation_ledger l
+              WHERE l.migration_id = ? AND l.entity_table = 'repair_orders'
+                AND l.record_ref = repair_orders.ro_id AND l.action = 'AUTO_APPLY_STAGING'
+          )
+    """, [migration_id]).fetchall()
     
     for r_id, tot in clean_ro_rows:
         conn.execute("""
@@ -229,7 +212,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
                 ledger_id, migration_id, entity_table, record_ref, tier,
                 action, legacy_amount, verified_amount, variance_amount, actor
             ) VALUES (?, ?, ?, ?, 1, 'AUTO_APPLY_STAGING', ?, ?, 0.00, 'SYSTEM_DETERMINISTIC')
-        """, [f"ledg_{uuid.uuid4().hex[:10]}", migration_id, "repair_orders", r_id, float(tot), float(tot)])
+        """, [f"ledg_{uuid.uuid4().hex[:10]}", migration_id, "repair_orders", r_id, tot, tot])
 
     # Compute live unexplained dollars from pending Tier 3 items touching money
     unexplained = conn.execute("""
@@ -240,10 +223,18 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
 
     conn.execute("UPDATE migrations SET current_step = 6 WHERE migration_id = ?", [migration_id])
 
+    auto_applied = conn.execute("""
+        SELECT COUNT(*) FROM reconciliation_ledger
+        WHERE migration_id = ? AND action = 'AUTO_APPLY_STAGING'
+    """, [migration_id]).fetchone()[0]
+    counts = dict(conn.execute("""
+        SELECT tier, COUNT(*) FROM review_queue WHERE migration_id = ? AND status = 'PENDING'
+        GROUP BY tier
+    """, [migration_id]).fetchall())
     return {
         "migration_id": migration_id,
-        "tier1_auto_applied_count": len(clean_ro_rows),
-        "tier2_queue_count": len(tier2_items),
-        "tier3_queue_count": len(tier3_items),
+        "tier1_auto_applied_count": auto_applied,
+        "tier2_queue_count": counts.get(2, 0),
+        "tier3_queue_count": counts.get(3, 0),
         "unexplained_dollars": float(unexplained)
     }

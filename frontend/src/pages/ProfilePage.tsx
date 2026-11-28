@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { profileApi } from '../api/client';
 import { ProfileResponse, MaskedTableProfile } from '../api/types';
@@ -21,14 +22,16 @@ export const ProfilePage: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const migrationId = localStorage.getItem('active_migration_id') || 'MIG-DEMO-01';
+  const { migrationId, refreshStatus } = useMigration();
+  const activeMigrationId = migrationId ?? '';
 
   const fetchProfile = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await profileApi.getProfile(migrationId);
+      const data = await profileApi.getProfile(activeMigrationId);
       setProfileData(data);
+      void refreshStatus();
       if (data.tables.length > 0) {
         setSelectedTable(data.tables[0].table_name);
       }

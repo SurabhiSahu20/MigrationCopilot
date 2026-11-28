@@ -10,55 +10,58 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   GitPullRequest,
   AlertTriangle,
-  CheckCircle2,
-  DollarSign,
   Loader2,
   Keyboard,
   RefreshCw,
 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { TierBadge } from '../components/TierBadge';
+import { useMigration } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { reviewApi } from '../api/client';
-import { ReviewItem } from '../api/types';
+import { AutoAppliedRecord, ReviewDecision, ReviewItem } from '../api/types';
 import { DiffCard } from '../components/DiffCard';
 
-type TabKey = 'tier3' | 'tier2' | 'resolved';
-
-const MIGRATION_ID = 'MIG-2026-DEMO';
+type TabKey = 'tier1' | 'tier2' | 'tier3' | 'resolved';
 
 export const ReviewQueuePage: React.FC = () => {
   const { user } = useAuth();
+  const { migrationId, refreshStatus } = useMigration();
+  const location = useLocation();
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [routing, setRouting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('tier3');
   const [focusedIdx, setFocusedIdx] = useState(0);
-  const [unexplainedDollars, setUnexplainedDollars] = useState(0);
+  const [autoApplied, setAutoApplied] = useState<AutoAppliedRecord[]>([]);
   const [tier3PendingCount, setTier3PendingCount] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const fetchQueue = useCallback(async () => {
+    if (!migrationId) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await reviewApi.getQueue(MIGRATION_ID);
+      const res = await reviewApi.getQueue(migrationId);
       setItems(res.items);
-      setUnexplainedDollars(res.unexplained_dollars);
+      setAutoApplied(res.auto_applied);
       setTier3PendingCount(res.tier3_pending_count);
     } catch (e: any) {
       setError(e.message || 'Failed to load review queue');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [migrationId]);
 
   const handleRunRouting = async () => {
+    if (!migrationId) return;
     setRouting(true);
     setError(null);
     try {
-      await reviewApi.runRouting(MIGRATION_ID);
-      await fetchQueue();
+      await reviewApi.runRouting(migrationId);
+      await Promise.all([fetchQueue(), refreshStatus()]);
     } catch (e: any) {
       setError(e.message || 'Routing failed');
     } finally {
@@ -67,14 +70,21 @@ export const ReviewQueuePage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchQueue();
+    void fetchQueue();
   }, [fetchQueue]);
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('tier') === '3') {
+      setActiveTab('tier3');
+      setFocusedIdx(0);
+    }
+  }, [location.key, location.search]);
 
   // Filter items by active tab
   const filteredItems = items.filter((item) => {
     if (activeTab === 'tier3') return item.tier === 3 && item.status === 'PENDING';
     if (activeTab === 'tier2') return item.tier === 2 && item.status === 'PENDING';
-    return item.status !== 'PENDING';
+    return activeTab === 'resolved' && item.status !== 'PENDING';
   });
 
   const tier3Count = items.filter((i) => i.tier === 3 && i.status === 'PENDING').length;
@@ -88,79 +98,47 @@ export const ReviewQueuePage: React.FC = () => {
     }
   }, [filteredItems.length, focusedIdx]);
 
-  // Scroll focused card into view
-  useEffect(() => {
-    if (filteredItems.length === 0) return;
-    const target = containerRef.current?.querySelector(
-      `[data-review-id="${filteredItems[focusedIdx]?.review_id}"]`
-    );
-    target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [focusedIdx, filteredItems]);
-
-  // Handle decide
-  const handleDecide = async (
-    reviewId: string,
-    decision: string,
-    decisionNote: string,
-    resolvedAmount?: number,
-    actionType?: string
-  ) => {
+  const focusedId = filteredItems[focusedIdx]?.review_id;
+  const handleDecide = async (reviewId: string, decision: ReviewDecision) => {
+    if (!migrationId) return;
+    setError(null);
     try {
-      const res = await reviewApi.decide(
-        MIGRATION_ID,
-        reviewId,
-        decision,
-        decisionNote,
-        resolvedAmount,
-        actionType
-      );
-      setUnexplainedDollars(res.unexplained_dollars);
-      await fetchQueue();
-    } catch (e: any) {
-      setError(e.message || 'Decision failed');
+      await reviewApi.decide(reviewId, decision);
+      await Promise.all([fetchQueue(), refreshStatus()]);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Decision failed');
     }
   };
 
-  // Keyboard shortcuts — Errata §2.7: disabled in textarea/input
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const tag = (document.activeElement?.tagName || '').toLowerCase();
-      if (tag === 'textarea' || tag === 'input' || tag === 'select') return;
-
-      switch (e.key.toLowerCase()) {
-        case 'j':
-          e.preventDefault();
-          setFocusedIdx((prev) => Math.min(prev + 1, filteredItems.length - 1));
-          break;
-        case 'k':
-          e.preventDefault();
-          setFocusedIdx((prev) => Math.max(prev - 1, 0));
-          break;
-        case 'a': {
-          // Focus the approve button on the focused card
-          const card = containerRef.current?.querySelector(
-            `[data-review-id="${filteredItems[focusedIdx]?.review_id}"]`
-          );
-          const btn = card?.querySelector('button[title="Approve"]') as HTMLButtonElement | null;
-          btn?.click();
-          break;
-        }
-        case 'r': {
-          const card = containerRef.current?.querySelector(
-            `[data-review-id="${filteredItems[focusedIdx]?.review_id}"]`
-          );
-          const btn = card?.querySelector('button[title="Reject"]') as HTMLButtonElement | null;
-          btn?.click();
-          break;
-        }
-        case 'escape':
-          setShowShortcuts(false);
-          break;
+    const handler = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'escape') {
+        setShowShortcuts(false);
+        return;
       }
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, dialog'))) return;
+      if (!focusedId || !['a', 'r', 'j', 'k'].includes(key)) return;
+
+      event.preventDefault();
+      if (key === 'j' || key === 'k') {
+        const next = Math.max(0, Math.min(filteredItems.length - 1, focusedIdx + (key === 'j' ? 1 : -1)));
+        setFocusedIdx(next);
+        containerRef.current?.querySelector(`[data-review-id="${filteredItems[next].review_id}"]`)
+          ?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+
+      const card = containerRef.current?.querySelector(`[data-review-id="${focusedId}"]`);
+      const button = card?.querySelector<HTMLButtonElement>(key === 'a' ? '[data-approve]' : '[data-reject]');
+      if (button && !button.disabled) button.click();
+      else card?.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)')?.focus();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [filteredItems, focusedIdx]);
+  }, [filteredItems, focusedId, focusedIdx]);
 
   return (
     <div className="space-y-5" ref={containerRef}>
@@ -185,7 +163,7 @@ export const ReviewQueuePage: React.FC = () => {
             <Keyboard className="w-4 h-4" />
           </button>
           {/* Route / Refresh */}
-          <button
+          {user?.role !== 'viewer' && <button
             onClick={handleRunRouting}
             disabled={routing}
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold
@@ -197,8 +175,8 @@ export const ReviewQueuePage: React.FC = () => {
             ) : (
               <RefreshCw className="w-3.5 h-3.5" />
             )}
-            <span>{items.length === 0 ? 'Run Routing' : 'Re-Route'}</span>
-          </button>
+            <span>Run Routing</span>
+          </button>}
         </div>
       </div>
 
@@ -215,11 +193,11 @@ export const ReviewQueuePage: React.FC = () => {
           </div>
           <div>
             <kbd className="bg-[#192744] px-1.5 py-0.5 rounded font-mono text-[#F1F5F9]">A</kbd>{' '}
-            Approve focused
+            Approve or focus note
           </div>
           <div>
             <kbd className="bg-[#192744] px-1.5 py-0.5 rounded font-mono text-[#F1F5F9]">R</kbd>{' '}
-            Reject focused
+            Reject or focus note
           </div>
           <div>
             <kbd className="bg-[#192744] px-1.5 py-0.5 rounded font-mono text-[#F1F5F9]">Esc</kbd>{' '}
@@ -228,35 +206,16 @@ export const ReviewQueuePage: React.FC = () => {
         </div>
       )}
 
-      {/* Live Unexplained Dollars Counter */}
-      <div className="flex items-center space-x-4">
-        <div
-          className={`flex items-center space-x-2 px-4 py-2 rounded-lg border text-sm font-mono font-bold ${
-            unexplainedDollars > 0
-              ? 'bg-[#EF4444]/10 border-[#EF4444]/40 text-[#F87171]'
-              : 'bg-[#22C55E]/10 border-[#22C55E]/40 text-[#4ADE80]'
-          }`}
-        >
-          <DollarSign className="w-4 h-4" />
-          <span>Unexplained: ${unexplainedDollars.toFixed(2)}</span>
+      {tier3PendingCount > 0 && (
+        <div className="flex items-center gap-1.5 text-xs text-[#F87171]">
+          <AlertTriangle className="size-3.5" />
+          <span>{tier3PendingCount} Tier 3 blocker{tier3PendingCount !== 1 ? 's' : ''} remaining</span>
         </div>
-        {tier3PendingCount > 0 && (
-          <div className="flex items-center space-x-1.5 text-xs text-[#F87171]">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>{tier3PendingCount} Tier 3 blocker{tier3PendingCount !== 1 ? 's' : ''} remaining</span>
-          </div>
-        )}
-        {unexplainedDollars === 0 && items.length > 0 && (
-          <div className="flex items-center space-x-1.5 text-xs text-[#4ADE80]">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>All dollars reconciled — ready for sign-off</span>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Error */}
       {error && (
-        <div className="bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg px-4 py-2 text-xs text-[#F87171]">
+        <div role="alert" className="bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg px-4 py-2 text-xs text-[#F87171]">
           {error}
         </div>
       )}
@@ -264,12 +223,14 @@ export const ReviewQueuePage: React.FC = () => {
       {/* Tabs */}
       <div className="flex space-x-1 border-b border-[#243554]">
         {([
+          { key: 'tier1' as TabKey, label: 'Tier 1 Auto-Applied', count: autoApplied.length, color: 'text-[#4ADE80]' },
           { key: 'tier3' as TabKey, label: 'Tier 3 Blockers', count: tier3Count, color: 'text-[#F87171]' },
           { key: 'tier2' as TabKey, label: 'Tier 2 One-Click', count: tier2Count, color: 'text-[#FBBF24]' },
           { key: 'resolved' as TabKey, label: 'Resolved History', count: resolvedCount, color: 'text-[#4ADE80]' },
         ]).map((tab) => (
           <button
             key={tab.key}
+            aria-pressed={activeTab === tab.key}
             onClick={() => {
               setActiveTab(tab.key);
               setFocusedIdx(0);
@@ -296,21 +257,47 @@ export const ReviewQueuePage: React.FC = () => {
 
       {/* Loading */}
       {loading && (
-        <div className="flex items-center justify-center py-12 text-[#94A3B8] text-xs space-x-2">
+        <div role="status" className="flex items-center justify-center py-12 text-[#94A3B8] text-xs space-x-2">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Loading review queue...</span>
         </div>
       )}
 
       {/* Empty State */}
-      {!loading && filteredItems.length === 0 && (
+      {!loading && (activeTab === 'tier1' ? autoApplied.length === 0 : filteredItems.length === 0) && (
         <div className="text-center py-12 text-[#94A3B8]">
           <GitPullRequest className="w-8 h-8 mx-auto mb-2 opacity-40" />
           <p className="text-sm">
-            {items.length === 0
+            {items.length === 0 && autoApplied.length === 0
               ? 'No items routed yet. Run the routing engine first.'
-              : `No ${activeTab === 'resolved' ? 'resolved' : 'pending'} items in this tier.`}
+              : activeTab === 'tier1' ? 'No records auto-applied.' : 'No review items in this view.'}
           </p>
+        </div>
+      )}
+
+      {!loading && activeTab === 'tier1' && autoApplied.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-[#243554] bg-[#111C33] p-4">
+          <TierBadge tier={1} />
+          <table className="mt-3 w-full text-left text-xs">
+            <thead className="text-[#94A3B8]">
+              <tr>
+                <th scope="col" className="p-2">Record</th>
+                <th scope="col" className="p-2">Entity</th>
+                <th scope="col" className="p-2 text-right">Legacy total</th>
+                <th scope="col" className="p-2 text-right">Verified total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {autoApplied.map((record) => (
+                <tr key={`${record.entity_table}:${record.record_ref}`} className="border-t border-[#243554]">
+                  <td className="p-2 font-mono">{record.record_ref}</td>
+                  <td className="p-2">{record.entity_table}</td>
+                  <td className="p-2 text-right font-mono">${record.legacy_amount}</td>
+                  <td className="p-2 text-right font-mono">${record.verified_amount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

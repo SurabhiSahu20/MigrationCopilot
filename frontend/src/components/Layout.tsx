@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { RoleType } from '../api/types';
+import { migrationApi } from '../api/client';
+import { MigrationStatus, RoleType } from '../api/types';
 import {
   FileSpreadsheet,
   ShieldCheck,
@@ -14,27 +15,69 @@ import {
   LogOut,
   Repeat,
   Shield,
-  BarChart3
+  Circle,
+  Lock,
+  ShieldAlert
 } from 'lucide-react';
 
-interface LayoutProps {
-  migrationId?: string;
-  unexplainedDollars?: number;
-  tier3Count?: number;
-  onOpenPrivacyDrawer?: () => void;
-  onOpenEvalModal?: () => void;
+interface MigrationContext {
+  migrationId: string | null;
+  setActiveMigration: (id: string) => void;
+  refreshStatus: () => Promise<void>;
 }
 
-export const Layout: React.FC<LayoutProps> = ({
-  migrationId = "MIG-2026-DEMO",
-  unexplainedDollars = 0.00,
-  tier3Count = 0,
-  onOpenPrivacyDrawer,
-  onOpenEvalModal,
-}) => {
+export const useMigration = () => useOutletContext<MigrationContext>();
+
+export const Layout: React.FC = () => {
   const { user, logout, switchRole } = useAuth();
   const navigate = useNavigate();
-  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const location = useLocation();
+  const [migrationId, setMigrationId] = useState(() => localStorage.getItem('active_migration_id'));
+  const [status, setStatus] = useState<MigrationStatus | null>(null);
+  const [roleError, setRoleError] = useState('');
+  const [switching, setSwitching] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const roleDialog = useRef<HTMLDialogElement>(null);
+  const statusRequest = useRef(0);
+
+  const setActiveMigration = (id: string) => {
+    localStorage.setItem('active_migration_id', id);
+    setStatus(null);
+    setMigrationId(id);
+  };
+
+  const refreshStatus = useCallback(async () => {
+    const request = ++statusRequest.current;
+    if (!migrationId) return;
+
+    try {
+      const next = await migrationApi.getStatus(migrationId);
+      if (request === statusRequest.current) setStatus(next);
+    } catch (error) {
+      if (request !== statusRequest.current) return;
+      setStatus(null);
+      if ((error as { status?: number }).status === 404) {
+        localStorage.removeItem('active_migration_id');
+        setMigrationId(null);
+      }
+    }
+  }, [migrationId]);
+
+  useEffect(() => {
+    void refreshStatus();
+    return () => { statusRequest.current += 1; };
+  }, [refreshStatus, location.key, user?.role]);
+
+  useEffect(() => {
+    migrationApi.getHealth()
+      .then(({ demo_mode }) => setDemoMode(demo_mode))
+      .catch(() => setDemoMode(false));
+  }, []);
+
+  const tier3Count = status?.tier3_pending_count ?? 0;
+  const unexplainedDollars = status?.unexplained_dollars;
+  const currentStep = status?.current_step ?? 0;
+  const availableStep = Math.max(1, Math.min(currentStep + 1, status?.stale_from_step ?? 7));
 
   const steps = [
     { num: 1, name: 'Ingest Files', path: '/upload', icon: FileSpreadsheet },
@@ -47,9 +90,24 @@ export const Layout: React.FC<LayoutProps> = ({
   ];
 
   const handleRoleChange = async (newRole: RoleType) => {
-    await switchRole(newRole);
-    setRoleModalOpen(false);
+    setSwitching(true);
+    setRoleError('');
+    try {
+      await switchRole(newRole);
+      roleDialog.current?.close();
+    } catch (error) {
+      setRoleError(error instanceof Error ? error.message : 'Unable to switch role.');
+    } finally {
+      setSwitching(false);
+    }
   };
+
+  const openRoleDialog = () => {
+    setRoleError('');
+    roleDialog.current?.showModal();
+  };
+
+  const activeStep = steps.find((step) => step.path === location.pathname);
 
   return (
     <div className="flex h-screen bg-[#0A1120] text-[#F1F5F9] overflow-hidden">
@@ -75,7 +133,23 @@ export const Layout: React.FC<LayoutProps> = ({
               Pipeline Steps
             </div>
             {steps.map((step) => {
-              const Icon = step.icon;
+              const locked = step.num !== 7 && step.num > availableStep;
+              const blocked = step.num === 6 && tier3Count > 0;
+              const passed = step.num <= currentStep && !blocked && !locked;
+              const Icon = locked ? Lock : blocked ? ShieldAlert : passed ? CheckCircle2 : step.icon;
+              const label = locked ? 'Pending' : blocked ? 'Blocked' : passed ? 'Passed' :
+                activeStep?.num === step.num ? 'In progress' : 'Ready';
+              if (locked) {
+                return (
+                  <div key={step.num} aria-disabled="true"
+                    className="flex items-center gap-2 px-3 py-2 text-xs text-[#94A3B8]">
+                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-[#243554] font-mono">{step.num}</span>
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span>{step.name}</span>
+                    <span className="sr-only">{label}</span>
+                  </div>
+                );
+              }
               return (
                 <NavLink
                   key={step.num}
@@ -89,10 +163,11 @@ export const Layout: React.FC<LayoutProps> = ({
                   }
                 >
                   <div className="flex items-center space-x-2.5">
-                    <span className="font-mono text-[11px] w-4 text-center opacity-70">
+                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-current font-mono text-[11px]">
                       {step.num}
                     </span>
-                    <Icon className="w-4 h-4 flex-shrink-0" />
+                    <Icon className={`w-4 h-4 flex-shrink-0 ${blocked ? 'text-[#F87171]' : passed ? 'text-[#4ADE80]' : ''}`} aria-hidden="true" />
+                    <span className="sr-only">{label}</span>
                     <span>{step.name}</span>
                   </div>
                   {step.badge && (
@@ -108,25 +183,15 @@ export const Layout: React.FC<LayoutProps> = ({
 
         {/* Bottom Utility Section */}
         <div className="p-3 border-t border-[#243554] space-y-2">
-          {onOpenEvalModal && (
-            <button
-              onClick={onOpenEvalModal}
-              className="w-full flex items-center space-x-2 px-3 py-2 rounded text-xs text-[#94A3B8] hover:bg-[#192744] hover:text-[#F1F5F9] transition"
-            >
-              <BarChart3 className="w-4 h-4 text-[#14B8A6]" />
-              <span>Evaluation Metrics</span>
-            </button>
-          )}
-
           <div className="pt-2 flex items-center justify-between border-t border-[#243554]/60">
-            <button
-              onClick={() => setRoleModalOpen(true)}
+            {demoMode && <button
+              onClick={openRoleDialog}
               className="flex items-center space-x-1.5 text-xs text-[#94A3B8] hover:text-[#14B8A6]"
               title="Switch Demo Role"
             >
               <Repeat className="w-3.5 h-3.5" />
               <span>Switch Role</span>
-            </button>
+            </button>}
             <button
               onClick={async () => {
                 await logout();
@@ -150,41 +215,50 @@ export const Layout: React.FC<LayoutProps> = ({
             <div className="flex items-center space-x-2">
               <span className="text-xs text-[#94A3B8]">Migration:</span>
               <span className="font-mono text-xs text-[#F1F5F9] bg-[#192744] px-2 py-1 rounded border border-[#243554]">
-                {migrationId}
+                {migrationId ?? 'No active migration'}
               </span>
             </div>
 
             <button
-              onClick={onOpenPrivacyDrawer}
+              onClick={() => navigate('/profile')}
+              disabled={!migrationId}
               className="flex items-center space-x-1.5 bg-[#14B8A6]/10 border border-[#14B8A6]/30 px-2.5 py-1 rounded text-xs text-[#14B8A6] hover:bg-[#14B8A6]/20 transition"
               title="Click to inspect outbound metadata payload"
             >
               <Shield className="w-3.5 h-3.5" />
               <span className="font-medium">Privacy Wall Active</span>
-              <span className="text-[10px] opacity-80">(0 B PII Outbound)</span>
             </button>
           </div>
 
           {/* Right: Unexplained Dollars Pill & User Role */}
           <div className="flex items-center space-x-4">
             {/* Unexplained Dollars Pill */}
-            <div
-              className={`flex items-center space-x-1.5 px-3 py-1 rounded text-xs font-mono font-semibold border ${
-                unexplainedDollars > 0
-                  ? 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#F87171]'
-                  : 'bg-[#22C55E]/15 border-[#22C55E]/40 text-[#4ADE80]'
+            <button
+              type="button"
+              aria-live="polite"
+              aria-atomic="true"
+              disabled={availableStep < 6}
+              onClick={() => navigate('/review-queue?tier=3')}
+              className={`flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-xs font-semibold ${
+                unexplainedDollars === undefined || currentStep < 6
+                  ? 'border-[#243554] text-[#94A3B8]'
+                  : unexplainedDollars !== 0
+                    ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-[#F87171]'
+                    : 'border-[#22C55E]/40 bg-[#22C55E]/15 text-[#4ADE80]'
               }`}
             >
-              <DollarSign className="w-3.5 h-3.5" />
-              <span>Unexplained: ${unexplainedDollars.toFixed(2)}</span>
-            </div>
+              {unexplainedDollars === undefined || currentStep < 6 ? <Circle className="size-3.5" /> :
+                unexplainedDollars !== 0 ? <DollarSign className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}
+              <span>Unexplained Dollars: {unexplainedDollars === undefined || currentStep < 6
+                ? 'Pending review' : `$${unexplainedDollars.toFixed(2)}`}</span>
+            </button>
 
-            {/* User Role Chip */}
             <button
-              onClick={() => setRoleModalOpen(true)}
-              className="flex items-center space-x-2 bg-[#192744] border border-[#243554] px-3 py-1 rounded text-xs hover:border-[#14B8A6] transition"
+              disabled={!demoMode}
+              onClick={openRoleDialog}
+              className="flex items-center space-x-2 bg-[#192744] border border-[#243554] px-3 py-1 rounded text-xs enabled:hover:border-[#14B8A6] transition"
             >
-              <span className="text-[#F1F5F9] font-medium">{user?.display_name || 'Guest'}</span>
+              <span className="text-[#F1F5F9] font-medium">{user?.display_name}</span>
               <span className="uppercase text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#14B8A6]/20 text-[#14B8A6] border border-[#14B8A6]/30">
                 {user?.role}
               </span>
@@ -194,15 +268,29 @@ export const Layout: React.FC<LayoutProps> = ({
 
         {/* Page Content Viewport */}
         <main className="flex-1 overflow-y-auto p-6 bg-[#0A1120]">
-          <Outlet />
+          {user?.role === 'viewer' && !migrationId ? (
+            <div className="mx-auto max-w-lg py-16">
+              <h1 className="text-xl font-semibold">No active migration</h1>
+              <p className="mt-2 text-sm text-[#94A3B8]">A specialist can start a migration by uploading legacy files or loading the demo bundle.</p>
+            </div>
+          ) : user?.role === 'viewer' && location.pathname === '/upload' ? <Navigate to="/report" replace /> :
+            !migrationId && activeStep && activeStep.num > 1 && activeStep.num < 7 ? <Navigate to="/upload" replace /> :
+              activeStep && activeStep.num > 1 && activeStep.num < 7 && !status ? (
+                <p role="status" className="text-sm text-[#94A3B8]">
+                  {migrationId ? 'Waiting for migration status…' : 'No active migration.'}
+                </p>
+              ) : activeStep && activeStep.num > availableStep && activeStep.num < 7 ? (
+                <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
+              ) : <Outlet context={{ migrationId, setActiveMigration, refreshStatus }} />}
+
         </main>
       </div>
 
       {/* Demo Role Switcher Modal */}
-      {roleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-[#111C33] border border-[#243554] rounded-xl max-w-md w-full p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-[#F1F5F9] mb-1">Switch Demo Role Profile</h3>
+      {demoMode && (
+        <dialog ref={roleDialog} aria-labelledby="switch-role-title"
+          className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#243554] bg-[#111C33] p-6 text-[#F1F5F9] shadow-2xl backdrop:bg-black/70">
+            <h3 id="switch-role-title" className="text-base font-bold text-[#F1F5F9] mb-1">Switch Demo Role Profile</h3>
             <p className="text-xs text-[#94A3B8] mb-4">
               Instantly test separation of duties between Specialist and Controller.
             </p>
@@ -210,6 +298,7 @@ export const Layout: React.FC<LayoutProps> = ({
               {(['controller', 'specialist', 'admin', 'viewer'] as RoleType[]).map((r) => (
                 <button
                   key={r}
+                  disabled={switching}
                   onClick={() => handleRoleChange(r)}
                   className={`w-full flex items-center justify-between p-3 rounded-lg border text-left transition ${
                     user?.role === r
@@ -220,7 +309,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   <div>
                     <div className="font-semibold text-xs capitalize text-[#F1F5F9]">{r}</div>
                     <div className="text-[11px] text-[#94A3B8]">
-                      {r === 'controller' && 'Approves money discrepancies & signs SHA-256 package'}
+                      {r === 'controller' && 'Approves money discrepancies and signs reports'}
                       {r === 'specialist' && 'Uploads files, runs AI mapping, resolves non-financial Tier 2'}
                       {r === 'admin' && 'Full permissions across all functions for testing'}
                       {r === 'viewer' && 'Read-only access to report metrics and dashboard'}
@@ -230,16 +319,16 @@ export const Layout: React.FC<LayoutProps> = ({
                 </button>
               ))}
             </div>
+            {roleError && <p role="alert" className="mt-3 text-xs text-[#F87171]">{roleError}</p>}
             <div className="mt-5 flex justify-end">
               <button
-                onClick={() => setRoleModalOpen(false)}
+                onClick={() => roleDialog.current?.close()}
                 className="px-4 py-1.5 text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
               >
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

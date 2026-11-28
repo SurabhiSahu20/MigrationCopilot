@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { validationApi } from '../api/client';
 import { ValidationFinding, ValidationSummary } from '../api/types';
@@ -21,21 +22,13 @@ export const ValidationPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const migrationId = localStorage.getItem('active_migration_id') || 'MIG-DEMO-01';
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
-        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
-        <p className="text-xs text-[#94A3B8]">Loading validation findings...</p>
-      </div>
-    );
-  }
+  const { migrationId, refreshStatus } = useMigration();
+  const activeMigrationId = migrationId ?? '';
 
   const loadFindings = async () => {
     setLoading(true);
     try {
-      const res = await validationApi.getFindings(migrationId);
+      const res = await validationApi.getFindings(activeMigrationId);
       setFindings(res.findings || []);
       // Calculate quick summary if not returned
       const t3 = (res.findings || []).filter((f: any) => f.tier === 3).length;
@@ -65,9 +58,10 @@ export const ValidationPage: React.FC = () => {
     setRunning(true);
     setError(null);
     try {
-      const res = await validationApi.runValidation(migrationId);
+      const res = await validationApi.runValidation(activeMigrationId);
       setSummary(res.summary);
       setFindings(res.findings);
+      void refreshStatus();
     } catch (err: any) {
       setError(err.message || 'Validation scan failed');
     } finally {
@@ -90,6 +84,15 @@ export const ValidationPage: React.FC = () => {
     }
     return true;
   });
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
+        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
+        <p className="text-xs text-[#94A3B8]">Loading validation findings...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">

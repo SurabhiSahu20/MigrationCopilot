@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, Zap, ShieldAlert, DollarSign } from 'lucide-react';
+import { CheckCircle, Zap, ShieldAlert, LockKeyhole } from 'lucide-react';
 
 interface TierBadgeProps {
   tier: 1 | 2 | 3;
@@ -29,8 +29,8 @@ export const TierBadge: React.FC<TierBadgeProps> = ({ tier, touchesMoney = false
       )}
       {touchesMoney && (
         <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[#F59E0B]/20 border border-[#F59E0B]/40 text-[#FBBF24]">
-          <DollarSign className="w-3 h-3" />
-          <span>MONEY GATE</span>
+          <LockKeyhole className="w-3 h-3" aria-hidden="true" />
+          <span>$ MONEY GATE</span>
         </span>
       )}
     </div>

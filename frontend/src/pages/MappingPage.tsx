@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { mappingApi } from '../api/client';
 import { MappingProposal, QuarantinedColumn } from '../api/types';
@@ -29,21 +30,13 @@ export const MappingPage: React.FC = () => {
   const [selectedQuarantineCol, setSelectedQuarantineCol] = useState<QuarantinedColumn | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const migrationId = localStorage.getItem('active_migration_id') || 'MIG-DEMO-01';
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
-        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
-        <p className="text-xs text-[#94A3B8]">Loading column mapping proposals...</p>
-      </div>
-    );
-  }
+  const { migrationId, refreshStatus } = useMigration();
+  const activeMigrationId = migrationId ?? '';
 
   const loadCurrentMappings = async () => {
     setLoading(true);
     try {
-      const res = await mappingApi.getMappings(migrationId);
+      const res = await mappingApi.getMappings(activeMigrationId);
       setProposals(res.proposals || []);
       setQuarantined(res.quarantined || []);
     } catch {
@@ -61,10 +54,11 @@ export const MappingPage: React.FC = () => {
     setRunningAgent(true);
     setError(null);
     try {
-      const res = await mappingApi.runMapping(migrationId);
+      const res = await mappingApi.runMapping(activeMigrationId);
       setProposals(res.proposals || []);
       setQuarantined(res.quarantined || []);
       setIsFallbackMode(Boolean(res.ai_fallback_mode));
+      void refreshStatus();
     } catch (err: any) {
       setError(err.message || 'AI Mapping failed');
     } finally {
@@ -73,14 +67,14 @@ export const MappingPage: React.FC = () => {
   };
 
   const handleConfirmSingle = async (proposalId: string) => {
-    await mappingApi.confirmProposal(migrationId, proposalId);
+    await mappingApi.confirmProposal(activeMigrationId, proposalId);
     setProposals((prev) =>
       prev.map((p) => (p.proposal_id === proposalId ? { ...p, status: 'confirmed' } : p))
     );
   };
 
   const handleConfirmAll = async () => {
-    await mappingApi.confirmAllHighConfidence(migrationId);
+    await mappingApi.confirmAllHighConfidence(activeMigrationId);
     setProposals((prev) =>
       prev.map((p) => (p.confidence >= 0.85 ? { ...p, status: 'confirmed' } : p))
     );
@@ -92,7 +86,7 @@ export const MappingPage: React.FC = () => {
     targetTable?: string,
     targetColumn?: string
   ) => {
-    await mappingApi.resolveQuarantine(migrationId, quarantineId, action, targetTable, targetColumn);
+    await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn);
     setQuarantined((prev) =>
       prev.map((q) =>
         q.quarantine_id === quarantineId
@@ -105,6 +99,15 @@ export const MappingPage: React.FC = () => {
       )
     );
   };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] space-y-3">
+        <Loader2 className="w-8 h-8 text-[#14B8A6] animate-spin" />
+        <p className="text-xs text-[#94A3B8]">Loading column mapping proposals...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">

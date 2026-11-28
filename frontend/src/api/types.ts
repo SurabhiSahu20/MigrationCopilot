@@ -147,13 +147,27 @@ export interface DedupResponse {
   tier2_clusters: number;
   tier3_clusters: number;
   post_unlinked_open_ros: number;
-  clusters: DedupCluster[];
+}
+
+export interface ReviewDecision {
+  decision: 'APPROVED' | 'REJECTED';
+  note: string;
+  resolved_amount?: string;
+  action_type?: string;
+  account_code?: string;
+}
+
+export interface AutoAppliedRecord {
+  record_ref: string;
+  entity_table: string;
+  legacy_amount: string;
+  verified_amount: string;
 }
 
 export interface ReviewItem {
   review_id: string;
   migration_id: string;
-  tier: number;
+  tier: 1 | 2 | 3;
   item_type: string;
   entity_table: string;
   record_ref: string;
@@ -176,6 +190,7 @@ export interface ReviewQueueResponse {
   unexplained_dollars: number;
   tier3_pending_count: number;
   items: ReviewItem[];
+  auto_applied: AutoAppliedRecord[];
 }
 
 export interface MigrationStatus {

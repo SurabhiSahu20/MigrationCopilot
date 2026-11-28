@@ -263,7 +263,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             if not best_addr and m_rec["address"]:
                 best_addr = m_rec["address"]
 
-        touches_money = (sum_deposit > Decimal("0.00")) or (sum_balance > Decimal("0.00"))
+        touches_money = bool(sum_deposit or sum_balance)
         
         # Routing Tier determination
         if is_singleton:
@@ -284,7 +284,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, [
             unified_id, best_fname, best_lname, best_email,
-            best_phone, best_addr, float(sum_deposit), float(sum_balance),
+            best_phone, best_addr, sum_deposit, sum_balance,
             ",".join(sorted(depts)), tier
         ])
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useMigration } from '../components/Layout';
 import { uploadApi } from '../api/client';
 import { StagedTableInfo } from '../api/types';
 import {
@@ -13,6 +14,7 @@ import {
 
 export const UploadPage: React.FC = () => {
   const navigate = useNavigate();
+  const { setActiveMigration } = useMigration();
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
@@ -25,7 +27,7 @@ export const UploadPage: React.FC = () => {
       const res = await uploadApi.loadSynthetic();
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
-      localStorage.setItem('active_migration_id', res.migration_id);
+      setActiveMigration(res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Failed to load synthetic legacy DMS bundle');
     } finally {
@@ -43,7 +45,7 @@ export const UploadPage: React.FC = () => {
       const res = await uploadApi.uploadFiles(formData);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
-      localStorage.setItem('active_migration_id', res.migration_id);
+      setActiveMigration(res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Upload failed');
     } finally {
@@ -62,7 +64,7 @@ export const UploadPage: React.FC = () => {
         </div>
         <h1 className="text-2xl font-bold text-[#F1F5F9]">Ingest Legacy DMS Exports</h1>
         <p className="text-xs text-[#94A3B8] mt-1">
-          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 6-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
+          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 7-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
         </p>
       </div>
 
@@ -83,7 +85,7 @@ export const UploadPage: React.FC = () => {
             </div>
             <h3 className="font-bold text-sm text-[#F1F5F9]">Load Synthetic Demo Bundle</h3>
             <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
-              One-click ingestion of 6 legacy CSVs (~680 rows) with realistic flaw injections: 8 invalid VINs, 6 broken ROs, 3 unbalanced GLs, 45 customer duplicates, and 2 unrecognized columns.
+              One-click ingestion of 7 legacy CSVs (680 rows) with realistic flaw injections: 8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 customer duplicates, and 2 unrecognized columns.
             </p>
           </div>
 
