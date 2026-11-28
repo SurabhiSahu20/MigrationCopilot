@@ -1,0 +1,58 @@
+# Migration Copilot progress
+
+## Recovery Report · 2026-11-28
+
+**Current phase** — Phase 7, Controller Review Interface. Review code was committed in `fde1c59` under the title `chore: initial project setup (WIP)`. The audit began on clean `main`, tracking `origin/main`, with no diff and seven commits in the local history. The supplied errata and six specifications are now in [docs](docs/). No application changes were made during recovery.
+
+### Works
+
+| Phase | Verified result |
+| --- | --- |
+| 1 · Setup, auth, generator | FastAPI on port 8000. Login and authenticated identity returned 200 for controller, specialist, admin and viewer. Seed 42 reproduced all seven CSVs (680 rows) and the manifest's flaw metadata. The fixtures include five VINs with check digit X, $0.01 RO and GL discrepancies, and one same-surname/phone-suffix negative pair. |
+| 2 · Ingestion and masking | Multipart CSV upload, synthetic upload and masked profile returned 200. PII firewall tests passed. Full outbound request inspection remains open. |
+| 3 · Validation | Run and findings returned 200, with 43 findings. Tests verified 8 bad VINs, 4 odometer rollbacks and 6 broken RO totals, plus minimum coverage for GL imbalances, orphaned ROs and non-ISO dates. Full manifest-based precision and recall remain open. |
+| 4 · Mapping | Cached run, fetch and confirm returned 200, yielding 53 mappings and 2 quarantined columns. Running in live mode with an empty key exercised the keyless fallback via ASGI. A real Anthropic request remains unverified because the local key is empty and the outbound privacy checks below are incomplete. |
+| 5 · Deduplication | Run, clusters and lineage returned 200. The fixture has 105 unified customers and 45 duplicate clusters. Pairwise precision, recall and F1 were all 1.0000 (45 TP, 0 FP, 0 FN). The negative pair stayed separate, and five money clusters went to Tier 3. |
+| 6 · Routing and decisions | Routing returned 101 Tier 1 RO ledger writes, 55 Tier 2 and 33 Tier 3 items. Specialist Tier 3 approval returned 403, blank controller note returned 422, and controller RO approval, controller GL hold and specialist non-financial fuzzy merge approval returned 200. The status endpoint's pending-delta indicator went from $7,655.77 to $7,315.77 after the RO approval. |
+
+Backend dependency install and `npm ci` succeeded. Backend `pytest -q` yielded **13 passed, 12 warnings** (pytest-asyncio fixture-loop configuration and HTTPX per-request cookies). In the two frontend checks, **`npx tsc --noEmit` and `npm run build` both failed** with `src/components/DiffCard.tsx(11,3): error TS6133: 'AlertTriangle' is declared but its value is never read.` The build stopped before Vite. Phase 7 findings are from source inspection and API smoke tests.
+
+`.env` is ignored and untracked. A redacted scan for `sk-ant` and `API_KEY=` in tracked files and local Git history found environment references and empty/example values, with no real Anthropic key identified. Source and Compose contain demo passwords and literal default signing/session values. The checked-in manifest also contains machine-specific fixture paths.
+
+### Phase 7 checklist
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Tier tabs | PARTIAL | [ReviewQueuePage.tsx](frontend/src/pages/ReviewQueuePage.tsx) has Tier 3, Tier 2 and Resolved. It requests hard-coded `MIG-2026-DEMO` while [UploadPage.tsx](frontend/src/pages/UploadPage.tsx) stores the generated migration ID. [router.py](backend/app/services/router.py) records Tier 1 in the ledger, with no Tier 1 items in the queue response. |
+| Tier badges and money gate | PARTIAL | [TierBadge.tsx](frontend/src/components/TierBadge.tsx) provides tier styling and the icon/text money chip. [DiffCard.tsx](frontend/src/components/DiffCard.tsx) renders its own headings and lock UI instead of using the shared badge. |
+| Legacy/proposed diff, lines, notes, locks | PARTIAL | [DiffCard.tsx](frontend/src/components/DiffCard.tsx) has RO and GL breakdowns, a note field and locked Tier 3 controls. The unused import blocks the build. Notes are required on Tier 2 as well, viewers can act on non-financial items, and the GL choice is missing account and amount inputs. |
+| Live top-bar dollars and `aria-live` | PARTIAL | [Layout.tsx](frontend/src/components/Layout.tsx) shows a default $0.00. [App.tsx](frontend/src/App.tsx) supplies no active status, the pill has no live region, and the review page updates its own counter. |
+| Switch Role modal | PARTIAL | [Layout.tsx](frontend/src/components/Layout.tsx) and [AuthContext.tsx](frontend/src/context/AuthContext.tsx) implement the modal and demo login. The modal lacks `DEMO_MODE` gating, focus trapping and Escape handling. |
+| J / K / A / R / Esc | PARTIAL | [ReviewQueuePage.tsx](frontend/src/pages/ReviewQueuePage.tsx) handles the keys and guards input, textarea and select. A clicks the disabled Approve button instead of focusing a required note. Esc only closes shortcut help and is bypassed while typing. |
+| Login and pipeline screens | DONE for presence, PARTIAL for integration | [Login](frontend/src/pages/LoginPage.tsx), [Upload](frontend/src/pages/UploadPage.tsx), [Profile](frontend/src/pages/ProfilePage.tsx), [Mapping](frontend/src/pages/MappingPage.tsx), [Validation](frontend/src/pages/ValidationPage.tsx), [Dedup](frontend/src/pages/DedupPage.tsx) and [Layout](frontend/src/components/Layout.tsx) exist. The stepper is route-driven and lacks prerequisite and stale-state handling. Mapping returns early before its effect when loading, changing hook order. Viewer login reaches a report placeholder with no empty-state flow. |
+| API wiring | PARTIAL | [client.ts](frontend/src/api/client.ts) has a matching route for each request. Status and lineage clients have no screen consumer, and the health route's demo flag has no frontend caller. Mapping updates and review decisions agree between client and server but differ from Backend Schema §6 (`PATCH /api/mapping/{proposal_id}`, `POST /api/review/{review_id}/decide` with `note` and string money). Report preview, sign-off, download, wipe and evaluation routes are missing. |
+
+### Open spec gaps and interruption leftovers
+
+| Area | Status |
+| --- | --- |
+| FK checks and dedup | Namespaced IDs, pre-dedup checks, closed-RO warnings and lineage remapping exist. Post-dedup only counts unresolved **open** ROs (four in the smoke test) and does not emit `RULE_FK_005_POST` findings across all ROs. Negative money balances are missed by positive-only checks. |
+| Materialization and quarantine | Date shadows, a full-name split in dedup, a `split_full_name` hint and GL line targets exist. [materializer.py](backend/app/services/materializer.py) uses fixed synthetic headers instead of applying approved proposals or transform hints. `RULE_TYPE_006` handles RO open dates only. The quarantine PATCH stores a resolution but does not materialize a manual mapping. |
+| Mapping and privacy | Boundary/minimum-length tests pass, the model is environment-configurable with the requested default, and mapping already uses async fan-out. Proposal validation checks staged existence and set coverage, but permits repeated sources within a list. The dedicated header sanitizer is unused. Live mapping sends profile JSON in a user message rather than structured tool results, exposes two of the four specified tools, and checks message content each turn rather than the complete request. The inspector shows profile metadata only. The fallback badge appears after a run but its provenance is lost on reload. |
+| Money controls and review durability | DuckDB uses decimals, while validators, routing and decision paths still serialize or accept floats. The current counter sums pending deltas. The six-field control-total equation, held/excluded record accounting, orphan-line coverage and unparseable-amount blocking are missing. Failed casts can become zero. The GL correcting path uses a fixed account and credit side and lacks a corresponding ledger entry. Reject logs a delta rather than the excluded source amount. Routing rebuilds the queue and can discard decisions. The review write path needs role, transition and transaction checks. |
+| State and release | `migrations`, status, profile, quarantine PATCH, routing run, `pydantic-settings`, Faker and the requested environment declarations exist. `users`, stale propagation, viewer empty state and demo switch gating remain open. DuckDB is already in memory. Report, signed manifest and verifier, release gate, encrypted staging, independent deliverables and confirmed workspace wipe remain unimplemented. |
+| Interruption leftovers | No truncated modules or TODO/FIXME markers in the application source. The report page is a placeholder. Duplicate UI counters and tier presentation, the unused import and sanitizer, and the unused status/lineage client methods remain. The checked-in OpenAPI snapshot predates review routing, and frontend API types are maintained manually. |
+
+### TRD §7 folder comparison
+
+- Missing frontend `Dockerfile`, which also prevents the documented Compose build.
+- Missing backend models `validation.py`, `review.py` and `report.py`; review's request model currently lives in its router.
+- Missing services `reconciliation.py`, `report_generator.py` and `workspace.py`, report/export/workspace/evaluate routers, `synthetic/evaluator.py`, `tests/test_release_gate.py` and the errata's `scripts/verify_report.py`.
+- Missing `ControlTotalsTable.tsx`, `SignOffStamp.tsx` and a dedicated `ReportPage.tsx`. The route points to [Placeholders.tsx](frontend/src/pages/Placeholders.tsx).
+- Implemented additions include the errata's materializer, migrations and profile routers, plus auth models, API types, privacy and quarantine drawers, and synthetic fixtures.
+
+### Next three tasks after approval
+
+1. Restore the frontend build and connect the review page, layout and sidebar to the active migration ID and status.
+2. Complete Tier 1 visibility, the diff and note flows, role gating, the live pill and keyboard interactions. Close review correctness gaps required for the Phase 7 demo.
+3. Verify the controller RO/GL/merge walkthrough and specialist 403, rerun tests and build, then commit Phase 7 and update progress. Schedule reconciliation/sign-off/wipe, evaluation, and rehearsal as Phases 8–10.
