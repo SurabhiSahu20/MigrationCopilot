@@ -25,6 +25,7 @@ export const UploadPage: React.FC = () => {
       const res = await uploadApi.loadSynthetic();
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      localStorage.setItem('active_migration_id', res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Failed to load synthetic legacy DMS bundle');
     } finally {
@@ -42,6 +43,7 @@ export const UploadPage: React.FC = () => {
       const res = await uploadApi.uploadFiles(formData);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      localStorage.setItem('active_migration_id', res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Upload failed');
     } finally {

@@ -1,12 +1,5 @@
 import React from 'react';
 
-export const ProfilePage: React.FC = () => (
-  <div className="space-y-4">
-    <h1 className="text-xl font-bold text-[#F1F5F9]">Step 2: Profile & PII Masking Wall</h1>
-    <p className="text-xs text-[#94A3B8]">Inspect column statistics and the outbound Privacy Wall payload.</p>
-  </div>
-);
-
 export const MappingPage: React.FC = () => (
   <div className="space-y-4">
     <h1 className="text-xl font-bold text-[#F1F5F9]">Step 3: AI Column Mapping Review</h1>

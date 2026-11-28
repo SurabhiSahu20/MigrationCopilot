@@ -1,0 +1,144 @@
+"""Ingestion service loading CSV/XLSX legacy DMS exports into in-memory DuckDB raw_* tables."""
+
+import os
+import re
+import csv
+import io
+import uuid
+from typing import Dict, List, Any, Optional
+import pandas as pd
+import duckdb
+from app.db.duckdb_manager import get_workspace_db
+from app.synthetic.generator import generate_synthetic_bundle
+
+def sanitize_identifier(name: str) -> str:
+    """Sanitize table and column names to safe SQL identifiers."""
+    cleaned = re.sub(r'[^A-Za-z0-9_]', '_', name.strip())
+    if not cleaned or cleaned[0].isdigit():
+        cleaned = f"col_{cleaned}"
+    return cleaned
+
+def map_filename_to_raw_table(filename: str) -> str:
+    """Map legacy filename to standardized raw_* table name."""
+    lower = filename.lower()
+    if "sales" in lower and "cust" in lower:
+        return "raw_customers_sales"
+    elif "serv" in lower and "cust" in lower:
+        return "raw_customers_service"
+    elif "acct" in lower or "accounting" in lower:
+        return "raw_customers_accounting"
+    elif "veh" in lower:
+        return "raw_vehicles"
+    elif "line" in lower:
+        return "raw_ro_lines"
+    elif "repair" in lower or "ro" in lower:
+        return "raw_repair_orders"
+    elif "gl" in lower or "journal" in lower:
+        return "raw_gl_journals"
+    else:
+        base = os.path.splitext(os.path.basename(filename))[0]
+        return f"raw_{sanitize_identifier(base)}"
+
+def ingest_dataframe_to_raw_table(
+    conn: duckdb.DuckDBPyConnection,
+    df: pd.DataFrame,
+    table_name: str
+) -> Dict[str, Any]:
+    """Ingest a pandas DataFrame into a DuckDB raw_* table as all VARCHAR columns with _raw_row_num."""
+    # Ensure all columns are string/varchar to prevent parse drop at raw ingest time
+    sanitized_cols = [sanitize_identifier(col) for col in df.columns]
+    df.columns = sanitized_cols
+    
+    # Fill NaN with empty string and cast everything to str
+    df_str = df.fillna("").astype(str)
+    
+    # If _raw_row_num is not present, add it
+    if "_raw_row_num" not in df_str.columns:
+        df_str.insert(0, "_raw_row_num", [str(i + 1) for i in range(len(df_str))])
+    
+    # Drop and recreate table in DuckDB
+    col_defs = ", ".join([f'"{col}" VARCHAR' for col in df_str.columns])
+    conn.execute(f'DROP TABLE IF EXISTS "{table_name}"')
+    conn.execute(f'CREATE TABLE "{table_name}" ({col_defs})')
+    
+    # Register and insert DataFrame
+    conn.register("df_temp", df_str)
+    conn.execute(f'INSERT INTO "{table_name}" SELECT * FROM df_temp')
+    conn.unregister("df_temp")
+    
+    row_count = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0]
+    return {
+        "table_name": table_name,
+        "row_count": row_count,
+        "columns": list(df_str.columns)
+    }
+
+def ingest_csv_content(
+    conn: duckdb.DuckDBPyConnection,
+    content: bytes,
+    table_name: str
+) -> Dict[str, Any]:
+    """Ingest CSV bytes into a raw_* DuckDB table."""
+    text_stream = io.StringIO(content.decode("utf-8", errors="replace"))
+    df = pd.read_csv(text_stream, dtype=str)
+    return ingest_dataframe_to_raw_table(conn, df, table_name)
+
+def ingest_excel_content(
+    conn: duckdb.DuckDBPyConnection,
+    content: bytes,
+    table_name: str
+) -> Dict[str, Any]:
+    """Ingest XLSX bytes into a raw_* DuckDB table."""
+    excel_stream = io.BytesIO(content)
+    df = pd.read_excel(excel_stream, dtype=str)
+    return ingest_dataframe_to_raw_table(conn, df, table_name)
+
+def get_staged_tables(conn: duckdb.DuckDBPyConnection) -> List[Dict[str, Any]]:
+    """Retrieve metadata for all staged raw_* tables."""
+    tables_result = conn.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'raw_%' ORDER BY table_name"
+    ).fetchall()
+    
+    staged = []
+    for (t_name,) in tables_result:
+        row_count = conn.execute(f'SELECT COUNT(*) FROM "{t_name}"').fetchone()[0]
+        cols = [c[0] for c in conn.execute(f'SELECT column_name FROM information_schema.columns WHERE table_name = ?', [t_name]).fetchall()]
+        staged.append({
+            "table_name": t_name,
+            "row_count": row_count,
+            "columns": cols
+        })
+    return staged
+
+def ingest_synthetic_bundle(migration_id: str, bundle_dir: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Generate (if needed) and load the full synthetic dataset into the workspace DuckDB."""
+    if not bundle_dir:
+        bundle_dir = os.path.join(os.path.dirname(__file__), "..", "..", "synthetic_exports")
+    
+    # Generate bundle if missing
+    if not os.path.exists(os.path.join(bundle_dir, "ground_truth_manifest.json")):
+        generate_synthetic_bundle(bundle_dir, seed=42)
+    
+    conn = get_workspace_db(migration_id)
+    files = [
+        "legacy_customers_sales.csv",
+        "legacy_customers_service.csv",
+        "legacy_customers_accounting.csv",
+        "legacy_vehicles.csv",
+        "legacy_repair_orders.csv",
+        "legacy_ro_lines.csv",
+        "legacy_gl_journals.csv",
+    ]
+    
+    staged_results = []
+    for f in files:
+        f_path = os.path.join(bundle_dir, f)
+        if os.path.exists(f_path):
+            raw_table = map_filename_to_raw_table(f)
+            with open(f_path, "rb") as file_handle:
+                res = ingest_csv_content(conn, file_handle.read(), raw_table)
+                staged_results.append(res)
+    
+    # Update migration status
+    conn.execute("UPDATE migrations SET current_step = 2 WHERE migration_id = ?", [migration_id])
+    return staged_results

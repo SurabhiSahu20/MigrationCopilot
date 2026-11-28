@@ -3,7 +3,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.routers import auth_router
+from app.routers import (
+    auth_router,
+    upload_router,
+    profile_router,
+    migrations_router
+)
 
 app = FastAPI(
     title="Migration Copilot API",
@@ -28,6 +33,9 @@ app.add_middleware(
 )
 
 app.include_router(auth_router.router)
+app.include_router(upload_router.router)
+app.include_router(profile_router.router)
+app.include_router(migrations_router.router)
 
 @app.get("/health")
 async def health_check():

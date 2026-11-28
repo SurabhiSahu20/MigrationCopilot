@@ -1,0 +1,57 @@
+"""Metadata profiling and pre-flight PII firewall inspection endpoints."""
+
+import json
+from fastapi import APIRouter, Depends, HTTPException
+from app.auth import get_current_user
+from app.models.auth import User
+from app.db.duckdb_manager import get_workspace_db
+from app.services.ingestion import get_staged_tables
+from app.services.masking import (
+    build_masked_table_profile,
+    collect_raw_pii_set,
+    assert_no_pii_in_payload,
+    PIILeakageBlockedError
+)
+
+router = APIRouter(prefix="/api/profile", tags=["Profiling & Masking"])
+
+@router.get("/{migration_id}")
+async def get_profile(
+    migration_id: str,
+    user: User = Depends(get_current_user)
+):
+    """Generate allowlist-only masked column profiles and verify zero outbound PII."""
+    conn = get_workspace_db(migration_id)
+    staged = get_staged_tables(conn)
+    if not staged:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No staged raw tables found for migration '{migration_id}'. Ingest files first."
+        )
+    
+    raw_pii_set = collect_raw_pii_set(conn)
+    
+    table_profiles = []
+    for s in staged:
+        prof = build_masked_table_profile(conn, s["table_name"])
+        table_profiles.append(prof.model_dump())
+    
+    # Pre-flight PII Firewall assertion
+    payload_json = json.dumps(table_profiles)
+    try:
+        assert_no_pii_in_payload(payload_json, raw_pii_set)
+        firewall_passed = True
+    except PIILeakageBlockedError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"PII Firewall Violation: {str(e)}"
+        )
+    
+    return {
+        "migration_id": migration_id,
+        "tables": table_profiles,
+        "pii_firewall_verified": firewall_passed,
+        "raw_pii_tokens_guarded": len(raw_pii_set),
+        "inspected_by": user.username,
+        "outbound_ai_payload_preview": table_profiles
+    }

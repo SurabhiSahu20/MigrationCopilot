@@ -1,4 +1,4 @@
-import { RoleType, User, UploadResponse, MigrationStatus } from './types';
+import { RoleType, User, UploadResponse, MigrationStatus, ProfileResponse } from './types';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -51,11 +51,18 @@ export const authApi = {
 export const uploadApi = {
   loadSynthetic: () =>
     apiRequest<UploadResponse>('/api/upload/synthetic', { method: 'POST' }),
-  uploadFiles: (files: FormData) =>
-    apiRequest<UploadResponse>('/api/upload/files', {
+  uploadFiles: (files: FormData, migrationId?: string) => {
+    if (migrationId) files.append('migration_id', migrationId);
+    return apiRequest<UploadResponse>('/api/upload/files', {
       method: 'POST',
       body: files,
-    }),
+    });
+  },
+};
+
+export const profileApi = {
+  getProfile: (migrationId: string) =>
+    apiRequest<ProfileResponse>(`/api/profile/${migrationId}`),
 };
 
 export const migrationApi = {
