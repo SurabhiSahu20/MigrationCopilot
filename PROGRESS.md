@@ -1,8 +1,21 @@
 # Migration Copilot progress
 
+## Phase 10 · 2026-11-29
+
+**Completed** — Demo polish, offline fallback verification, and backup walkthrough.
+
+- The privacy inspector distinguishes the local masked preview from captured live request bodies. Live mapping sends sanitized header aliases in structured tool results, checks every full request before sending, and translates accepted aliases back to staged columns. Mocked provider tests cover the round trip, a contaminated follow-up, and a connection failure.
+- The frontend ships Inter and JetBrains Mono locally. The tablet report and evaluation modal were checked at 820 pixels with no page or top-bar overflow. The frontend Dockerfile and localhost-only Compose bindings are in place.
+- Signed synthetic benchmark results remain available after wipe. The report continues to download and verify independently of the processing workspace.
+- Three automated browser rehearsals on fresh localhost migrations completed in 17.4 s (cached), 19.5 s (no-key fallback), and 17.8 s (cached). Each completed ingest, review, sign-off, download, wipe, and evaluation with no JavaScript runtime errors. The rehearsal archives passed the signature verifier. These timings measure browser automation.
+- The [five-minute backup](demo/migration-copilot-backup.mp4) uses captured demo screens, narration, and English captions. The [demo guide](demo/README.md) describes the manual walkthrough. All 20 backend tests passed, as did TypeScript and the Vite production build.
+
+**Verification limits** — Docker was unavailable on the rehearsal machine. Live Anthropic traffic was verified only with mocked provider responses. The mapper still has the existing custom-file materialization limitations documented below. A private `REPORT_SIGNING_KEY` is required for real sign-off.
+
+
 ## Phase 9 · 2026-11-28
 
-**Completed** — Synthetic evaluation harness, tests, and sidebar metrics. Paused before Phase 10 pending the next instruction.
+**Completed** — Synthetic evaluation harness, tests, and sidebar metrics.
 
 | Metric | Target | Seed-42 cached run |
 | --- | --- | --- |

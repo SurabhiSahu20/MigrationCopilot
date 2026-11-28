@@ -45,7 +45,8 @@ def test_pii_firewall_zero_leakage():
     with pytest.raises(PIILeakageBlockedError) as exc_info:
         assert_no_pii_in_payload(contaminated_payload, raw_pii_set)
     
-    assert sample_pii_token in str(exc_info.value)
+    assert sample_pii_token not in str(exc_info.value)
+    assert "prohibited raw token" in str(exc_info.value)
     
     # Cleanup
     close_workspace_db(migration_id)
@@ -89,6 +90,9 @@ async def test_live_tool_loop_checks_the_complete_request_on_every_turn(monkeypa
     monkeypatch.setattr(ai_mapper, "assert_no_pii_in_payload", observe)
     try:
         _, fallback = await ai_mapper.map_single_table(conn, mid, "raw_customers_sales", {"privatename"})
+        captured = [json.loads(payload) for (payload,) in conn.execute(
+            "SELECT request_json FROM mapping_outbound_requests ORDER BY turn"
+        ).fetchall()]
     finally:
         close_workspace_db(mid)
 
@@ -98,3 +102,53 @@ async def test_live_tool_loop_checks_the_complete_request_on_every_turn(monkeypa
     assert all({"tools", "messages", "model"} <= request.keys() for request in checked)
     assert all("PrivateName" not in json.dumps(request) for request in checked[:2])
     assert "PrivateName" in json.dumps(checked[2])
+    assert captured == checked[:2]
+    assert all({"system", "messages", "tools"} <= request.keys() for request in captured)
+
+
+@pytest.mark.asyncio
+async def test_live_profile_aliases_are_sent_only_as_tool_data(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    import anthropic
+    from anthropic.types import ToolUseBlock
+
+    from app.config import settings
+    from app.services.ai_mapper import map_single_table
+
+    mid = "test_live_metadata_aliases"
+    table = "raw_customers_sales"
+    original = "SOURCE<HEADER>"
+    alias = "SOURCE_HEADER_"
+    conn = get_workspace_db(mid)
+    conn.execute(f'CREATE TABLE {table} ("{original}" VARCHAR)')
+    conn.execute(f'INSERT INTO {table} VALUES (?)', ["PrivateName"])
+    profile = ToolUseBlock(type="tool_use", id="profile", name="get_masked_table_profile", input={})
+    proposal = ToolUseBlock(type="tool_use", id="submit", name="submit_mapping_proposal", input={
+        "legacy_table": table, "quarantined": [], "mappings": [{
+            "legacy_table": table, "legacy_column": alias, "target_table": "customers_unified",
+            "target_column": "first_name", "confidence": 0.9, "reasoning": "Customer name field.",
+            "transform_hint": "none",
+        }],
+    })
+    outbound = AsyncMock(side_effect=[
+        SimpleNamespace(content=[profile]), SimpleNamespace(content=[proposal]), ConnectionError("Offline"),
+    ])
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=outbound))))
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only-credential")
+    try:
+        result, used_fallback = await map_single_table(conn, mid, table, {"privatename"})
+        assert not used_fallback
+        assert result.mappings[0].legacy_column == original
+        first, second = [call.kwargs for call in outbound.await_args_list]
+        assert alias not in json.dumps(first)
+        tool_data = second["messages"][-1]["content"][0]
+        assert tool_data["type"] == "tool_result"
+        assert json.loads(tool_data["content"])["columns"][0]["column_name"] == alias
+        assert "PrivateName" not in json.dumps(second)
+        _, after_disconnect = await map_single_table(conn, mid, table, {"privatename"})
+        assert after_disconnect
+    finally:
+        close_workspace_db(mid)

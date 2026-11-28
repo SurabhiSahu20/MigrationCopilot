@@ -48,6 +48,7 @@ async def upload_files(
             mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
     """, [mid])
     
+    conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [mid])
     staged_results = []
     for file in files:
         content = await file.read()

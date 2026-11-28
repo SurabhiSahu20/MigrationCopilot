@@ -199,7 +199,7 @@ def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
         ).fetchall()]
         
         pii_col_names = [c for c in cols if any(
-            sub in c.lower() for sub in ["name", "fname", "lname", "mail", "phone", "mobile", "addr", "street"]
+            sub in c.lower() for sub in ["name", "fname", "lname", "full_nm", "mail", "phone", "ph_", "mobile", "addr", "street"]
         )]
         
         for pcol in pii_col_names:
@@ -213,7 +213,18 @@ def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
                     if len(w) >= 4 and w.lower() not in {"street", "avenue", "austin", "texas", "example", "road", "drive"}:
                         pii_tokens.add(w.lower())
     
+    for table, column in conn.execute("""
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE starts_with(table_name, 'raw_')
+          AND (contains(lower(column_name), 'vin') OR lower(column_name) = 'vh_id_17')
+    """).fetchall():
+        quoted_table = '"' + table.replace('"', '""') + '"'
+        quoted_column = '"' + column.replace('"', '""') + '"'
+        for (value,) in conn.execute(f'SELECT DISTINCT {quoted_column} FROM {quoted_table}').fetchall():
+            if value and len(value.strip()) >= 8:
+                pii_tokens.add(value.strip().lower())
     return pii_tokens
+
 
 def assert_no_pii_in_payload(payload: Union[str, Dict[str, Any], List[Any]], raw_pii_set: Set[str]) -> bool:
     """Pre-flight firewall assertion: aborts with PIILeakageBlockedError if any raw PII token leaks."""
@@ -226,10 +237,10 @@ def assert_no_pii_in_payload(payload: Union[str, Dict[str, Any], List[Any]], raw
     
     for token in raw_pii_set:
         # Word boundary token matching to prevent substrings like 'Mark' matching 'marketing'
-        pattern = rf'\b{re.escape(token)}\b'
+        pattern = rf'(?<![^\W_]){re.escape(token)}(?![^\W_])'
         if re.search(pattern, payload_lower):
             raise PIILeakageBlockedError(
-                f"PII Leakage Blocked! Prohibited raw customer token '{token}' was detected in outbound AI payload."
+                "PII Leakage Blocked! A prohibited raw token was detected in the outbound AI payload."
             )
     
     return True

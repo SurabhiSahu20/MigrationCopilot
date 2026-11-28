@@ -47,8 +47,16 @@ async def get_profile(
             detail=f"PII Firewall Violation: {str(e)}"
         )
     
+    outbound = [
+        {"legacy_table": table, "turn": turn, "request": json.loads(request)}
+        for table, turn, request in conn.execute("""
+            SELECT legacy_table, turn, request_json FROM mapping_outbound_requests
+            WHERE migration_id = ? ORDER BY legacy_table, turn
+        """, [migration_id]).fetchall()
+    ]
     return {
         "migration_id": migration_id,
+        "outbound_requests": outbound,
         "tables": table_profiles,
         "pii_firewall_verified": firewall_passed,
         "raw_pii_tokens_guarded": len(raw_pii_set),

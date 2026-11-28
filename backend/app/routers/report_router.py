@@ -18,6 +18,7 @@ from app.models.auth import User
 from app.services.reconciliation import reconcile
 from app.services.report_generator import ATTESTATION, REPORT_JSON, REPORT_PDF, create_bundle, report_sections
 from app.services.workspace import active_workspace, package_path, publish_package
+from app.synthetic.evaluator import EvaluationUnavailable, evaluate_migration
 
 router = APIRouter(tags=["Reconciliation Report"])
 
@@ -72,6 +73,12 @@ async def signoff(
         raise HTTPException(503, "Set a private REPORT_SIGNING_KEY to enable report signing.")
 
     report = report_sections(conn, migration_id, reconciliation)
+    try:
+        evaluation = evaluate_migration(conn, migration_id)
+    except EvaluationUnavailable:
+        pass
+    else:
+        report["quarantined_fields_and_exceptions"]["evaluation"] = evaluation
     signed_at = datetime.now(timezone.utc)
     identity = {
         "signoff_id": str(uuid4()), "migration_id": migration_id, "controller_name": request.controller_name,

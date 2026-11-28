@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth import get_current_user
 from app.models.auth import User
-from app.services.workspace import active_workspace
+from app.db.duckdb_manager import find_workspace_db
+from app.routers.report_router import signed_report
+from app.services.workspace import package_path
 from app.synthetic.evaluator import EvaluationUnavailable, evaluate_migration
 
 router = APIRouter(prefix="/api/evaluate", tags=["Evaluation"])
@@ -12,7 +14,15 @@ router = APIRouter(prefix="/api/evaluate", tags=["Evaluation"])
 
 @router.get("/{migration_id}")
 async def evaluate(migration_id: str, user: User = Depends(get_current_user)):
-    conn = active_workspace(migration_id)
+    conn = find_workspace_db(migration_id)
+    if conn is None:
+        path = package_path(migration_id)
+        if not path.is_file():
+            raise HTTPException(404, "Migration not found.")
+        evaluation = signed_report(path)["quarantined_fields_and_exceptions"].get("evaluation")
+        if evaluation is None:
+            raise HTTPException(409, "This signed archive does not include synthetic benchmark results.")
+        return evaluation
     try:
         return evaluate_migration(conn, migration_id)
     except EvaluationUnavailable as exc:

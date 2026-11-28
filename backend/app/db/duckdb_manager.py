@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS mapping_proposals (
     UNIQUE (migration_id, legacy_table, legacy_column)
 );
 
+CREATE TABLE IF NOT EXISTS mapping_outbound_requests (
+    migration_id VARCHAR NOT NULL,
+    legacy_table VARCHAR NOT NULL,
+    turn INT NOT NULL,
+    request_json JSON NOT NULL,
+    PRIMARY KEY (migration_id, legacy_table, turn)
+);
+
 CREATE TABLE IF NOT EXISTS quarantined_columns (
     quarantine_id VARCHAR PRIMARY KEY,
     migration_id VARCHAR NOT NULL,

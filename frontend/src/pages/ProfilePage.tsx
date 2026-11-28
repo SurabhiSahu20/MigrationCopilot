@@ -77,6 +77,7 @@ export const ProfilePage: React.FC = () => {
 
         <div className="flex items-center space-x-3">
           <button
+            disabled={!profileData}
             onClick={() => setDrawerOpen(true)}
             className="flex items-center space-x-1.5 px-3 py-2 bg-[#192744] border border-[#14B8A6]/40 hover:border-[#14B8A6] text-[#14B8A6] rounded text-xs font-semibold transition"
           >
@@ -124,7 +125,7 @@ export const ProfilePage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-[#94A3B8] mt-0.5">
-                Firewall scanned {profileData.raw_pii_tokens_guarded} real customer tokens across all staged rows. Outbound JSON payload contains strictly masked pattern tokens.
+                The firewall checked the masked schema preview against {profileData.raw_pii_tokens_guarded} staged tokens.
               </p>
             </div>
           </div>
@@ -135,8 +136,8 @@ export const ProfilePage: React.FC = () => {
               <span className="text-[#14B8A6] font-bold">{profileData.raw_pii_tokens_guarded}</span>
             </div>
             <div className="bg-[#192744] px-3 py-1.5 rounded border border-[#243554]">
-              <span className="text-[#94A3B8]">Outbound PII: </span>
-              <span className="text-[#4ADE80] font-bold">0 Bytes</span>
+              <span className="text-[#94A3B8]">Live requests: </span>
+              <span className="text-[#4ADE80] font-bold">{profileData.outbound_requests.length}</span>
             </div>
           </div>
         </div>
@@ -244,7 +245,8 @@ export const ProfilePage: React.FC = () => {
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         payload={profileData?.outbound_ai_payload_preview || {}}
-        guardedTokensCount={profileData?.raw_pii_tokens_guarded}
+        requests={profileData?.outbound_requests ?? []}
+        guardedTokensCount={profileData?.raw_pii_tokens_guarded ?? 0}
       />
     </div>
   );

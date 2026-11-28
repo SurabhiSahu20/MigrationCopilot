@@ -141,6 +141,10 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert client.get(f"/api/migrations/{mid}/status").status_code == 404
     assert client.get(download).content == bundle.content
     assert client.get(preview).json()["wiped"]
+    benchmark = client.get(f"/api/evaluate/{mid}")
+    assert benchmark.status_code == 200
+    assert benchmark.json()["mapping_mode"] == "cached"
+    assert benchmark.json()["dedup_f1"] >= 0.90
 
 
 def test_unparseable_and_orphaned_source_amounts_block_release(migration):

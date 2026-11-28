@@ -32,7 +32,11 @@ export const ReviewQueuePage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [routing, setRouting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>('tier3');
+  const [selection, setSelection] = useState<{ tab: TabKey; locationKey: string }>({
+    tab: 'tier3', locationKey: location.key,
+  });
+  const activeTab = selection.locationKey !== location.key && new URLSearchParams(location.search).get('tier') === '3'
+    ? 'tier3' : selection.tab;
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [autoApplied, setAutoApplied] = useState<AutoAppliedRecord[]>([]);
   const [tier3PendingCount, setTier3PendingCount] = useState(0);
@@ -75,7 +79,6 @@ export const ReviewQueuePage: React.FC = () => {
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get('tier') === '3') {
-      setActiveTab('tier3');
       setFocusedIdx(0);
     }
   }, [location.key, location.search]);
@@ -232,7 +235,7 @@ export const ReviewQueuePage: React.FC = () => {
             key={tab.key}
             aria-pressed={activeTab === tab.key}
             onClick={() => {
-              setActiveTab(tab.key);
+              setSelection({ tab: tab.key, locationKey: location.key });
               setFocusedIdx(0);
             }}
             className={`px-4 py-2 text-xs font-semibold border-b-2 transition ${

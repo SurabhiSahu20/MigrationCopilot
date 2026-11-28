@@ -1,0 +1,22 @@
+# Five-minute demo
+
+[Play the narrated backup walkthrough](migration-copilot-backup.mp4). It uses captured screens from synthetic localhost rehearsals, includes English captions, and is five minutes long.
+
+## Prepare
+
+- Set a private `REPORT_SIGNING_KEY`, set `DEMO_MODE=true`, and start the local stack using the [project setup](../README.md).
+- Use `AI_MODE=cached` for the offline walkthrough. A live run that falls back labels its output as fallback.
+- There are 33 Tier 3 findings on the bundled fixture. For a manual five-minute slot, prepare a second synthetic migration with the other exceptions reviewed and documented, leaving the repair order shown on stage pending. Use a separate browser profile or the backup recording to avoid replacing the active migration during the live walkthrough.
+
+## Walkthrough
+
+| Time | Action |
+| --- | --- |
+| 0:00–0:45 | Sign in as the specialist and load the seven synthetic CSVs. Show the staged tables and row counts. |
+| 0:45–1:30 | Open the Privacy Wall Inspector. Show masked metadata and its live-request status, then run mapping and point out the mapping mode and quarantine. |
+| 1:30–2:30 | Run validation and deduplication. Show an invalid VIN, a broken RO, and a fuzzy customer match. |
+| 2:30–3:45 | Show the locked report. Approve the non-financial Tier 2 merge, switch to controller, and approve the RO line sum with a note. Show the recorded dispositions for the other exceptions. |
+| 3:45–4:45 | Show $0.00 and zero pending Tier 3 items. Attest, sign, and download the STAR package. Confirm the download and wipe the workspace. |
+| 4:45–5:00 | Open Evaluation Metrics after wipe and show the scores and fixture provenance. |
+
+Use the documented [verification command](../README.md#signed-export-and-workspace-wipe) to check the downloaded ZIP.

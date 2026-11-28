@@ -23,7 +23,7 @@ This command initializes `.env` if needed, prepares the seed-42 CSVs if missing,
   }
 ```
 
-Open `http://127.0.0.1:5173`, sign in as a specialist, and use **Load Synthetic Bundle** to ingest the seeded fixtures into your active migration. The API runs on port 8000. Use `fg` and Ctrl-C for each background job when finished. Docker Compose currently references a missing frontend Dockerfile. See [PROGRESS.md](PROGRESS.md) for the current review, build, and release status.
+Open `http://127.0.0.1:5173`, sign in as a specialist, and use **Load Synthetic Bundle** to ingest the seeded fixtures into your active migration. The API runs on port 8000. Use `fg` and Ctrl-C for each background job when finished. With Docker available, `docker compose up --build` starts both services on the same localhost ports. See [PROGRESS.md](PROGRESS.md) for verification status.
 
 ### Demo accounts
 
@@ -42,7 +42,7 @@ Copy [.env.example](.env.example) to `.env` for local backend settings. The run 
 | --- | --- |
 | `APP_ENV`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` | Runtime environment, allowed frontend origin, and API base URL |
 | `AI_MODE`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `MAX_AI_RETRIES` | Cached or live mapping, live credentials, model selection, and retry limit. The default mode is `cached` and the default model is `claude-sonnet-5-5`. |
-| `SESSION_SECRET_KEY`, `DEMO_MODE`, `DEMO_CONTROLLER_PASSWORD`, `DEMO_SPECIALIST_PASSWORD` | Session signing and demo settings. Role-switch gating is tracked in the recovery report. |
+| `SESSION_SECRET_KEY`, `DEMO_MODE`, `DEMO_CONTROLLER_PASSWORD`, `DEMO_SPECIALIST_PASSWORD` | Session signing and demo settings. An empty session key generates a private per-process key. |
 | `REPORT_SIGNING_KEY`, `TEMP_WORKSPACE_DIR`, `EXPORT_DIR` | Private signing key, encrypted staging root, and separate signed archive root. |
 
 ### Checks and demo
@@ -52,7 +52,7 @@ Copy [.env.example](.env.example) to `.env` for local backend settings. The run 
 (cd frontend && npx --no-install tsc --noEmit && npm run build)
 ```
 
-The five-minute walkthrough is in §9 of the [PRD](docs/01_PRD.pdf). Apply the [errata](docs/00_ERRATA_AND_DECISIONS.md) when rehearsing.
+The [demo guide](demo/README.md) follows §9 of the [PRD](docs/01_PRD.pdf) and the [errata](docs/00_ERRATA_AND_DECISIONS.md). Use the [five-minute backup video](demo/migration-copilot-backup.mp4) when a live walkthrough is unavailable.
 
 ### Signed export and workspace wipe
 

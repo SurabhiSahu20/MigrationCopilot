@@ -1,106 +1,75 @@
-import React from 'react';
-import { X, ShieldCheck, Copy, Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, ShieldCheck, X } from 'lucide-react';
+import { OutboundMappingRequest } from '../api/types';
 
 interface PiiInspectorDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  payload: any;
-  guardedTokensCount?: number;
+  payload: unknown;
+  requests: OutboundMappingRequest[];
+  guardedTokensCount: number;
 }
 
-export const PiiInspectorDrawer: React.FC<PiiInspectorDrawerProps> = ({
-  isOpen,
-  onClose,
-  payload,
-  guardedTokensCount = 142,
-}) => {
-  const [copied, setCopied] = React.useState(false);
+export function PiiInspectorDrawer({ isOpen, onClose, payload, requests, guardedTokensCount }: PiiInspectorDrawerProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [selected, setSelected] = useState(0);
+  const [copyStatus, setCopyStatus] = useState<'ready' | 'copied' | 'failed'>('ready');
+  const captured = requests[selected] ?? requests[0];
+  const json = JSON.stringify(captured?.request ?? payload, null, 2);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [isOpen]);
 
-  const jsonString = JSON.stringify(payload, null, 2);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(jsonString);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(json);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-      />
-
-      <div className="fixed inset-y-0 right-0 pl-10 max-w-full flex">
-        <div className="w-screen max-w-[560px] bg-[#111C33] border-l border-[#243554] shadow-2xl flex flex-col">
-          {/* Drawer Header */}
-          <div className="p-5 border-b border-[#243554] flex items-center justify-between bg-[#192744]">
-            <div className="flex items-center space-x-2.5">
-              <div className="w-8 h-8 rounded bg-[#14B8A6]/20 border border-[#14B8A6]/40 flex items-center justify-center text-[#14B8A6]">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm text-[#F1F5F9]">Privacy Wall Inspector</h3>
-                <p className="text-[11px] text-[#94A3B8]">Outbound AI Metadata Payload</p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-1 rounded text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#243554] transition"
-            >
-              <X className="w-5 h-5" />
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="privacy-inspector-title"
+      className="fixed inset-y-0 right-0 left-auto m-0 max-h-[100dvh] h-[100dvh] w-full max-w-[560px] border-l border-[#243554] bg-[#111C33] text-[#F1F5F9] backdrop:bg-black/70">
+      <div className="flex h-full flex-col">
+        <header className="flex items-center justify-between gap-3 border-b border-[#243554] bg-[#192744] p-4">
+          <h2 id="privacy-inspector-title" className="flex items-center gap-2 font-semibold">
+            <ShieldCheck className="size-5 text-[#14B8A6]" /> Privacy Wall Inspector
+          </h2>
+          <button aria-label="Close Inspector" onClick={onClose} className="rounded p-2 text-[#94A3B8] hover:bg-[#243554] hover:text-[#F1F5F9]">
+            <X className="size-5" />
+          </button>
+        </header>
+        <div className="space-y-3 border-b border-[#243554] bg-[#0A1120] p-4">
+          <p className="text-sm text-[#4ADE80]">{guardedTokensCount} staged tokens checked</p>
+          {captured ? (
+            <label className="flex flex-wrap items-center gap-2 text-xs">
+              Outbound request
+              <select value={String(Math.min(selected, requests.length - 1))}
+                onChange={(event) => { setSelected(Number(event.target.value)); setCopyStatus('ready'); }}
+                className="rounded border border-[#243554] bg-[#192744] p-2">
+                {requests.map((item, index) => <option key={`${item.legacy_table}-${item.turn}`} value={index}>
+                  {item.legacy_table} · turn {item.turn}
+                </option>)}
+              </select>
+            </label>
+          ) : <p className="text-xs text-[#94A3B8]">No live request was captured. This preview shows the masked schema metadata.</p>}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col p-4">
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+            <h3 className="font-mono text-[#94A3B8]">{captured ? 'Outbound request JSON' : 'Masked metadata preview'}</h3>
+            <button onClick={copy} className="flex items-center gap-1 rounded px-2 py-1 text-[#14B8A6] hover:bg-[#192744]">
+              {copyStatus === 'copied' ? <Check className="size-4" /> : <Copy className="size-4" />}
+              {copyStatus === 'copied' ? 'Copied' : 'Copy JSON'}
             </button>
           </div>
-
-          {/* Privacy Verification Banner */}
-          <div className="p-4 bg-[#0A1120] border-b border-[#243554] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80] text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-[#4ADE80]" />
-                <span>0 Bytes Raw PII Verified</span>
-              </span>
-              <span className="text-xs text-[#94A3B8] font-mono">
-                {guardedTokensCount} Customer Tokens Guarded
-              </span>
-            </div>
-            <p className="text-[11px] text-[#94A3B8] leading-relaxed">
-              Every turn sent to the Anthropic Claude API contains strictly allowlisted schema metadata (column names, types, null rates, and synthetic patterns). Zero customer names, emails, phones, or VINs are transmitted.
-            </p>
-          </div>
-
-          {/* JSON Payload Viewer */}
-          <div className="flex-1 p-4 overflow-y-auto">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] uppercase font-mono tracking-wider text-[#94A3B8]">
-                Payload JSON (Sent to Claude)
-              </span>
-              <button
-                onClick={handleCopy}
-                className="flex items-center space-x-1 text-xs text-[#14B8A6] hover:text-[#0D9488] transition"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied' : 'Copy JSON'}</span>
-              </button>
-            </div>
-            <pre className="p-4 bg-[#0A1120] border border-[#243554] rounded-lg text-[11px] font-mono text-[#F1F5F9] overflow-x-auto leading-relaxed max-h-[calc(100vh-250px)]">
-              {jsonString}
-            </pre>
-          </div>
-
-          {/* Drawer Footer */}
-          <div className="p-4 border-t border-[#243554] bg-[#192744] flex justify-end">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
-            >
-              Close Inspector
-            </button>
-          </div>
+          {copyStatus === 'failed' && <p role="status" className="mb-2 text-xs text-[#FBBF24]">Select the JSON to copy it.</p>}
+          <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[#243554] bg-[#0A1120] p-3 font-mono text-[11px] leading-relaxed">{json}</pre>
         </div>
       </div>
-    </div>
+    </dialog>
   );
-};
+}

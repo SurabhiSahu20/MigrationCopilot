@@ -37,6 +37,7 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const [migrationId, setMigrationId] = useState(() => localStorage.getItem('active_migration_id'));
   const [status, setStatus] = useState<MigrationStatus | null>(null);
+  const [statusError, setStatusError] = useState(false);
   const [roleError, setRoleError] = useState('');
   const [switching, setSwitching] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
@@ -46,6 +47,7 @@ export const Layout: React.FC = () => {
   const setActiveMigration = (id: string) => {
     localStorage.setItem('active_migration_id', id);
     setStatus(null);
+    setStatusError(false);
     setMigrationId(id);
   };
 
@@ -62,13 +64,18 @@ export const Layout: React.FC = () => {
 
     try {
       const next = await migrationApi.getStatus(migrationId);
-      if (request === statusRequest.current) setStatus(next);
+      if (request === statusRequest.current) {
+        setStatus(next);
+        setStatusError(false);
+      }
     } catch (error) {
       if (request !== statusRequest.current) return;
       setStatus(null);
       if ((error as { status?: number }).status === 404) {
         localStorage.removeItem('active_migration_id');
         setMigrationId(null);
+      } else {
+        setStatusError(true);
       }
     }
   }, [migrationId]);
@@ -120,12 +127,12 @@ export const Layout: React.FC = () => {
   const activeStep = steps.find((step) => step.path === location.pathname);
 
   return (
-    <div className="flex h-screen bg-[#0A1120] text-[#F1F5F9] overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0A1120] text-[#F1F5F9] md:flex-row">
       {/* 240px Fixed Left Sidebar */}
-      <aside className="w-[240px] flex-shrink-0 bg-[#111C33] border-r border-[#243554] flex flex-col justify-between">
+      <aside className="flex max-h-48 shrink-0 flex-col justify-between overflow-y-auto border-b border-[#243554] bg-[#111C33] md:max-h-none md:w-44 md:border-r xl:w-60">
         <div>
           {/* Brand Mark */}
-          <div className="p-4 border-b border-[#243554]">
+          <div className="hidden border-b border-[#243554] p-4 lg:block">
             <div className="flex items-center space-x-2">
               <div className="w-8 h-8 rounded bg-[#14B8A6]/20 border border-[#14B8A6]/40 flex items-center justify-center text-[#14B8A6]">
                 <ShieldCheck className="w-5 h-5" />
@@ -138,8 +145,8 @@ export const Layout: React.FC = () => {
           </div>
 
           {/* 7-Step Vertical Stepper */}
-          <nav className="p-3 space-y-1">
-            <div className="px-2 py-1 text-[11px] font-semibold tracking-wider text-[#94A3B8] uppercase">
+          <nav aria-label="Pipeline steps" className="flex gap-1 overflow-x-auto p-2 md:block md:space-y-1 md:p-3">
+            <div className="hidden px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8] md:block">
               Pipeline Steps
             </div>
             {steps.map((step) => {
@@ -152,7 +159,7 @@ export const Layout: React.FC = () => {
               if (locked) {
                 return (
                   <div key={step.num} aria-disabled="true"
-                    className="flex items-center gap-2 px-3 py-2 text-xs text-[#94A3B8]">
+                    className="flex shrink-0 items-center gap-2 px-2 py-2 text-xs text-[#94A3B8] md:px-3">
                     <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-[#243554] font-mono">{step.num}</span>
                     <Icon className="size-4 shrink-0" aria-hidden="true" />
                     <span>{step.name}</span>
@@ -165,7 +172,7 @@ export const Layout: React.FC = () => {
                   key={step.num}
                   to={step.path}
                   className={({ isActive }) =>
-                    `flex items-center justify-between px-3 py-2 rounded text-xs font-medium transition-colors ${
+                    `flex shrink-0 items-center justify-between rounded px-2 py-2 text-xs font-medium transition-colors md:px-3 ${
                       isActive
                         ? 'bg-[#192744] text-[#14B8A6] border-l-2 border-[#14B8A6]'
                         : 'text-[#94A3B8] hover:bg-[#192744]/50 hover:text-[#F1F5F9]'
@@ -193,7 +200,7 @@ export const Layout: React.FC = () => {
 
         {/* Bottom Utility Section */}
         <div className="p-3 border-t border-[#243554] space-y-2">
-          <EvaluationModal migrationId={migrationId} />
+          <EvaluationModal migrationId={migrationId ?? localStorage.getItem('last_signed_migration_id')} />
           <div className="pt-2 flex items-center justify-between border-t border-[#243554]/60">
             {demoMode && <button
               onClick={openRoleDialog}
@@ -220,9 +227,9 @@ export const Layout: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* 56px Top Utility Bar */}
-        <header className="h-14 bg-[#111C33] border-b border-[#243554] px-6 flex items-center justify-between flex-shrink-0">
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#243554] bg-[#111C33] px-3 py-2 lg:px-6">
           {/* Left: Active Migration ID & Privacy Wall Badge */}
-          <div className="flex items-center space-x-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:gap-4">
             <div className="flex items-center space-x-2">
               <span className="text-xs text-[#94A3B8]">Migration:</span>
               <span className="font-mono text-xs text-[#F1F5F9] bg-[#192744] px-2 py-1 rounded border border-[#243554]">
@@ -242,7 +249,7 @@ export const Layout: React.FC = () => {
           </div>
 
           {/* Right: Unexplained Dollars Pill & User Role */}
-          <div className="flex items-center space-x-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:gap-4">
             {/* Unexplained Dollars Pill */}
             <button
               type="button"
@@ -278,7 +285,7 @@ export const Layout: React.FC = () => {
         </header>
 
         {/* Page Content Viewport */}
-        <main className="flex-1 overflow-y-auto p-6 bg-[#0A1120]">
+        <main className="min-h-0 flex-1 overflow-auto bg-[#0A1120] p-3 sm:p-4 lg:p-6">
           {user?.role === 'viewer' && !migrationId && !(location.pathname === '/report' && localStorage.getItem('last_signed_migration_id')) ? (
             <div className="mx-auto max-w-lg py-16">
               <h1 className="text-xl font-semibold">No active migration</h1>
@@ -287,9 +294,10 @@ export const Layout: React.FC = () => {
           ) : user?.role === 'viewer' && location.pathname === '/upload' ? <Navigate to="/report" replace /> :
             !migrationId && activeStep && activeStep.num > 1 && activeStep.num < 7 ? <Navigate to="/upload" replace /> :
               activeStep && activeStep.num > 1 && activeStep.num < 7 && !status ? (
-                <p role="status" className="text-sm text-[#94A3B8]">
-                  {migrationId ? 'Waiting for migration status…' : 'No active migration.'}
-                </p>
+                statusError ? <div role="alert" className="flex items-center gap-3 text-sm text-[#F87171]">
+                  Migration status could not be loaded.
+                  <button onClick={refreshStatus} className="rounded border border-[#243554] px-3 py-1 text-[#F1F5F9]">Retry</button>
+                </div> : <p role="status" className="text-sm text-[#94A3B8]">Loading migration status…</p>
               ) : activeStep && activeStep.num > availableStep && activeStep.num < 7 ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
               ) : <Outlet context={{ migrationId, setActiveMigration, clearActiveMigration, refreshStatus }} />}

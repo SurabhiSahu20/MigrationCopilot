@@ -1,24 +1,24 @@
-version: '3.8'
-
 services:
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - APP_ENV=production
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5-5}
       - AI_MODE=${AI_MODE:-cached}
       - DEMO_MODE=${DEMO_MODE:-true}
-      - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:-demo_session_secret_key_change_in_production_32b!}
+      - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:-}
       - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:-}
       - EXPORT_DIR=/app/exports
       - TEMP_WORKSPACE_DIR=/app/tmp_workspaces
       - FRONTEND_ORIGIN=http://localhost:5173
-      - MAX_AI_RETRIES=2
+      - MAX_AI_RETRIES=${MAX_AI_RETRIES:-2}
+      - DEMO_CONTROLLER_PASSWORD=${DEMO_CONTROLLER_PASSWORD:-controller123}
+      - DEMO_SPECIALIST_PASSWORD=${DEMO_SPECIALIST_PASSWORD:-specialist123}
     volumes:
       - ./tmp_workspaces:/app/tmp_workspaces
       - ./exports:/app/exports
@@ -27,9 +27,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
     ports:
-      - "5173:5173"
-    environment:
-      - VITE_API_BASE_URL=http://localhost:8000
+      - "127.0.0.1:5173:5173"
     depends_on:
       - backend

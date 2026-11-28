@@ -34,13 +34,20 @@ export interface MaskedTableProfile {
   columns: MaskedColumnProfile[];
 }
 
+export interface OutboundMappingRequest {
+  legacy_table: string;
+  turn: number;
+  request: Record<string, unknown>;
+}
+
 export interface ProfileResponse {
   migration_id: string;
   tables: MaskedTableProfile[];
   pii_firewall_verified: boolean;
   raw_pii_tokens_guarded: number;
   inspected_by: string;
-  outbound_ai_payload_preview: any;
+  outbound_ai_payload_preview: MaskedTableProfile[];
+  outbound_requests: OutboundMappingRequest[];
 }
 
 export interface MappingProposal {
