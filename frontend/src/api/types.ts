@@ -77,6 +77,79 @@ export interface MappingResponse {
   count_quarantined?: number;
 }
 
+export interface ValidationFinding {
+  finding_id: string;
+  migration_id: string;
+  rule_id: string;
+  severity: string;
+  tier: number;
+  touches_money: boolean;
+  entity_table: string;
+  record_ref: string;
+  legacy_value: string;
+  expected_value: string;
+  delta_amount: number;
+  message: string;
+  created_at: string;
+}
+
+export interface ValidationSummary {
+  tier1_clean_records: number;
+  tier2_warning_count: number;
+  tier3_critical_count: number;
+  total_findings: number;
+  unexplained_dollars: number;
+}
+
+export interface ValidationResponse {
+  migration_id: string;
+  summary: ValidationSummary;
+  findings: ValidationFinding[];
+  count?: number;
+}
+
+export interface DedupMember {
+  source_table: string;
+  legacy_id: string;
+  dept?: string;
+  fname?: string;
+  lname?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  deposit?: number;
+  balance?: number;
+  match_score?: number;
+  status?: string;
+}
+
+export interface DedupCluster {
+  unified_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  customer_deposit: number;
+  balance_due: number;
+  source_departments: string;
+  tier: number;
+  member_count: number;
+  score: number;
+  touches_money: boolean;
+  sources: DedupMember[];
+}
+
+export interface DedupResponse {
+  migration_id: string;
+  total_source_records: number;
+  total_unified_customers: number;
+  clusters_formed: number;
+  tier2_clusters: number;
+  tier3_clusters: number;
+  post_unlinked_open_ros: number;
+  clusters: DedupCluster[];
+}
+
 export interface MigrationStatus {
   migration_id: string;
   current_step: number;

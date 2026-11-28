@@ -1,0 +1,130 @@
+"""Customer deduplication and merge lineage endpoints."""
+
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.auth import get_current_user, require_role
+from app.models.auth import User
+from app.db.duckdb_manager import get_workspace_db
+from app.services.dedup import run_customer_deduplication
+
+router = APIRouter(prefix="/api/dedup", tags=["Deduplication"])
+
+@router.post("/{migration_id}/run")
+async def run_dedup(
+    migration_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"]))
+):
+    """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
+    conn = get_workspace_db(migration_id)
+    raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_customers_%'").fetchone()[0]
+    if raw_count == 0:
+        raise HTTPException(status_code=400, detail="No staged customer tables found. Please ingest files first.")
+    
+    result = run_customer_deduplication(conn, migration_id)
+    return result
+
+@router.get("/{migration_id}/clusters")
+async def get_clusters(
+    migration_id: str,
+    tier: Optional[int] = Query(None),
+    user: User = Depends(get_current_user)
+):
+    """Retrieve deduplicated customer clusters with match score and survivorship details."""
+    conn = get_workspace_db(migration_id)
+    query = """
+        SELECT 
+            u.unified_customer_id,
+            u.first_name,
+            u.last_name,
+            u.email,
+            u.phone,
+            u.address,
+            u.customer_deposit,
+            u.balance_due,
+            u.source_departments,
+            u.tier,
+            COUNT(ml.lineage_id) as member_count,
+            AVG(ml.match_score) as avg_score
+        FROM customers_unified u
+        JOIN merge_lineage ml ON u.unified_customer_id = ml.unified_customer_id
+        WHERE 1=1
+    """
+    params = []
+    if tier is not None:
+        query += " AND u.tier = ?"
+        params.append(tier)
+        
+    query += " GROUP BY u.unified_customer_id, u.first_name, u.last_name, u.email, u.phone, u.address, u.customer_deposit, u.balance_due, u.source_departments, u.tier HAVING COUNT(ml.lineage_id) > 1 ORDER BY u.tier DESC, avg_score DESC"
+    
+    rows = conn.execute(query, params).fetchall()
+    clusters = []
+    for r in rows:
+        uid = r[0]
+        # Fetch members for this cluster
+        members = conn.execute("""
+            SELECT legacy_source_table, legacy_customer_id, match_score, match_method, status
+            FROM merge_lineage
+            WHERE unified_customer_id = ?
+        """, [uid]).fetchall()
+        
+        clusters.append({
+            "unified_id": uid,
+            "name": f"{r[1]} {r[2]}".strip(),
+            "email": r[3],
+            "phone": r[4],
+            "address": r[5],
+            "customer_deposit": float(r[6] or 0.0),
+            "balance_due": float(r[7] or 0.0),
+            "source_departments": r[8],
+            "tier": r[9],
+            "member_count": r[10],
+            "score": round(float(r[11] or 100.0), 2),
+            "touches_money": (float(r[6] or 0.0) > 0) or (float(r[7] or 0.0) > 0),
+            "sources": [
+                {
+                    "source_table": m[0],
+                    "legacy_id": m[1],
+                    "match_score": float(m[2]),
+                    "status": m[4]
+                }
+                for m in members
+            ]
+        })
+        
+    return {
+        "migration_id": migration_id,
+        "cluster_count": len(clusters),
+        "clusters": clusters
+    }
+
+@router.get("/{migration_id}/lineage")
+async def get_lineage(
+    migration_id: str,
+    user: User = Depends(get_current_user)
+):
+    """Retrieve full audit-proof merge lineage tracking old legacy IDs to unified IDs."""
+    conn = get_workspace_db(migration_id)
+    rows = conn.execute("""
+        SELECT lineage_id, unified_customer_id, legacy_source_table, legacy_customer_id, match_score, match_method, status, approved_by
+        FROM merge_lineage
+        ORDER BY unified_customer_id, legacy_customer_id
+    """).fetchall()
+    
+    lineage = [
+        {
+            "lineage_id": r[0],
+            "unified_customer_id": r[1],
+            "legacy_source_table": r[2],
+            "legacy_customer_id": r[3],
+            "match_score": float(r[4]),
+            "match_method": r[5],
+            "status": r[6],
+            "approved_by": r[7]
+        }
+        for r in rows
+    ]
+    return {
+        "migration_id": migration_id,
+        "count": len(lineage),
+        "lineage": lineage
+    }

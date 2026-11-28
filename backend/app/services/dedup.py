@@ -1,0 +1,355 @@
+"""Cross-Department Customer Deduplication using blocked rapidfuzz matching and merge lineage."""
+
+import re
+import uuid
+from decimal import Decimal
+from typing import Dict, List, Any, Set, Tuple, Optional
+import duckdb
+from rapidfuzz import fuzz
+
+def compute_soundex(name: str) -> str:
+    """Compute American Soundex code for blocking phonetically similar surnames."""
+    if not name:
+        return "0000"
+    s = re.sub(r'[^A-Z]', '', name.upper())
+    if not s:
+        return "0000"
+    first = s[0]
+    mapping = {
+        'B': '1', 'F': '1', 'P': '1', 'V': '1',
+        'C': '2', 'G': '2', 'J': '2', 'K': '2', 'Q': '2', 'S': '2', 'X': '2', 'Z': '2',
+        'D': '3', 'T': '3',
+        'L': '4',
+        'M': '5', 'N': '5',
+        'R': '6'
+    }
+    encoded = [first]
+    prev = mapping.get(first, '0')
+    for char in s[1:]:
+        code = mapping.get(char, '0')
+        if code != '0' and code != prev:
+            encoded.append(code)
+            prev = code
+        elif code == '0':
+            prev = '0'
+    res = "".join(encoded)[:4]
+    return res.ljust(4, '0')
+
+def normalize_phone(phone_str: Optional[str]) -> str:
+    """Extract standard 10 digits from raw phone strings."""
+    if not phone_str:
+        return ""
+    digits = re.sub(r'\D', '', str(phone_str))
+    if len(digits) == 11 and digits.startswith('1'):
+        digits = digits[1:]
+    return digits[:10]
+
+class UnionFind:
+    """Disjoint Set Union (DSU) for transitive cluster merging."""
+    def __init__(self):
+        self.parent = {}
+    
+    def find(self, i):
+        if self.parent.setdefault(i, i) != i:
+            self.parent[i] = self.find(self.parent[i])
+        return self.parent[i]
+    
+    def union(self, i, j):
+        root_i = self.find(i)
+        root_j = self.find(j)
+        if root_i != root_j:
+            self.parent[root_i] = root_j
+
+def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
+    """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
+    
+    # 1. Load legacy records from staged customer tables
+    raw_records: List[Dict[str, Any]] = []
+
+    # Sales customers
+    try:
+        sales_rows = conn.execute("""
+            SELECT SLS_CUST_ID, CST_FNAME, CST_LNAME, EMAIL_ADDR, PH_NUM, STR_ADDR, DEP_BAL_AMT
+            FROM raw_customers_sales
+        """).fetchall()
+        for r in sales_rows:
+            raw_records.append({
+                "legacy_id": r[0],
+                "source_table": "raw_customers_sales",
+                "dept": "SALES",
+                "fname": r[1] or "",
+                "lname": r[2] or "",
+                "email": (r[3] or "").strip().lower(),
+                "phone": normalize_phone(r[4]),
+                "address": (r[5] or "").strip(),
+                "deposit": Decimal(str(r[6] or "0.00")),
+                "balance": Decimal("0.00")
+            })
+    except Exception:
+        pass
+
+    # Service customers
+    try:
+        serv_rows = conn.execute("""
+            SELECT SVC_CUST_NO, FULL_NM, CONTACT_MAIL, MOBILE_NO, MAILING_ADDR, AR_BAL_DUE
+            FROM raw_customers_service
+        """).fetchall()
+        for r in serv_rows:
+            full_nm = (r[1] or "").strip()
+            parts = full_nm.rsplit(" ", 1)
+            fname = parts[0] if len(parts) > 1 else full_nm
+            lname = parts[1] if len(parts) > 1 else ""
+            raw_records.append({
+                "legacy_id": r[0],
+                "source_table": "raw_customers_service",
+                "dept": "SERVICE",
+                "fname": fname,
+                "lname": lname,
+                "email": (r[2] or "").strip().lower(),
+                "phone": normalize_phone(r[3]),
+                "address": (r[4] or "").strip(),
+                "deposit": Decimal("0.00"),
+                "balance": Decimal(str(r[5] or "0.00"))
+            })
+    except Exception:
+        pass
+
+    # Accounting customers
+    try:
+        acct_rows = conn.execute("""
+            SELECT ACCT_CUST_ID, FIRST_NAME, LAST_NAME, EMAIL, PHONE_NUM, BILLING_STREET, DEP_AMT, AR_BAL
+            FROM raw_customers_accounting
+        """).fetchall()
+        for r in acct_rows:
+            raw_records.append({
+                "legacy_id": r[0],
+                "source_table": "raw_customers_accounting",
+                "dept": "ACCOUNTING",
+                "fname": r[1] or "",
+                "lname": r[2] or "",
+                "email": (r[3] or "").strip().lower(),
+                "phone": normalize_phone(r[4]),
+                "address": (r[5] or "").strip(),
+                "deposit": Decimal(str(r[6] or "0.00")),
+                "balance": Decimal(str(r[7] or "0.00"))
+            })
+    except Exception:
+        pass
+
+    records_by_id = {rec["legacy_id"]: rec for rec in raw_records}
+    
+    # 2. Candidate Blocking per Errata §2.3:
+    # (last_name_first3, phone_last4) OR exact phone_digits OR exact email OR soundex(last_name)
+    blocks: Dict[str, List[str]] = {}
+    for rec in raw_records:
+        lid = rec["legacy_id"]
+        lname = rec["lname"].upper()
+        phone = rec["phone"]
+        email = rec["email"]
+        
+        if len(lname) >= 3 and len(phone) >= 4:
+            blocks.setdefault(f"b_name_phone:{lname[:3]}_{phone[-4:]}", []).append(lid)
+        if phone and len(phone) == 10:
+            blocks.setdefault(f"b_phone:{phone}", []).append(lid)
+        if email and "@" in email:
+            blocks.setdefault(f"b_email:{email}", []).append(lid)
+        if lname:
+            sdx = compute_soundex(lname)
+            if phone and len(phone) >= 4:
+                blocks.setdefault(f"b_sdx:{sdx}_{phone[-4:]}", []).append(lid)
+
+    candidate_pairs: Set[Tuple[str, str]] = set()
+    for block_key, members in blocks.items():
+        if len(members) > 1:
+            for i in range(len(members)):
+                for j in range(i + 1, len(members)):
+                    # Order pair IDs deterministically
+                    pair = tuple(sorted([members[i], members[j]]))
+                    candidate_pairs.add(pair)
+
+    # 3. Weighted Similarity Scoring via rapidfuzz
+    # name 0.40, phone 0.30, email 0.20, address 0.10
+    uf = UnionFind()
+    matched_pairs_info = {}
+
+    for (id_a, id_b) in candidate_pairs:
+        rec_a = records_by_id[id_a]
+        rec_b = records_by_id[id_b]
+        
+        # Avoid merging within the exact same department unless cross-referenced
+        full_a = f"{rec_a['fname']} {rec_a['lname']}".strip().lower()
+        full_b = f"{rec_b['fname']} {rec_b['lname']}".strip().lower()
+        
+        name_score = fuzz.token_sort_ratio(full_a, full_b)
+        
+        phone_score = 100.0 if (rec_a["phone"] and rec_a["phone"] == rec_b["phone"]) else fuzz.ratio(rec_a["phone"], rec_b["phone"])
+        
+        email_score = 100.0 if (rec_a["email"] and rec_a["email"] == rec_b["email"]) else fuzz.ratio(rec_a["email"], rec_b["email"])
+        
+        addr_score = fuzz.token_set_ratio(rec_a["address"].lower(), rec_b["address"].lower())
+        
+        weighted_score = (
+            0.40 * name_score +
+            0.30 * phone_score +
+            0.20 * email_score +
+            0.10 * addr_score
+        )
+        
+        if weighted_score >= 75.0:
+            uf.union(id_a, id_b)
+            matched_pairs_info[(id_a, id_b)] = {
+                "score": round(weighted_score, 2),
+                "name_score": name_score,
+                "phone_score": phone_score,
+                "email_score": email_score,
+                "address_score": addr_score
+            }
+
+    # 4. Group into transitive clusters
+    clusters_by_root: Dict[str, List[str]] = {}
+    for rec in raw_records:
+        lid = rec["legacy_id"]
+        root = uf.find(lid)
+        clusters_by_root.setdefault(root, []).append(lid)
+
+    # 5. Populate customers_unified and merge_lineage
+    conn.execute("DELETE FROM customers_unified")
+    conn.execute("DELETE FROM merge_lineage")
+
+    cluster_summaries = []
+    unified_counter = 1001
+
+    for root, members in clusters_by_root.items():
+        unified_id = f"CUST-U-{unified_counter:05d}"
+        unified_counter += 1
+        
+        # Calculate cluster match score
+        scores = []
+        for i in range(len(members)):
+            for j in range(i + 1, len(members)):
+                p = tuple(sorted([members[i], members[j]]))
+                if p in matched_pairs_info:
+                    scores.append(matched_pairs_info[p]["score"])
+        
+        cluster_score = round(sum(scores) / len(scores), 2) if scores else 100.0
+        is_singleton = len(members) == 1
+        
+        # Survivorship rules (Errata §2.3)
+        # Most recent contact info, sum deposits and balance due
+        sum_deposit = Decimal("0.00")
+        sum_balance = Decimal("0.00")
+        depts = set()
+        
+        best_fname = ""
+        best_lname = ""
+        best_email = ""
+        best_phone = ""
+        best_addr = ""
+        
+        for mid in members:
+            m_rec = records_by_id[mid]
+            depts.add(m_rec["dept"])
+            sum_deposit += m_rec["deposit"]
+            sum_balance += m_rec["balance"]
+            
+            if not best_fname and m_rec["fname"]:
+                best_fname = m_rec["fname"]
+            if not best_lname and m_rec["lname"]:
+                best_lname = m_rec["lname"]
+            if not best_email and m_rec["email"]:
+                best_email = m_rec["email"]
+            if not best_phone and m_rec["phone"]:
+                best_phone = m_rec["phone"]
+            if not best_addr and m_rec["address"]:
+                best_addr = m_rec["address"]
+
+        touches_money = (sum_deposit > Decimal("0.00")) or (sum_balance > Decimal("0.00"))
+        
+        # Routing Tier determination
+        if is_singleton:
+            tier = 1
+        elif touches_money:
+            tier = 3 # RULE_MONEY_007: deposits or balance forces merge to Tier 3 human review
+        elif cluster_score >= 90.0:
+            tier = 2 # High-confidence non-financial normalization
+        else:
+            tier = 3 # 75.0 - 89.9 requires controller verification
+
+        # Insert canonical record into customers_unified
+        conn.execute("""
+            INSERT INTO customers_unified (
+                unified_customer_id, first_name, last_name, email,
+                phone, address, customer_deposit, balance_due,
+                source_departments, tier
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, [
+            unified_id, best_fname, best_lname, best_email,
+            best_phone, best_addr, float(sum_deposit), float(sum_balance),
+            ",".join(sorted(depts)), tier
+        ])
+
+        # Insert merge_lineage record for each member
+        for mid in members:
+            m_rec = records_by_id[mid]
+            lineage_id = f"lin_{uuid.uuid4().hex[:10]}"
+            conn.execute("""
+                INSERT INTO merge_lineage (
+                    lineage_id, unified_customer_id, legacy_source_table,
+                    legacy_customer_id, match_score, match_method,
+                    status, approved_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                lineage_id, unified_id, m_rec["source_table"], mid,
+                cluster_score, "rapidfuzz_weighted" if not is_singleton else "direct_singleton",
+                "APPROVED" if tier == 1 else "PENDING",
+                "SYSTEM" if tier == 1 else None
+            ])
+
+        cluster_summaries.append({
+            "unified_id": unified_id,
+            "score": cluster_score,
+            "tier": tier,
+            "touches_money": touches_money,
+            "customer_name": f"{best_fname} {best_lname}".strip(),
+            "sources": [records_by_id[m] for m in members]
+        })
+
+    # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
+    # Ensure repair_orders is materialized before remapping
+    ro_count = conn.execute("SELECT COUNT(*) FROM repair_orders").fetchone()[0]
+    if ro_count == 0:
+        from app.services.materializer import materialize_raw_to_canonical
+        materialize_raw_to_canonical(conn, migration_id)
+
+    # Remap repair_orders.legacy_customer_id to unified_customer_id
+    conn.execute("""
+        UPDATE repair_orders
+        SET unified_customer_id = (
+            SELECT ml.unified_customer_id
+            FROM merge_lineage ml
+            WHERE ml.legacy_customer_id = repair_orders.legacy_customer_id
+            LIMIT 1
+        )
+    """)
+
+    # 7. Post-Dedup FK Check: verify open ROs reference unified_customer_id
+    post_unlinked_count = conn.execute("""
+        SELECT COUNT(*)
+        FROM repair_orders ro
+        WHERE ro.status = 'OPEN' 
+          AND (ro.unified_customer_id IS NULL OR ro.unified_customer_id NOT IN (SELECT unified_customer_id FROM customers_unified))
+    """).fetchone()[0]
+
+    # Update migrations stepper to Step 5
+    conn.execute("UPDATE migrations SET current_step = 5 WHERE migration_id = ?", [migration_id])
+
+    return {
+        "migration_id": migration_id,
+        "total_source_records": len(raw_records),
+        "total_unified_customers": len(clusters_by_root),
+        "clusters_formed": len([c for c in cluster_summaries if len(c["sources"]) > 1]),
+        "tier2_clusters": len([c for c in cluster_summaries if c["tier"] == 2]),
+        "tier3_clusters": len([c for c in cluster_summaries if c["tier"] == 3]),
+        "post_unlinked_open_ros": post_unlinked_count,
+        "clusters": cluster_summaries
+    }

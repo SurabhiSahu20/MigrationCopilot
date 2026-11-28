@@ -4,7 +4,9 @@ import {
   UploadResponse,
   MigrationStatus,
   ProfileResponse,
-  MappingResponse
+  MappingResponse,
+  ValidationResponse,
+  DedupResponse
 } from './types';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -97,6 +99,28 @@ export const mappingApi = {
       method: 'PATCH',
       body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn }),
     }),
+};
+
+export const validationApi = {
+  runValidation: (migrationId: string) =>
+    apiRequest<ValidationResponse>(`/api/validation/${migrationId}/run`, { method: 'POST' }),
+  getFindings: (migrationId: string, tier?: number, ruleId?: string) => {
+    let url = `/api/validation/${migrationId}/findings?`;
+    if (tier !== undefined) url += `tier=${tier}&`;
+    if (ruleId) url += `rule_id=${ruleId}&`;
+    return apiRequest<{ migration_id: string; count: number; findings: any[] }>(url);
+  },
+};
+
+export const dedupApi = {
+  runDedup: (migrationId: string) =>
+    apiRequest<DedupResponse>(`/api/dedup/${migrationId}/run`, { method: 'POST' }),
+  getClusters: (migrationId: string, tier?: number) => {
+    const url = tier !== undefined ? `/api/dedup/${migrationId}/clusters?tier=${tier}` : `/api/dedup/${migrationId}/clusters`;
+    return apiRequest<{ migration_id: string; cluster_count: number; clusters: any[] }>(url);
+  },
+  getLineage: (migrationId: string) =>
+    apiRequest<{ migration_id: string; count: number; lineage: any[] }>(`/api/dedup/${migrationId}/lineage`),
 };
 
 export const migrationApi = {

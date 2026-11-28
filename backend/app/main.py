@@ -8,8 +8,9 @@ from app.routers import (
     upload_router,
     profile_router,
     migrations_router,
+    mapping_router,
     validation_router,
-    mapping_router
+    dedup_router
 )
 
 app = FastAPI(
@@ -40,6 +41,7 @@ app.include_router(profile_router.router)
 app.include_router(migrations_router.router)
 app.include_router(mapping_router.router)
 app.include_router(validation_router.router)
+app.include_router(dedup_router.router)
 
 @app.get("/health")
 async def health_check():
