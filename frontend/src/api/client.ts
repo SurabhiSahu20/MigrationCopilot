@@ -6,7 +6,8 @@ import {
   ProfileResponse,
   MappingResponse,
   ValidationResponse,
-  DedupResponse
+  DedupResponse,
+  ReviewQueueResponse
 } from './types';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -121,6 +122,41 @@ export const dedupApi = {
   },
   getLineage: (migrationId: string) =>
     apiRequest<{ migration_id: string; count: number; lineage: any[] }>(`/api/dedup/${migrationId}/lineage`),
+};
+
+export const reviewApi = {
+  runRouting: (migrationId: string) =>
+    apiRequest<{ migration_id: string; tier1_auto_applied_count: number; tier2_queue_count: number; tier3_queue_count: number; unexplained_dollars: number }>(
+      `/api/routing/${migrationId}/run`,
+      { method: 'POST' }
+    ),
+  getQueue: (migrationId: string, tier?: number, status?: string) => {
+    let url = `/api/review/${migrationId}/queue?`;
+    if (tier !== undefined) url += `tier=${tier}&`;
+    if (status) url += `status=${status}&`;
+    return apiRequest<ReviewQueueResponse>(url);
+  },
+  decide: (
+    migrationId: string,
+    reviewId: string,
+    decision: string,
+    decisionNote: string,
+    resolvedAmount?: number,
+    actionType?: string
+  ) =>
+    apiRequest<{ status: string; review_id: string; decision: string; reviewer: string; unexplained_dollars: number }>(
+      `/api/review/${migrationId}/decide`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          review_id: reviewId,
+          decision,
+          decision_note: decisionNote,
+          resolved_amount: resolvedAmount,
+          action_type: actionType,
+        }),
+      }
+    ),
 };
 
 export const migrationApi = {

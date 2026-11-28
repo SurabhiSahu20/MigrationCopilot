@@ -150,6 +150,34 @@ export interface DedupResponse {
   clusters: DedupCluster[];
 }
 
+export interface ReviewItem {
+  review_id: string;
+  migration_id: string;
+  tier: number;
+  item_type: string;
+  entity_table: string;
+  record_ref: string;
+  rule_id: string | null;
+  touches_money: boolean;
+  legacy_payload: any;
+  proposed_payload: any;
+  dollar_delta: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewer_id?: string;
+  reviewer_role?: string;
+  decision?: string;
+  decision_note?: string;
+  decided_at?: string;
+}
+
+export interface ReviewQueueResponse {
+  migration_id: string;
+  count: number;
+  unexplained_dollars: number;
+  tier3_pending_count: number;
+  items: ReviewItem[];
+}
+
 export interface MigrationStatus {
   migration_id: string;
   current_step: number;

@@ -8,10 +8,8 @@ import { ProfilePage } from './pages/ProfilePage';
 import { MappingPage } from './pages/MappingPage';
 import { ValidationPage } from './pages/ValidationPage';
 import { DedupPage } from './pages/DedupPage';
-import {
-  ReviewQueuePage,
-  ReportPage,
-} from './pages/Placeholders';
+import { ReviewQueuePage } from './pages/ReviewQueuePage';
+import { ReportPage } from './pages/Placeholders';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
