@@ -10,6 +10,10 @@
 
 4. **Pipeline and API gaps.** Post-dedup validation checks every RO and records `RULE_FK_005_POST`. A known missing customer link needs one decision across the two checks. Negative source deposits and balances produce blocking findings. Mapping changes make validation, dedup, and routing stale in sequence. Prior reviews and ledger effects remain in the audit trail marked as superseded. Demo login uses the seeded in-memory `users` table with salted password hashes, and viewers without a migration see an empty state. Regenerated `backend/openapi.json` and `frontend/src/api/schema.d.ts`, switched the UI client to those schemas, and removed the unused lineage client method. Backend: 24 passed. TypeScript and Vite build passed.
 
+5. **Security hygiene.** Login and sign-off require private environment keys. Missing or retired key defaults return HTTP 503. Demo authentication and existing demo sessions are disabled unless explicitly enabled, and the frontend no longer ships or fills in demo passwords. Compose requires both keys. The fixture manifest now uses relative filenames. Backend: 29 passed. TypeScript and Vite build passed.
+
+   **Git history scan.** Gitleaks 8.30.1 scanned 16 reachable commits and reported zero matches. A supplemental configuration and credential-pattern scan of 285 tracked blobs located retired signing/session defaults in historical versions of `.env.example`, `backend/app/config.py`, and `docker-compose.yml`, first present in `0646aa2`. Historical demo passwords are public fixtures. The scans found no provider tokens, private key blocks, or tracked private environment files. History was preserved.
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.

@@ -1,51 +1,56 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { RoleType } from '../api/types';
+import { migrationApi } from '../api/client';
 import { ShieldCheck, ArrowRight, Lock } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [selectedRole, setSelectedRole] = useState<RoleType>('specialist');
-  const [password, setPassword] = useState('specialist123');
+  const [password, setPassword] = useState('');
+  const [demoMode, setDemoMode] = useState<boolean | null>(null);
+  const [healthError, setHealthError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const demoRoles: { role: RoleType; name: string; title: string; defaultPass: string; desc: string }[] = [
+  useEffect(() => {
+    migrationApi.getHealth()
+      .then(({ demo_mode }) => setDemoMode(demo_mode))
+      .catch(() => setHealthError(true));
+  }, []);
+
+  const demoRoles: { role: RoleType; name: string; title: string; desc: string }[] = [
     {
       role: 'specialist',
       name: 'Alex Rivera',
       title: 'Migration Specialist',
-      defaultPass: 'specialist123',
       desc: 'Ingests files, runs AI mapping, and resolves non-financial Tier 2 records.',
     },
     {
       role: 'controller',
       name: 'Sarah Jenkins',
       title: 'Dealership Controller',
-      defaultPass: 'controller123',
       desc: 'Reviews financial exceptions, resolves broken RO totals, signs final export.',
     },
     {
       role: 'admin',
       name: 'Jordan Lee',
       title: 'Technical Admin',
-      defaultPass: 'admin123',
       desc: 'Full administrative access across all inspection and operational queues.',
     },
     {
       role: 'viewer',
       name: 'Dave Vance',
       title: 'Dealer Principal / GM',
-      defaultPass: 'viewer123',
       desc: 'Executive stakeholder with read-only access to reconciliation reports.',
     },
   ];
 
-  const handleRoleSelect = (r: RoleType, defaultPass: string) => {
+  const handleRoleSelect = (r: RoleType) => {
     setSelectedRole(r);
-    setPassword(defaultPass);
+    setPassword('');
     setError(null);
   };
 
@@ -81,6 +86,13 @@ export const LoginPage: React.FC = () => {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-xl px-4">
         <div className="bg-[#111C33] py-8 px-6 shadow-2xl rounded-xl border border-[#243554] sm:px-10">
+          {healthError ? (
+            <p role="alert" className="text-sm text-[#F87171]">The Migration Copilot API is unreachable.</p>
+          ) : demoMode === false ? (
+            <p role="status" className="text-sm text-[#94A3B8]">Demo authentication is disabled.</p>
+          ) : demoMode === null ? (
+            <p role="status" className="text-sm text-[#94A3B8]">Checking API status…</p>
+          ) : <>
           <div className="mb-6">
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-3">
               Select Demo Role Profile
@@ -90,7 +102,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   key={d.role}
                   type="button"
-                  onClick={() => handleRoleSelect(d.role, d.defaultPass)}
+                  onClick={() => handleRoleSelect(d.role)}
                   className={`p-3 rounded-lg border text-left transition ${
                     selectedRole === d.role
                       ? 'border-[#14B8A6] bg-[#14B8A6]/10 text-[#F1F5F9]'
@@ -118,7 +130,7 @@ export const LoginPage: React.FC = () => {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+              <label htmlFor="demo-password" className="block text-xs font-medium text-[#94A3B8] mb-1">
                 Demo Password
               </label>
               <div className="relative rounded-md">
@@ -126,7 +138,9 @@ export const LoginPage: React.FC = () => {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="demo-password"
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="block w-full pl-9 pr-3 py-2 bg-[#192744] border border-[#243554] rounded text-sm text-[#F1F5F9] placeholder-[#94A3B8] focus:border-[#14B8A6] focus:outline-none"
@@ -145,6 +159,7 @@ export const LoginPage: React.FC = () => {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+          </>}
 
           <div className="mt-6 pt-4 border-t border-[#243554]/60 text-center">
             <p className="text-[11px] text-[#94A3B8]">

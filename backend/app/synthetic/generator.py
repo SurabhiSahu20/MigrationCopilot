@@ -594,7 +594,7 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
         manifest["tables"][filename] = {
             "row_count": len(rows),
             "columns": fieldnames,
-            "path": path
+            "path": filename
         }
 
     write_csv("legacy_customers_sales.csv", sales_customers, [

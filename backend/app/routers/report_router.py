@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, StringConstraints
 
 from app.auth import get_current_user, require_role
-from app.config import settings
+from app.config import configured_key
 from app.db.duckdb_manager import find_workspace_db
 from app.models.api import ReportPreview, ReportSignoff
 from app.models.auth import User
@@ -62,6 +62,12 @@ async def signoff(
     request: SignoffRequest,
     user: User = Depends(require_role(["controller", "admin"])),
 ):
+    try:
+        configured_key("SESSION_SECRET_KEY")
+        signing_key = configured_key("REPORT_SIGNING_KEY")
+    except ValueError as error:
+        raise HTTPException(503, str(error)) from error
+
     path = package_path(migration_id)
     if path.is_file():
         return stamp_response(signed_report(path))
@@ -70,9 +76,6 @@ async def signoff(
     summary = reconciliation.summary()
     if not summary["can_release"]:
         raise HTTPException(409, "Resolve all reconciliation differences and Tier 3 blockers before sign-off.")
-    if not settings.REPORT_SIGNING_KEY.strip() or settings.REPORT_SIGNING_KEY.startswith("demo_report_signing_key_"):
-        raise HTTPException(503, "Set a private REPORT_SIGNING_KEY to enable report signing.")
-
     report = report_sections(conn, migration_id, reconciliation)
     try:
         evaluation = evaluate_migration(conn, migration_id)
@@ -88,7 +91,7 @@ async def signoff(
     }
     report["quarantined_fields_and_exceptions"]["release_attestation"] = identity
     report["signoff"] = dict(identity)
-    archive = create_bundle(report, reconciliation.package, settings.REPORT_SIGNING_KEY)
+    archive = create_bundle(report, reconciliation.package, signing_key)
     stamp = report["signoff"]
     conn.begin()
     try:

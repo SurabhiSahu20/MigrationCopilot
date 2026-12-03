@@ -11,7 +11,7 @@ import duckdb
 from typing import Optional, List, Dict
 from fastapi import Request, HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.config import settings
+from app.config import configured_key, settings
 from app.models.auth import User, RoleType
 
 DEMO_USERS: Dict[RoleType, Dict[str, str]] = {
@@ -20,14 +20,12 @@ DEMO_USERS: Dict[RoleType, Dict[str, str]] = {
         "username": "sarah_controller",
         "display_name": "Sarah Jenkins (Controller)",
         "role": "controller",
-        "password": "DEMO_CONTROLLER_PASSWORD",
     },
     "specialist": {
         "user_id": "usr_specialist_01",
         "username": "alex_specialist",
         "display_name": "Alex Rivera (Migration Specialist)",
         "role": "specialist",
-        "password": "DEMO_SPECIALIST_PASSWORD",
     },
     "admin": {
         "user_id": "usr_admin_01",
@@ -64,8 +62,11 @@ def seeded_users(controller_password, specialist_password):
     """)
     passwords = {"controller": controller_password, "specialist": specialist_password}
     for role, account in DEMO_USERS.items():
+        password = passwords.get(role, account.get("password"))
+        if not password:
+            continue
         salt = token_bytes(16)
-        hashed = password_hash(passwords.get(role, account["password"]), salt)
+        hashed = password_hash(password, salt)
         conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)", [
             account["user_id"], account["username"], account["display_name"], role,
             f"{salt.hex()}:{hashed}",
@@ -92,6 +93,13 @@ def authenticate_demo_user(role, password):
 
 security = HTTPBearer(auto_error=False)
 
+def session_key() -> bytes:
+    try:
+        return configured_key("SESSION_SECRET_KEY").encode()
+    except ValueError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
 def create_session_token(user: User) -> str:
     """Create a tamper-evident HMAC-SHA256 session token."""
     header = {"alg": "HS256", "typ": "JWT"}
@@ -106,19 +114,20 @@ def create_session_token(user: User) -> str:
     header_b64 = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
     payload_b64 = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     signing_input = f"{header_b64}.{payload_b64}".encode()
-    signature = hmac.new(settings.SESSION_SECRET_KEY.encode(), signing_input, hashlib.sha256).digest()
+    signature = hmac.new(session_key(), signing_input, hashlib.sha256).digest()
     sig_b64 = base64.urlsafe_b64encode(signature).decode().rstrip("=")
     return f"{header_b64}.{payload_b64}.{sig_b64}"
 
 def verify_session_token(token: str) -> Optional[User]:
     """Verify HMAC-SHA256 signature and return User."""
+    key = session_key()
     try:
         parts = token.split(".")
         if len(parts) != 3:
             return None
         header_b64, payload_b64, sig_b64 = parts
         signing_input = f"{header_b64}.{payload_b64}".encode()
-        expected_sig = hmac.new(settings.SESSION_SECRET_KEY.encode(), signing_input, hashlib.sha256).digest()
+        expected_sig = hmac.new(key, signing_input, hashlib.sha256).digest()
         actual_sig = base64.urlsafe_b64decode(sig_b64 + "=" * (-len(sig_b64) % 4))
         if not hmac.compare_digest(expected_sig, actual_sig):
             return None
@@ -142,6 +151,8 @@ async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 ) -> User:
     """Extract authenticated user from cookie or Authorization header."""
+    if not settings.DEMO_MODE:
+        raise HTTPException(status_code=401, detail="Demo authentication is disabled.")
     token = request.cookies.get("session_token")
     if not token and credentials:
         token = credentials.credentials

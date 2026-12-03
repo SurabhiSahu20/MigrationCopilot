@@ -32,13 +32,15 @@ interface MigrationContext {
 export const useMigration = () => useOutletContext<MigrationContext>();
 
 export const Layout: React.FC = () => {
-  const { user, logout, switchRole } = useAuth();
+  const { user, logout, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [migrationId, setMigrationId] = useState(() => localStorage.getItem('active_migration_id'));
   const [status, setStatus] = useState<MigrationStatus | null>(null);
   const [statusError, setStatusError] = useState(false);
   const [roleError, setRoleError] = useState('');
+  const [roleSelection, setRoleSelection] = useState<RoleType>('controller');
+  const [rolePassword, setRolePassword] = useState('');
   const [switching, setSwitching] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   const roleDialog = useRef<HTMLDialogElement>(null);
@@ -106,11 +108,13 @@ export const Layout: React.FC = () => {
     { num: 7, name: 'Report & Sign-Off', path: '/report', icon: FileCheck },
   ];
 
-  const handleRoleChange = async (newRole: RoleType) => {
+  const handleRoleChange = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSwitching(true);
     setRoleError('');
     try {
-      await switchRole(newRole);
+      await login(roleSelection, rolePassword);
+      setRolePassword('');
       roleDialog.current?.close();
     } catch (error) {
       setRoleError(error instanceof Error ? error.message : 'Unable to switch role.');
@@ -121,6 +125,8 @@ export const Layout: React.FC = () => {
 
   const openRoleDialog = () => {
     setRoleError('');
+    setRolePassword('');
+    setRoleSelection(user?.role === 'controller' ? 'specialist' : 'controller');
     roleDialog.current?.showModal();
   };
 
@@ -318,17 +324,17 @@ export const Layout: React.FC = () => {
         <dialog ref={roleDialog} aria-labelledby="switch-role-title"
           className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#243554] bg-[#111C33] p-6 text-[#F1F5F9] shadow-2xl backdrop:bg-black/70">
             <h3 id="switch-role-title" className="text-base font-bold text-[#F1F5F9] mb-1">Switch Demo Role Profile</h3>
-            <p className="text-xs text-[#94A3B8] mb-4">
-              Instantly test separation of duties between Specialist and Controller.
-            </p>
-            <div className="space-y-2">
+            <form onSubmit={handleRoleChange}>
+            <div className="my-4 space-y-2" role="group" aria-label="Demo roles">
               {(['controller', 'specialist', 'admin', 'viewer'] as RoleType[]).map((r) => (
                 <button
                   key={r}
+                  type="button"
                   disabled={switching}
-                  onClick={() => handleRoleChange(r)}
+                  aria-pressed={roleSelection === r}
+                  onClick={() => { setRoleSelection(r); setRolePassword(''); }}
                   className={`w-full flex items-center justify-between p-3 rounded-lg border text-left transition ${
-                    user?.role === r
+                    roleSelection === r
                       ? 'border-[#14B8A6] bg-[#14B8A6]/10 text-[#F1F5F9]'
                       : 'border-[#243554] bg-[#192744]/60 text-[#94A3B8] hover:border-[#14B8A6]/50 hover:text-[#F1F5F9]'
                   }`}
@@ -342,19 +348,31 @@ export const Layout: React.FC = () => {
                       {r === 'viewer' && 'Read-only access to report metrics and dashboard'}
                     </div>
                   </div>
-                  {user?.role === r && <CheckCircle2 className="w-4 h-4 text-[#14B8A6]" />}
+                  {roleSelection === r && <CheckCircle2 className="w-4 h-4 text-[#14B8A6]" />}
                 </button>
               ))}
             </div>
+            <label className="block text-xs text-[#94A3B8]">
+              Demo password
+              <input type="password" autoComplete="current-password" required value={rolePassword}
+                onChange={(event) => setRolePassword(event.target.value)}
+                className="mt-1 block w-full rounded border border-[#243554] bg-[#192744] p-2 text-sm text-[#F1F5F9]" />
+            </label>
             {roleError && <p role="alert" className="mt-3 text-xs text-[#F87171]">{roleError}</p>}
             <div className="mt-5 flex justify-end">
               <button
+                type="button"
                 onClick={() => roleDialog.current?.close()}
                 className="px-4 py-1.5 text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
               >
                 Cancel
               </button>
+              <button type="submit" disabled={switching}
+                className="rounded bg-[#14B8A6] px-4 py-1.5 text-xs font-semibold text-[#0A1120] disabled:opacity-50">
+                {switching ? 'Switching…' : 'Switch role'}
+              </button>
             </div>
+            </form>
         </dialog>
       )}
     </div>

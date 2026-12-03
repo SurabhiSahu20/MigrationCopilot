@@ -1,7 +1,19 @@
 import asyncio
+from secrets import token_urlsafe
+
+import pytest
 
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.config import settings
+
+
+@pytest.fixture(autouse=True)
+def demo_auth_for_tests(monkeypatch):
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "SESSION_SECRET_KEY", TEST_SESSION_KEY)
+
+
+TEST_SESSION_KEY = token_urlsafe(32)
 
 
 async def approve_fixture_mappings(conn, migration_id):

@@ -11,6 +11,8 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, response: Response):
     """Authenticate user with demo credentials and set HttpOnly signed session cookie."""
+    if not settings.DEMO_MODE:
+        raise HTTPException(status_code=401, detail="Demo authentication is disabled.")
     user = authenticate_demo_user(req.role, req.password)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")

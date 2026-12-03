@@ -15,7 +15,7 @@
         "DEP_BAL_AMT",
         "LEGACY_FLAG_X"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_sales.csv"
+      "path": "legacy_customers_sales.csv"
     },
     "legacy_customers_service.csv": {
       "row_count": 60,
@@ -28,7 +28,7 @@
         "MAILING_ADDR",
         "AR_BAL_DUE"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_service.csv"
+      "path": "legacy_customers_service.csv"
     },
     "legacy_customers_accounting.csv": {
       "row_count": 30,
@@ -43,7 +43,7 @@
         "DEP_AMT",
         "AR_BAL"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_customers_accounting.csv"
+      "path": "legacy_customers_accounting.csv"
     },
     "legacy_vehicles.csv": {
       "row_count": 100,
@@ -57,7 +57,7 @@
         "ODO_LAST",
         "OWNER_REF_ID"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_vehicles.csv"
+      "path": "legacy_vehicles.csv"
     },
     "legacy_repair_orders.csv": {
       "row_count": 120,
@@ -74,7 +74,7 @@
         "BAL_OWED",
         "OLD_BAY_NOTE_99"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_repair_orders.csv"
+      "path": "legacy_repair_orders.csv"
     },
     "legacy_ro_lines.csv": {
       "row_count": 250,
@@ -89,7 +89,7 @@
         "PRT_AMT",
         "LN_TOT_AMT"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_ro_lines.csv"
+      "path": "legacy_ro_lines.csv"
     },
     "legacy_gl_journals.csv": {
       "row_count": 60,
@@ -104,7 +104,7 @@
         "CR_AMT",
         "MEMO_TXT"
       ],
-      "path": "/Users/surabhisahu/Desktop/MigrationCopilot/backend/app/synthetic/../../synthetic_exports/legacy_gl_journals.csv"
+      "path": "legacy_gl_journals.csv"
     }
   },
   "ground_truth_mappings": {

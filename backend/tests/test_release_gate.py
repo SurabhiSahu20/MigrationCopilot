@@ -240,3 +240,23 @@ def test_closed_post_dedup_finding_and_negative_balance(migration):
     preview = client.get(f"/api/report/{mid}/preview").json()
     assert not preview["control_totals"]["can_release"]
     assert any(blocker["code"] == "NEGATIVE_MONEY_BALANCE" for blocker in preview["control_totals"]["blockers"])
+
+
+@pytest.mark.parametrize("key_name", ["REPORT_SIGNING_KEY", "SESSION_SECRET_KEY"])
+@pytest.mark.parametrize("use_retired_default", [False, True])
+def test_signoff_rejects_missing_or_default_key(migration, monkeypatch, key_name, use_retired_default):
+    client, mid, _ = migration
+    value = "demo_" + key_name.lower() + "_legacy" if use_retired_default else ""
+    monkeypatch.setattr(settings, key_name, value)
+    response = client.post(f"/api/export/{mid}/signoff", json=SIGNOFF)
+    assert response.status_code == 503
+    assert key_name in response.json()["detail"]
+
+
+def test_demo_mode_disables_login_and_previous_session(migration, monkeypatch):
+    client, _, _ = migration
+    assert client.get("/api/auth/me").status_code == 200
+    monkeypatch.setattr(settings, "DEMO_MODE", False)
+    assert client.get("/api/auth/me").status_code == 401
+    for role, password in (("controller", settings.DEMO_CONTROLLER_PASSWORD), ("viewer", "viewer123")):
+        assert client.post("/api/auth/login", json={"role": role, "password": password}).status_code == 401
