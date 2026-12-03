@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.formparsers import MultiPartParser
 from app.config import settings
+from app.models.api import HealthResponse
 from app.routers import (
     auth_router,
     upload_router,
@@ -59,7 +60,7 @@ app.include_router(review_router.router)
 app.include_router(report_router.router)
 app.include_router(workspace_router.router)
 
-@app.get("/health")
+@app.get("/health", response_model=HealthResponse)
 async def health_check():
     return {
         "status": "healthy",

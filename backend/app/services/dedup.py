@@ -262,9 +262,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         })
 
     # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
-    # Ensure repair_orders is materialized before remapping
-    ro_count = conn.execute("SELECT COUNT(*) FROM repair_orders").fetchone()[0]
-    if ro_count == 0:
+    if not conn.execute("SELECT 1 FROM repair_orders LIMIT 1").fetchone():
         from app.services.materializer import materialize_raw_to_canonical
         materialize_raw_to_canonical(conn, migration_id)
 
@@ -279,16 +277,38 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         )
     """)
 
-    # 7. Post-Dedup FK Check: verify open ROs reference unified_customer_id
-    post_unlinked_count = conn.execute("""
-        SELECT COUNT(*)
+    conn.execute("DELETE FROM validation_findings WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST'", [migration_id])
+    conn.execute("""
+        INSERT INTO validation_findings (
+            finding_id, migration_id, rule_id, severity, tier, touches_money,
+            entity_table, record_ref, legacy_value, expected_value, delta_amount, message
+        )
+        SELECT uuid(), ?, 'RULE_FK_005_POST',
+            CASE WHEN ro.status = 'OPEN' THEN 'CRITICAL' ELSE 'WARNING' END,
+            CASE WHEN ro.status = 'OPEN' THEN 3 ELSE 2 END,
+            ro.status = 'OPEN' AND COALESCE(ro.ro_total, 0.00) <> 0.00,
+            'repair_orders', ro.ro_id, ro.legacy_customer_id, 'Valid unified customer ID',
+            CASE WHEN ro.status = 'OPEN' THEN ro.ro_total ELSE 0.00 END,
+            'Repair order has no customer link after deduplication.'
         FROM repair_orders ro
-        WHERE ro.status = 'OPEN' 
-          AND (ro.unified_customer_id IS NULL OR ro.unified_customer_id NOT IN (SELECT unified_customer_id FROM customers_unified))
-    """).fetchone()[0]
-
-    # Update migrations stepper to Step 5
-    conn.execute("UPDATE migrations SET current_step = 5 WHERE migration_id = ?", [migration_id])
+        LEFT JOIN customers_unified u ON ro.unified_customer_id = u.unified_customer_id
+        WHERE u.unified_customer_id IS NULL
+    """, [migration_id])
+    conn.execute("""
+        UPDATE repair_orders SET tier = 3 WHERE ro_id IN (
+            SELECT record_ref FROM validation_findings
+            WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST' AND tier = 3
+        )
+    """, [migration_id])
+    post_unlinked_count = conn.execute("""
+        SELECT COUNT(*) FROM validation_findings
+        WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST' AND tier = 3
+    """, [migration_id]).fetchone()[0]
+    conn.execute("""
+        UPDATE migrations SET current_step = 5,
+            stale_from_step = CASE WHEN stale_from_step IS NOT NULL THEN 6 END
+        WHERE migration_id = ?
+    """, [migration_id])
 
     return {
         "migration_id": migration_id,

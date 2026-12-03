@@ -3,6 +3,11 @@ import hashlib
 import json
 import base64
 import time
+from functools import lru_cache
+from secrets import token_bytes
+from threading import Lock
+
+import duckdb
 from typing import Optional, List, Dict
 from fastapi import Request, HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -15,14 +20,14 @@ DEMO_USERS: Dict[RoleType, Dict[str, str]] = {
         "username": "sarah_controller",
         "display_name": "Sarah Jenkins (Controller)",
         "role": "controller",
-        "password": settings.DEMO_CONTROLLER_PASSWORD,
+        "password": "DEMO_CONTROLLER_PASSWORD",
     },
     "specialist": {
         "user_id": "usr_specialist_01",
         "username": "alex_specialist",
         "display_name": "Alex Rivera (Migration Specialist)",
         "role": "specialist",
-        "password": settings.DEMO_SPECIALIST_PASSWORD,
+        "password": "DEMO_SPECIALIST_PASSWORD",
     },
     "admin": {
         "user_id": "usr_admin_01",
@@ -39,6 +44,51 @@ DEMO_USERS: Dict[RoleType, Dict[str, str]] = {
         "password": "viewer123",
     },
 }
+
+_users_lock = Lock()
+
+
+def password_hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1).hex()
+
+
+@lru_cache(maxsize=1)
+def seeded_users(controller_password, specialist_password):
+    conn = duckdb.connect(":memory:")
+    conn.execute("""
+        CREATE TABLE users (
+            id VARCHAR PRIMARY KEY, username VARCHAR UNIQUE NOT NULL,
+            display_name VARCHAR NOT NULL, role VARCHAR UNIQUE NOT NULL,
+            password_hash VARCHAR NOT NULL
+        )
+    """)
+    passwords = {"controller": controller_password, "specialist": specialist_password}
+    for role, account in DEMO_USERS.items():
+        salt = token_bytes(16)
+        hashed = password_hash(passwords.get(role, account["password"]), salt)
+        conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)", [
+            account["user_id"], account["username"], account["display_name"], role,
+            f"{salt.hex()}:{hashed}",
+        ])
+    return conn
+
+
+def authenticate_demo_user(role, password):
+    if not settings.DEMO_MODE:
+        return None
+    with _users_lock:
+        conn = seeded_users(settings.DEMO_CONTROLLER_PASSWORD, settings.DEMO_SPECIALIST_PASSWORD)
+        account = conn.execute("""
+            SELECT id, username, display_name, role, password_hash FROM users WHERE role = ?
+        """, [role]).fetchone()
+    if account is None:
+        return None
+    user_id, username, display_name, role, stored_hash = account
+    salt, expected = stored_hash.split(":")
+    if not hmac.compare_digest(password_hash(password, bytes.fromhex(salt)), expected):
+        return None
+    return User(user_id=user_id, username=username, display_name=display_name, role=role)
+
 
 security = HTTPBearer(auto_error=False)
 

@@ -3,6 +3,7 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
+from app.models.api import ProfileResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace
 from app.services.ingestion import get_staged_tables
@@ -15,7 +16,7 @@ from app.services.masking import (
 
 router = APIRouter(prefix="/api/profile", tags=["Profiling & Masking"])
 
-@router.get("/{migration_id}")
+@router.get("/{migration_id}", response_model=ProfileResponse, response_model_exclude_unset=True)
 async def get_profile(
     migration_id: str,
     user: User = Depends(get_current_user)

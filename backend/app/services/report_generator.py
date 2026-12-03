@@ -81,18 +81,18 @@ def report_sections(conn, migration_id, reconciliation):
                 FROM review_queue WHERE migration_id = ? ORDER BY tier DESC, record_ref, rule_id, review_id
             """, [migration_id]),
             "ledger": records(conn, """
-                SELECT entity_table, record_ref, tier, action, legacy_amount, verified_amount, variance_amount, actor, logged_at
+                SELECT entity_table, record_ref, tier, action, legacy_amount, verified_amount, variance_amount, actor, superseded, logged_at
                 FROM reconciliation_ledger WHERE migration_id = ? ORDER BY logged_at, ledger_id
             """, [migration_id]),
             "money_adjustments": records(conn, """
-                SELECT l.entity_table, l.record_ref, a.money_field, a.amount
+                SELECT l.entity_table, l.record_ref, a.money_field, a.amount, l.superseded
                 FROM reconciliation_adjustments a JOIN reconciliation_ledger l USING (ledger_id)
                 WHERE l.migration_id = ? ORDER BY l.entity_table, l.record_ref, a.money_field, l.ledger_id
             """, [migration_id]),
             "financial_exclusions": reconciliation.exclusions,
             "void_order_count": conn.execute("""
                 SELECT COUNT(*) FROM reconciliation_ledger
-                WHERE migration_id = ? AND action = 'VOID_EXCLUDED_FROM_REVENUE'
+                WHERE migration_id = ? AND NOT superseded AND action = 'VOID_EXCLUDED_FROM_REVENUE'
             """, [migration_id]).fetchone()[0],
         },
     }

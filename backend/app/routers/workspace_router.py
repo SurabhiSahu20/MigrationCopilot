@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.auth import require_role
 from app.db.duckdb_manager import find_workspace_db
+from app.models.api import WipeResponse
 from app.models.auth import User
 from app.services.workspace import package_path, wipe_workspace
 
@@ -17,7 +18,7 @@ class WipeRequest(BaseModel):
     download_confirmed: Literal[True]
 
 
-@router.post("/{migration_id}/wipe")
+@router.post("/{migration_id}/wipe", response_model=WipeResponse, response_model_exclude_unset=True)
 async def wipe(
     migration_id: str,
     request: WipeRequest,

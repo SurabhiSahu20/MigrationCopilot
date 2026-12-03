@@ -188,3 +188,55 @@ def test_opposite_unexplained_changes_cannot_net_to_zero(migration):
     assert summary["tier3_pending_count"] == 0
     assert summary["unexplained_dollars"] == "0.02"
     assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
+
+
+def test_mapping_edit_supersedes_decisions_and_requires_pipeline_rerun(migration):
+    client, mid, conn = migration
+    run_pipeline(client, mid)
+    old_item = next(item for item in client.get(f"/api/review/{mid}/queue?tier=3").json()["items"]
+                    if item["rule_id"] == "RULE_RO_003")
+    decision_path = f'/api/review/{old_item["review_id"]}/decide'
+    decision = {"decision": "REJECTED", "note": NOTE}
+    assert client.post(decision_path, json=decision).status_code == 200
+    proposal_id = conn.execute("""
+        SELECT proposal_id FROM mapping_proposals WHERE legacy_column = 'CST_FNAME'
+    """).fetchone()[0]
+    mapping = f"/api/mapping/{mid}/proposal/{proposal_id}"
+    status = f"/api/migrations/{mid}/status"
+    assert client.patch(mapping, json={"status": "confirmed"}).status_code == 200
+    assert client.get(status).json()["stale_from_step"] is None
+    assert client.patch(mapping, json={"status": "needs_review"}).status_code == 200
+    assert client.get(status).json()["stale_from_step"] == 4
+    assert client.get(f"/api/validation/{mid}/findings").status_code == 409
+    assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
+    assert client.post(f"/api/routing/{mid}/run").status_code == 409
+    assert conn.execute("SELECT decision, status FROM review_queue WHERE review_id = ?",
+                        [old_item["review_id"]]).fetchone() == ("REJECTED", "SUPERSEDED")
+    assert conn.execute("SELECT COUNT(*) FROM reconciliation_ledger WHERE NOT superseded").fetchone() == (0,)
+    assert client.patch(mapping, json={"status": "confirmed"}).status_code == 200
+    for step, stale in (("validation", 5), ("dedup", 6), ("routing", None)):
+        assert client.post(f"/api/{step}/{mid}/run").status_code == 200
+        assert client.get(status).json()["stale_from_step"] == stale
+    assert client.post(decision_path, json=decision).status_code == 409
+    new_items = client.get(f"/api/review/{mid}/queue?tier=3").json()["items"]
+    assert any(item["record_ref"] == old_item["record_ref"] and item["status"] == "PENDING"
+               and item["review_id"] != old_item["review_id"] for item in new_items)
+
+
+def test_closed_post_dedup_finding_and_negative_balance(migration):
+    client, mid, conn = migration
+    conn.execute("UPDATE raw_repair_orders SET CUST_REF = 'S-NOT-STAGED' WHERE RO_STAT = 'CLOSED'")
+    conn.execute("UPDATE raw_customers_sales SET DEP_BAL_AMT = '-0.01' WHERE SLS_CUST_ID = 'S-0001'")
+    run_pipeline(client, mid)
+    findings = client.get(f"/api/validation/{mid}/findings?rule_id=RULE_FK_005_POST").json()["findings"]
+    assert {finding["tier"] for finding in findings} == {2, 3}
+    assert {(finding["record_ref"], finding["tier"]) for finding in findings} == set(conn.execute("""
+        SELECT ro_id, CASE WHEN status = 'OPEN' THEN 3 ELSE 2 END
+        FROM repair_orders LEFT JOIN customers_unified USING (unified_customer_id)
+        WHERE customers_unified.unified_customer_id IS NULL
+    """).fetchall())
+    money = client.get(f"/api/validation/{mid}/findings?rule_id=RULE_MONEY_007").json()["findings"]
+    assert any(finding["delta_amount"] == "-0.01" and finding["touches_money"] for finding in money)
+    preview = client.get(f"/api/report/{mid}/preview").json()
+    assert not preview["control_totals"]["can_release"]
+    assert any(blocker["code"] == "NEGATIVE_MONEY_BALANCE" for blocker in preview["control_totals"]["blockers"])

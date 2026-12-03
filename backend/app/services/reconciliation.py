@@ -81,6 +81,11 @@ def source_money(conn, migration_id):
                         "record_ref": key_ref, "row": row["_row"],
                     })
                     continue
+                if column in {"customer_deposit", "balance_due"} and amount < ZERO:
+                    blockers.append({
+                        "code": "NEGATIVE_MONEY_BALANCE", "table": table, "field": mapped[column][0],
+                        "record_ref": key_ref, "row": row["_row"], "amount": str(amount),
+                    })
                 if field is None or (field == "ro_total" and ref in void_orders):
                     continue
                 if entity == "ro_lines" and row.get("ro_id") in void_orders:
@@ -102,7 +107,7 @@ def verified_rows(conn, migration_id, void_orders):
     held = defaultdict(set)
     for table, ref in conn.execute("""
         SELECT DISTINCT entity_table, record_ref FROM reconciliation_ledger
-        WHERE migration_id = ? AND action = 'EXCLUDED_BY_CONTROLLER'
+        WHERE migration_id = ? AND NOT superseded AND action = 'EXCLUDED_BY_CONTROLLER'
     """, [migration_id]).fetchall():
         excluded[table].add(ref)
     for table, ref in conn.execute("""
@@ -192,7 +197,7 @@ def log_void_orders(conn, migration_id):
                'SYSTEM_DETERMINISTIC', r.ro_total, 0.00, r.ro_total
         FROM repair_orders r WHERE r.status = 'VOID' AND NOT EXISTS (
             SELECT 1 FROM reconciliation_ledger l
-            WHERE l.migration_id = ? AND l.record_ref = r.ro_id AND l.action = 'VOID_EXCLUDED_FROM_REVENUE'
+            WHERE l.migration_id = ? AND NOT l.superseded AND l.record_ref = r.ro_id AND l.action = 'VOID_EXCLUDED_FROM_REVENUE'
         )
     """, [migration_id, migration_id])
 
@@ -261,7 +266,7 @@ def reconcile(conn, migration_id):
     for table, ref, field, amount in conn.execute("""
         SELECT l.entity_table, l.record_ref, a.money_field, SUM(a.amount)
         FROM reconciliation_adjustments a JOIN reconciliation_ledger l USING (ledger_id)
-        WHERE l.migration_id = ? GROUP BY l.entity_table, l.record_ref, a.money_field
+        WHERE l.migration_id = ? AND NOT l.superseded GROUP BY l.entity_table, l.record_ref, a.money_field
     """, [migration_id]).fetchall():
         if (table, ref, field) in verified:
             adjustments[table, ref, field] = amount
@@ -307,13 +312,15 @@ def financial_source_findings(conn, migration_id):
             "message": "The RO line has no staged repair order. Exclude it with a reason or correct the source.",
         }
     for blocker in blockers:
-        if blocker["code"] != "UNPARSEABLE_AMOUNT":
+        if blocker["code"] not in {"UNPARSEABLE_AMOUNT", "NEGATIVE_MONEY_BALANCE"}:
             continue
+        negative = blocker["code"] == "NEGATIVE_MONEY_BALANCE"
         yield {
             "finding_id": f"find_{uuid4().hex[:10]}", "migration_id": migration_id,
-            "rule_id": "UNPARSEABLE_AMOUNT", "severity": "CRITICAL", "tier": 3,
+            "rule_id": "RULE_MONEY_007" if negative else "UNPARSEABLE_AMOUNT", "severity": "CRITICAL", "tier": 3,
             "touches_money": True, "entity_table": blocker["table"],
             "record_ref": f'{blocker["record_ref"]}/{blocker["field"]}/{blocker["row"]}',
-            "legacy_value": None, "expected_value": None, "delta_amount": ZERO,
+            "legacy_value": blocker.get("amount"), "expected_value": "Nonnegative balance" if negative else None,
+            "delta_amount": Decimal(blocker["amount"]) if negative else ZERO,
             "message": f'Source correction required for {blocker["table"]}.{blocker["field"]}.',
         }

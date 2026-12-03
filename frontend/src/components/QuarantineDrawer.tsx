@@ -1,22 +1,13 @@
 import React, { useState } from 'react';
 import { X, ShieldAlert, CheckCircle, Archive } from 'lucide-react';
 
-interface QuarantinedColumnItem {
-  quarantine_id: string;
-  legacy_table: string;
-  legacy_column: string;
-  reason: string;
-  sample_pattern: string;
-  null_rate: number;
-  resolution_status: string;
-  resolved_target?: string;
-}
+import type { QuarantinedColumn, ResolveQuarantineRequest } from '../api/types';
 
 interface QuarantineDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  column: QuarantinedColumnItem | null;
-  onResolve: (quarantineId: string, action: string, targetTable?: string, targetColumn?: string) => Promise<void>;
+  column: QuarantinedColumn | null;
+  onResolve: (quarantineId: string, action: ResolveQuarantineRequest['action'], targetTable?: string, targetColumn?: string) => Promise<void>;
 }
 
 export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({

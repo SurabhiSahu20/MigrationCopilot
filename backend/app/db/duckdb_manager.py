@@ -74,6 +74,19 @@ CREATE TABLE IF NOT EXISTS validation_findings (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- A known orphan needs one review decision even when both passes report it.
+CREATE VIEW IF NOT EXISTS actionable_validation_findings AS
+SELECT f.* FROM validation_findings f
+WHERE NOT (
+            f.rule_id = 'RULE_FK_005_POST' AND EXISTS (
+                SELECT 1 FROM validation_findings pre
+                WHERE pre.migration_id = f.migration_id AND pre.entity_table = f.entity_table
+                    AND pre.record_ref = f.record_ref
+                    AND (pre.rule_id = 'RULE_FK_005_CLOSED' OR
+                        (pre.rule_id = 'RULE_FK_005_PRE' AND pre.legacy_value LIKE 'cust:%'))
+            )
+        );
+
 CREATE TABLE IF NOT EXISTS review_queue (
     review_id VARCHAR PRIMARY KEY,
     migration_id VARCHAR NOT NULL,
@@ -105,6 +118,7 @@ CREATE TABLE IF NOT EXISTS reconciliation_ledger (
     verified_amount DECIMAL(38, 2) DEFAULT 0.00,
     variance_amount DECIMAL(38, 2) DEFAULT 0.00,
     actor VARCHAR NOT NULL,
+    superseded BOOLEAN NOT NULL DEFAULT FALSE,
     logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

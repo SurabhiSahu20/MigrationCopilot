@@ -91,7 +91,7 @@ def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) 
         ])
 
     # Update migrations stepper state
-    conn.execute("UPDATE migrations SET current_step = 4 WHERE migration_id = ?", [migration_id])
+    conn.execute("UPDATE migrations SET current_step = 4, stale_from_step = CASE WHEN stale_from_step IS NOT NULL THEN 5 END WHERE migration_id = ?", [migration_id])
 
     return {
         "migration_id": migration_id,

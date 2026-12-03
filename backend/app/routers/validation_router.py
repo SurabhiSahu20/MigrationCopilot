@@ -3,14 +3,14 @@
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
+from app.models.api import ValidationResponse
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db
-from app.services.workspace import active_workspace, require_writable_workspace
+from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.rule_engine import run_deterministic_rules, validation_summary
 
 router = APIRouter(prefix="/api/validation", tags=["Validation Engine"])
 
-@router.post("/{migration_id}/run")
+@router.post("/{migration_id}/run", response_model=ValidationResponse, response_model_exclude_unset=True)
 async def run_validation(
     migration_id: str,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
@@ -25,10 +25,10 @@ async def run_validation(
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged legacy tables found. Please ingest files first.")
     
-    result = run_deterministic_rules(conn, migration_id)
-    return result
+    invalidate_downstream(conn, migration_id)
+    return run_deterministic_rules(conn, migration_id)
 
-@router.get("/{migration_id}/findings")
+@router.get("/{migration_id}/findings", response_model=ValidationResponse, response_model_exclude_unset=True)
 async def get_findings(
     migration_id: str,
     tier: Optional[int] = Query(None, description="Filter by tier (2 or 3)"),
@@ -36,7 +36,9 @@ async def get_findings(
     user: User = Depends(get_current_user)
 ):
     """Retrieve deterministic rule findings with optional tier and rule filtering."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
+    if conn.execute("SELECT stale_from_step FROM migrations").fetchone()[0] == 4:
+        raise HTTPException(409, "Re-run validation to view current findings.")
     query = "SELECT finding_id, migration_id, rule_id, severity, tier, touches_money, entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at FROM validation_findings WHERE migration_id = ?"
     params = [migration_id]
     

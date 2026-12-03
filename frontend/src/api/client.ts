@@ -5,15 +5,25 @@ import {
   MigrationStatus,
   ProfileResponse,
   MappingResponse,
-  ValidationFinding,
-  ValidationSummary,
   ValidationResponse,
   DedupResponse,
   EvaluationResult,
   ReportPreview,
   ReportSignoff,
   ReviewDecision,
-  ReviewQueueResponse
+  ReviewQueueResponse,
+  DedupClustersResponse,
+  HealthResponse,
+  LoginRequest,
+  LoginResponse,
+  ResolveQuarantineRequest,
+  ReviewDecisionResponse,
+  RoutingResponse,
+  SignoffRequest,
+  StatusResponse,
+  UpdateProposalRequest,
+  WipeRequest,
+  WipeResponse,
 } from './types';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -55,14 +65,14 @@ export async function apiRequest<T>(
 
 export const authApi = {
   login: (role: RoleType, password: string) =>
-    apiRequest<{ user_id: string; display_name: string; role: RoleType; token: string }>(
+    apiRequest<LoginResponse>(
       '/api/auth/login',
       {
         method: 'POST',
-        body: JSON.stringify({ role, password }),
+        body: JSON.stringify({ role, password } satisfies LoginRequest),
       }
     ),
-  logout: () => apiRequest<{ status: string }>('/api/auth/logout', { method: 'POST' }),
+  logout: () => apiRequest<StatusResponse>('/api/auth/logout', { method: 'POST' }),
   me: () => apiRequest<User>('/api/auth/me'),
 };
 
@@ -91,22 +101,22 @@ export const mappingApi = {
     return apiRequest<MappingResponse>(url);
   },
   confirmProposal: (migrationId: string, proposalId: string) =>
-    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/proposal/${proposalId}`, {
+    apiRequest<StatusResponse>(`/api/mapping/${migrationId}/proposal/${proposalId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status: 'confirmed' }),
+      body: JSON.stringify({ status: 'confirmed' } satisfies UpdateProposalRequest),
     }),
   confirmAllHighConfidence: (migrationId: string) =>
-    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/confirm-all`, { method: 'POST' }),
+    apiRequest<StatusResponse>(`/api/mapping/${migrationId}/confirm-all`, { method: 'POST' }),
   resolveQuarantine: (
     migrationId: string,
     quarantineId: string,
-    action: string,
+    action: ResolveQuarantineRequest['action'],
     targetTable?: string,
     targetColumn?: string
   ) =>
-    apiRequest<{ status: string }>(`/api/mapping/${migrationId}/quarantine/${quarantineId}`, {
+    apiRequest<StatusResponse>(`/api/mapping/${migrationId}/quarantine/${quarantineId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn }),
+      body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn } satisfies ResolveQuarantineRequest),
     }),
 };
 
@@ -117,7 +127,7 @@ export const validationApi = {
     let url = `/api/validation/${migrationId}/findings?`;
     if (tier !== undefined) url += `tier=${tier}&`;
     if (ruleId) url += `rule_id=${ruleId}&`;
-    return apiRequest<{ migration_id: string; count: number; findings: ValidationFinding[]; summary: ValidationSummary }>(url);
+    return apiRequest<ValidationResponse>(url);
   },
 };
 
@@ -126,15 +136,14 @@ export const dedupApi = {
     apiRequest<DedupResponse>(`/api/dedup/${migrationId}/run`, { method: 'POST' }),
   getClusters: (migrationId: string, tier?: number) => {
     const url = tier !== undefined ? `/api/dedup/${migrationId}/clusters?tier=${tier}` : `/api/dedup/${migrationId}/clusters`;
-    return apiRequest<{ migration_id: string; cluster_count: number; clusters: any[] }>(url);
+    return apiRequest<DedupClustersResponse>(url);
   },
-  getLineage: (migrationId: string) =>
-    apiRequest<{ migration_id: string; count: number; lineage: any[] }>(`/api/dedup/${migrationId}/lineage`),
+
 };
 
 export const reviewApi = {
   runRouting: (migrationId: string) =>
-    apiRequest<{ migration_id: string; tier1_auto_applied_count: number; tier2_queue_count: number; tier3_queue_count: number; unexplained_dollars: string }>(
+    apiRequest<RoutingResponse>(
       `/api/routing/${migrationId}/run`,
       { method: 'POST' }
     ),
@@ -145,14 +154,14 @@ export const reviewApi = {
     return apiRequest<ReviewQueueResponse>(url);
   },
   decide: (reviewId: string, decision: ReviewDecision) =>
-    apiRequest<{ status: string; unexplained_dollars: string }>(
+    apiRequest<ReviewDecisionResponse>(
       `/api/review/${reviewId}/decide`,
       { method: 'POST', body: JSON.stringify(decision) },
     ),
 };
 
 export const migrationApi = {
-  getHealth: () => apiRequest<{ demo_mode: boolean }>('/health'),
+  getHealth: () => apiRequest<HealthResponse>('/health'),
   getStatus: (migrationId: string) =>
     apiRequest<MigrationStatus>(`/api/migrations/${migrationId}/status`),
 };
@@ -161,7 +170,7 @@ export const reportApi = {
   preview: (id: string) => apiRequest<ReportPreview>(`/api/report/${id}/preview`),
   signoff: (id: string, name: string) => apiRequest<ReportSignoff>(`/api/export/${id}/signoff`, {
     method: 'POST',
-    body: JSON.stringify({ controller_name: name, attested: true }),
+    body: JSON.stringify({ controller_name: name, attested: true } satisfies SignoffRequest),
   }),
   download: async (url: string, filename: string) => {
     const response = await fetch(`${BASE_URL}${url}`, { credentials: 'include' });
@@ -173,9 +182,9 @@ export const reportApi = {
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
   },
-  wipe: (id: string) => apiRequest<{ status: 'WIPED' }>(`/api/workspace/${id}/wipe`, {
+  wipe: (id: string) => apiRequest<WipeResponse>(`/api/workspace/${id}/wipe`, {
     method: 'POST',
-    body: JSON.stringify({ download_confirmed: true }),
+    body: JSON.stringify({ download_confirmed: true } satisfies WipeRequest),
   }),
 };
 

@@ -14,6 +14,7 @@ from pydantic import BaseModel, StringConstraints
 from app.auth import get_current_user, require_role
 from app.config import settings
 from app.db.duckdb_manager import find_workspace_db
+from app.models.api import ReportPreview, ReportSignoff
 from app.models.auth import User
 from app.services.reconciliation import reconcile
 from app.services.report_generator import ATTESTATION, REPORT_JSON, REPORT_PDF, create_bundle, report_sections
@@ -42,7 +43,7 @@ def stamp_response(report):
     }
 
 
-@router.get("/api/report/{migration_id}/preview")
+@router.get("/api/report/{migration_id}/preview", response_model=ReportPreview, response_model_exclude_unset=True)
 async def preview(migration_id: str, user: User = Depends(get_current_user)):
     path = package_path(migration_id)
     if path.is_file():
@@ -55,7 +56,7 @@ async def preview(migration_id: str, user: User = Depends(get_current_user)):
             "signoff": None, "downloaded": False, "wiped": False}
 
 
-@router.post("/api/export/{migration_id}/signoff")
+@router.post("/api/export/{migration_id}/signoff", response_model=ReportSignoff, response_model_exclude_unset=True)
 async def signoff(
     migration_id: str,
     request: SignoffRequest,

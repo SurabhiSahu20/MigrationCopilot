@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
+from app.models.api import ReviewDecisionResponse, ReviewQueueResponse, RoutingResponse
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db, list_workspaces
 from app.services.reconciliation import reconcile, record_amounts
@@ -22,7 +23,7 @@ class ReviewDecision(BaseModel):
     account_code: Optional[str] = Field(default=None, max_length=32)
     action_type: Optional[str] = None # "ACCEPT_CALCULATED" | "CONTROLLER_CORRECTING_ENTRY" | "HOLD_FOR_SOURCE_CORRECTION"
 
-    @field_validator("resolved_amount", mode="before")
+    @field_validator("resolved_amount", mode="before", json_schema_input_type=str | None)
     @classmethod
     def amount_is_decimal_string(cls, value):
         if value is not None and not isinstance(value, (str, Decimal)):
@@ -34,7 +35,7 @@ class DecideRequest(ReviewDecision):
     review_id: str
 
 
-@router.post("/api/routing/{migration_id}/run")
+@router.post("/api/routing/{migration_id}/run", response_model=RoutingResponse, response_model_exclude_unset=True)
 async def run_routing(
     migration_id: str,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
@@ -45,8 +46,6 @@ async def run_routing(
     step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
     if step < 5:
         raise HTTPException(409, "Complete validation and deduplication before routing.")
-    if step == 5 and conn.execute("SELECT 1 FROM review_queue LIMIT 1").fetchone():
-        raise HTTPException(409, "The source pipeline changed after routing. Start a new migration to review it.")
     conn.begin()
     try:
         result = build_three_tier_review_queue(conn, migration_id)
@@ -56,7 +55,7 @@ async def run_routing(
         raise
     return result
 
-@router.get("/api/review/{migration_id}/queue")
+@router.get("/api/review/{migration_id}/queue", response_model=ReviewQueueResponse, response_model_exclude_unset=True)
 async def get_review_queue(
     migration_id: str,
     tier: Optional[int] = Query(None),
@@ -69,7 +68,7 @@ async def get_review_queue(
     auto_applied = conn.execute("""
         SELECT record_ref, entity_table, legacy_amount, verified_amount
         FROM reconciliation_ledger
-        WHERE migration_id = ? AND tier = 1 AND action = 'AUTO_APPLY_STAGING'
+        WHERE migration_id = ? AND NOT superseded AND tier = 1 AND action = 'AUTO_APPLY_STAGING'
         ORDER BY record_ref
     """, [migration_id]).fetchall()
 
@@ -89,6 +88,8 @@ async def get_review_queue(
     if status_filter:
         query += " AND status = ?"
         params.append(status_filter)
+    else:
+        query += " AND status <> 'SUPERSEDED'"
         
     query += " ORDER BY tier DESC, touches_money DESC, dollar_delta DESC"
     
@@ -131,7 +132,7 @@ async def get_review_queue(
 
 # The previous route used a migration ID at the same path. Accept its
 # explicit review_id body and keep older API clients working.
-@router.post("/api/review/{review_id}/decide")
+@router.post("/api/review/{review_id}/decide", response_model=ReviewDecisionResponse, response_model_exclude_unset=True)
 async def decide_review_item(
     review_id: str,
     req: DecideRequest | ReviewDecision,
@@ -163,11 +164,13 @@ def apply_review(conn, migration_id, review_id, req, user):
     if (touches_money or tier == 3) and user.role not in ("controller", "admin"):
         raise HTTPException(403, "Requires Dealership Controller approval (RULE_MONEY_007).")
     if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 6:
-        raise HTTPException(409, "Routing is out of date. Review the current source in a new migration.")
-    if rule == "UNPARSEABLE_AMOUNT":
-        raise HTTPException(409, "Correct the unparseable amount in the source before release.")
+        raise HTTPException(409, "Routing is out of date. Re-run the pipeline before reviewing.")
+    if rule == "UNPARSEABLE_AMOUNT" or (rule == "RULE_MONEY_007" and table.startswith("raw_")):
+        raise HTTPException(409, "Correct the invalid amount in the source before release.")
     if req.decision == "REJECTED" and user.role == "specialist":
         raise HTTPException(403, "Controller approval is required to exclude a source record.")
+    if state == "SUPERSEDED":
+        raise HTTPException(409, "This review item was superseded. Review the new queue.")
     if state != "PENDING":
         raise HTTPException(409, "This review item has already been decided.")
 
@@ -278,7 +281,8 @@ def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor
     elif rule == "RULE_TYPE_006" and proposed.get("expected_value"):
         conn.execute("UPDATE repair_orders SET ro_open_date = CAST(? AS DATE) WHERE ro_id = ?",
                      [proposed["expected_value"], ref])
-    elif rule != "RULE_FK_005_CLOSED":
+    elif not (rule == "RULE_FK_005_CLOSED" or
+              (rule == "RULE_FK_005_POST" and proposed.get("historical_order"))):
         raise HTTPException(422, "Resolve the source defect or reject this record with a reason.")
     return zero, zero, "APPROVED"
 

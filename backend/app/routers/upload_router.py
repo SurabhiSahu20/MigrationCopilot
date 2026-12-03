@@ -4,9 +4,10 @@ import uuid
 from typing import List, Optional
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, status
 from app.auth import require_role
+from app.models.api import UploadResponse
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
-from app.services.workspace import active_workspace, require_writable_workspace
+from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.ingestion import (
     ingest_synthetic_bundle,
     ingest_csv_content,
@@ -17,7 +18,7 @@ from app.services.ingestion import (
 
 router = APIRouter(prefix="/api/upload", tags=["Ingestion"])
 
-@router.post("/synthetic")
+@router.post("/synthetic", response_model=UploadResponse, response_model_exclude_unset=True)
 async def load_synthetic(
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
@@ -30,7 +31,7 @@ async def load_synthetic(
         "loaded_by": user.username
     }
 
-@router.post("/files")
+@router.post("/files", response_model=UploadResponse, response_model_exclude_unset=True)
 async def upload_files(
     files: List[UploadFile] = File(...),
     migration_id: Optional[str] = Form(None),
@@ -43,6 +44,7 @@ async def upload_files(
     mid = migration_id or f"MIG-{uuid.uuid4().hex[:8].upper()}"
     conn = active_workspace(mid) if migration_id else get_workspace_db(mid)
     require_writable_workspace(conn, mid)
+    invalidate_downstream(conn, mid)
     conn.execute("""
         UPDATE migrations SET current_step = 2, synthetic_manifest = NULL,
             mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?

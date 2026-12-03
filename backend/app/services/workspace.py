@@ -59,6 +59,16 @@ def require_writable_workspace(conn, migration_id):
         raise HTTPException(409, "This migration is signed. Start a new migration to change the source.")
 
 
+def invalidate_downstream(conn, migration_id):
+    """Keep the previous audit trail while deactivating its decisions and ledger effects."""
+    conn.execute("""
+        UPDATE migrations SET current_step = LEAST(current_step, 3),
+            stale_from_step = 4 WHERE migration_id = ? AND current_step >= 4
+    """, [migration_id])
+    conn.execute("UPDATE review_queue SET status = 'SUPERSEDED' WHERE migration_id = ?", [migration_id])
+    conn.execute("UPDATE reconciliation_ledger SET superseded = TRUE WHERE migration_id = ?", [migration_id])
+
+
 def wipe_workspace(migration_id):
     temporary = migration_directory(settings.TEMP_WORKSPACE_DIR, migration_id)
     export = package_path(migration_id)

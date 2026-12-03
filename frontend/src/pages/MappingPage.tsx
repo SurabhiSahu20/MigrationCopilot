@@ -1,3 +1,4 @@
+import type { ResolveQuarantineRequest } from '../api/types';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
@@ -69,6 +70,7 @@ export const MappingPage: React.FC = () => {
 
   const handleConfirmSingle = async (proposalId: string) => {
     await mappingApi.confirmProposal(activeMigrationId, proposalId);
+    void refreshStatus();
     setProposals((prev) =>
       prev.map((p) => (p.proposal_id === proposalId ? { ...p, status: 'confirmed' } : p))
     );
@@ -76,6 +78,7 @@ export const MappingPage: React.FC = () => {
 
   const handleConfirmAll = async () => {
     await mappingApi.confirmAllHighConfidence(activeMigrationId);
+    void refreshStatus();
     setProposals((prev) =>
       prev.map((p) => (p.confidence >= 0.85 ? { ...p, status: 'confirmed' } : p))
     );
@@ -83,11 +86,12 @@ export const MappingPage: React.FC = () => {
 
   const handleResolveQuarantine = async (
     quarantineId: string,
-    action: string,
+    action: ResolveQuarantineRequest['action'],
     targetTable?: string,
     targetColumn?: string
   ) => {
     await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn);
+    void refreshStatus();
     setQuarantined((prev) =>
       prev.map((q) =>
         q.quarantine_id === quarantineId

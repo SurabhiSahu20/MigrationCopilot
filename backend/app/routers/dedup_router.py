@@ -3,6 +3,7 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
+from app.models.api import DedupClustersResponse, DedupResponse
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
 from app.services.workspace import active_workspace, require_writable_workspace
@@ -10,7 +11,7 @@ from app.services.dedup import run_customer_deduplication
 
 router = APIRouter(prefix="/api/dedup", tags=["Deduplication"])
 
-@router.post("/{migration_id}/run")
+@router.post("/{migration_id}/run", response_model=DedupResponse, response_model_exclude_unset=True)
 async def run_dedup(
     migration_id: str,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
@@ -18,16 +19,16 @@ async def run_dedup(
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
-    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 4:
+    step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
+    if step < 4 or step >= 6:
         raise HTTPException(409, "Run validation before deduplication.")
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_customers_%'").fetchone()[0]
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged customer tables found. Please ingest files first.")
     
-    result = run_customer_deduplication(conn, migration_id)
-    return result
+    return run_customer_deduplication(conn, migration_id)
 
-@router.get("/{migration_id}/clusters")
+@router.get("/{migration_id}/clusters", response_model=DedupClustersResponse, response_model_exclude_unset=True)
 async def get_clusters(
     migration_id: str,
     tier: Optional[int] = Query(None),

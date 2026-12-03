@@ -2,13 +2,14 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
+from app.models.api import MigrationStatus
 from app.models.auth import User
 from app.db.duckdb_manager import find_workspace_db
 from app.services.reconciliation import reconcile
 
 router = APIRouter(prefix="/api/migrations", tags=["Migrations"])
 
-@router.get("/{migration_id}/status")
+@router.get("/{migration_id}/status", response_model=MigrationStatus, response_model_exclude_unset=True)
 async def get_migration_status(
     migration_id: str,
     user: User = Depends(get_current_user)

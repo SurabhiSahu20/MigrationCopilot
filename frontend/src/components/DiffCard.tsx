@@ -132,8 +132,8 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
 
   const legacy = item.legacy_payload || {};
   const proposed = item.proposed_payload || {};
-  const hasROLines = Array.isArray(proposed.line_items);
-  const hasGLLines = Array.isArray(proposed.journal_lines);
+  const roLines = Array.isArray(proposed.line_items) ? proposed.line_items : undefined;
+  const glLines = Array.isArray(proposed.journal_lines) ? proposed.journal_lines : undefined;
 
   return (
     <div
@@ -164,7 +164,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
             aria-label={expanded ? 'Hide line items' : 'Show line items'}
             onClick={() => setExpanded(!expanded)}
             className="text-[#94A3B8] hover:text-[#F1F5F9] p-1"
-            hidden={!hasROLines && !hasGLLines}
+            hidden={!roLines && !glLines}
           >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
@@ -202,8 +202,8 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
                 <PayloadRow key={k} label={k} value={v} />
               ))}
           </div>
-          {hasROLines && expanded && <LineItemTable items={proposed.line_items} type="ro" />}
-          {hasGLLines && expanded && <LineItemTable items={proposed.journal_lines} type="gl" />}
+          {roLines && expanded && <LineItemTable items={roLines} type="ro" />}
+          {glLines && expanded && <LineItemTable items={glLines} type="gl" />}
           {/* Legacy source members for dedup */}
           {Array.isArray(legacy.sources) && (
             <div className="mt-2">
@@ -231,12 +231,12 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
                 <PayloadRow key={k} label={k} value={v} />
               ))}
           </div>
-          {(hasROLines || hasGLLines) && !expanded && (
+          {(roLines || glLines) && !expanded && (
             <button
               onClick={() => setExpanded(true)}
               className="mt-2 text-[10px] text-[#14B8A6] hover:underline"
             >
-              Show {hasROLines ? proposed.line_items.length : proposed.journal_lines.length} line items ▸
+              Show {roLines?.length ?? glLines?.length} line items ▸
             </button>
           )}
         </div>

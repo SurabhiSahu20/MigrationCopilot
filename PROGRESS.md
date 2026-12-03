@@ -8,6 +8,8 @@
 
 3. **AI mapping and evaluation.** Cached seed-42 API scores were mapping accuracy 100% (55 outcomes), precision 100%, recall 100% (41 labelled faults), and dedup F1 100% (45 labelled pairs). Live evaluation was unverified because no Anthropic API key was configured. Mocked provider requests matched the inspector payload across all three turns, including the system prompt, tool schemas and tool results. Outbound headers use sanitized aliases and duplicate-source and unsupported-target proposals are rejected. Backend: 22 passed. TypeScript and Vite build passed.
 
+4. **Pipeline and API gaps.** Post-dedup validation checks every RO and records `RULE_FK_005_POST`. A known missing customer link needs one decision across the two checks. Negative source deposits and balances produce blocking findings. Mapping changes make validation, dedup, and routing stale in sequence. Prior reviews and ledger effects remain in the audit trail marked as superseded. Demo login uses the seeded in-memory `users` table with salted password hashes, and viewers without a migration see an empty state. Regenerated `backend/openapi.json` and `frontend/src/api/schema.d.ts`, switched the UI client to those schemas, and removed the unused lineage client method. Backend: 24 passed. TypeScript and Vite build passed.
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.

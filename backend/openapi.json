@@ -1,17 +1,2376 @@
 {
-  "openapi": "3.1.0",
+  "components": {
+    "schemas": {
+      "AutoAppliedRecord": {
+        "additionalProperties": true,
+        "properties": {
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "legacy_amount": {
+            "title": "Legacy Amount",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "verified_amount": {
+            "title": "Verified Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_ref",
+          "entity_table",
+          "legacy_amount",
+          "verified_amount"
+        ],
+        "title": "AutoAppliedRecord",
+        "type": "object"
+      },
+      "Body_upload_files_api_upload_files_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "migration_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Migration Id"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_files_api_upload_files_post",
+        "type": "object"
+      },
+      "ControlBlocker": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "record_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ref"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ControlBlocker",
+        "type": "object"
+      },
+      "ControlTotal": {
+        "additionalProperties": true,
+        "properties": {
+          "approved_adjustments": {
+            "title": "Approved Adjustments",
+            "type": "string"
+          },
+          "explicitly_excluded_dollars": {
+            "title": "Explicitly Excluded Dollars",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "legacy_total": {
+            "title": "Legacy Total",
+            "type": "string"
+          },
+          "unexplained_absolute": {
+            "title": "Unexplained Absolute",
+            "type": "string"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          },
+          "verified_total": {
+            "title": "Verified Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "legacy_total",
+          "verified_total",
+          "approved_adjustments",
+          "explicitly_excluded_dollars",
+          "unexplained_dollars",
+          "unexplained_absolute"
+        ],
+        "title": "ControlTotal",
+        "type": "object"
+      },
+      "DecideRequest": {
+        "properties": {
+          "account_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Code"
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Type"
+          },
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          },
+          "resolved_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Amount"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "review_id"
+        ],
+        "title": "DecideRequest",
+        "type": "object"
+      },
+      "DedupCluster": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "balance_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Due"
+          },
+          "customer_deposit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Deposit"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "source_departments": {
+            "title": "Source Departments",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DedupMember"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          },
+          "touches_money": {
+            "title": "Touches Money",
+            "type": "boolean"
+          },
+          "unified_id": {
+            "title": "Unified Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unified_id",
+          "name",
+          "email",
+          "phone",
+          "address",
+          "customer_deposit",
+          "balance_due",
+          "source_departments",
+          "tier",
+          "member_count",
+          "score",
+          "touches_money",
+          "sources"
+        ],
+        "title": "DedupCluster",
+        "type": "object"
+      },
+      "DedupClustersResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "cluster_count": {
+            "title": "Cluster Count",
+            "type": "integer"
+          },
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/DedupCluster"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "migration_id",
+          "cluster_count",
+          "clusters"
+        ],
+        "title": "DedupClustersResponse",
+        "type": "object"
+      },
+      "DedupMember": {
+        "additionalProperties": true,
+        "properties": {
+          "legacy_id": {
+            "title": "Legacy Id",
+            "type": "string"
+          },
+          "match_score": {
+            "title": "Match Score",
+            "type": "number"
+          },
+          "source_table": {
+            "title": "Source Table",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_table",
+          "legacy_id",
+          "match_score",
+          "status"
+        ],
+        "title": "DedupMember",
+        "type": "object"
+      },
+      "DedupResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "clusters_formed": {
+            "title": "Clusters Formed",
+            "type": "integer"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "post_unlinked_open_ros": {
+            "title": "Post Unlinked Open Ros",
+            "type": "integer"
+          },
+          "tier2_clusters": {
+            "title": "Tier2 Clusters",
+            "type": "integer"
+          },
+          "tier3_clusters": {
+            "title": "Tier3 Clusters",
+            "type": "integer"
+          },
+          "total_source_records": {
+            "title": "Total Source Records",
+            "type": "integer"
+          },
+          "total_unified_customers": {
+            "title": "Total Unified Customers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "migration_id",
+          "total_source_records",
+          "total_unified_customers",
+          "clusters_formed",
+          "tier2_clusters",
+          "tier3_clusters",
+          "post_unlinked_open_ros"
+        ],
+        "title": "DedupResponse",
+        "type": "object"
+      },
+      "EvaluationControl": {
+        "additionalProperties": true,
+        "properties": {
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "passed"
+        ],
+        "title": "EvaluationControl",
+        "type": "object"
+      },
+      "EvaluationDataset": {
+        "additionalProperties": true,
+        "properties": {
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "total_records": {
+            "title": "Total Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seed",
+          "total_records"
+        ],
+        "title": "EvaluationDataset",
+        "type": "object"
+      },
+      "EvaluationDedup": {
+        "additionalProperties": true,
+        "properties": {
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "false_negatives": {
+            "title": "False Negatives",
+            "type": "integer"
+          },
+          "false_positives": {
+            "title": "False Positives",
+            "type": "integer"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          },
+          "same_surname_phone_controls": {
+            "$ref": "#/components/schemas/EvaluationControl"
+          },
+          "true_positives": {
+            "title": "True Positives",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_positives",
+          "false_positives",
+          "false_negatives",
+          "precision",
+          "recall",
+          "f1",
+          "same_surname_phone_controls"
+        ],
+        "title": "EvaluationDedup",
+        "type": "object"
+      },
+      "EvaluationFault": {
+        "additionalProperties": true,
+        "properties": {
+          "by_rule": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationRule"
+            },
+            "title": "By Rule",
+            "type": "array"
+          },
+          "check_digit_x_controls": {
+            "$ref": "#/components/schemas/EvaluationControl"
+          },
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "false_negatives": {
+            "title": "False Negatives",
+            "type": "integer"
+          },
+          "false_positives": {
+            "title": "False Positives",
+            "type": "integer"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          },
+          "true_positives": {
+            "title": "True Positives",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_positives",
+          "false_positives",
+          "false_negatives",
+          "precision",
+          "recall",
+          "f1",
+          "by_rule",
+          "check_digit_x_controls"
+        ],
+        "title": "EvaluationFault",
+        "type": "object"
+      },
+      "EvaluationMapping": {
+        "additionalProperties": true,
+        "properties": {
+          "correct_fields": {
+            "title": "Correct Fields",
+            "type": "integer"
+          },
+          "expected_fields": {
+            "title": "Expected Fields",
+            "type": "integer"
+          },
+          "mismatches": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationMismatch"
+            },
+            "title": "Mismatches",
+            "type": "array"
+          },
+          "unexpected_fields": {
+            "title": "Unexpected Fields",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correct_fields",
+          "expected_fields",
+          "unexpected_fields",
+          "mismatches"
+        ],
+        "title": "EvaluationMapping",
+        "type": "object"
+      },
+      "EvaluationMismatch": {
+        "additionalProperties": true,
+        "properties": {
+          "legacy_column": {
+            "title": "Legacy Column",
+            "type": "string"
+          },
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "legacy_table",
+          "legacy_column"
+        ],
+        "title": "EvaluationMismatch",
+        "type": "object"
+      },
+      "EvaluationResult": {
+        "additionalProperties": true,
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/EvaluationDataset"
+          },
+          "dedup_f1": {
+            "title": "Dedup F1",
+            "type": "number"
+          },
+          "deduplication": {
+            "$ref": "#/components/schemas/EvaluationDedup"
+          },
+          "fault_detection": {
+            "$ref": "#/components/schemas/EvaluationFault"
+          },
+          "mapping": {
+            "$ref": "#/components/schemas/EvaluationMapping"
+          },
+          "mapping_accuracy": {
+            "title": "Mapping Accuracy",
+            "type": "number"
+          },
+          "mapping_mode": {
+            "enum": [
+              "cached",
+              "fallback",
+              "mixed",
+              "live"
+            ],
+            "title": "Mapping Mode",
+            "type": "string"
+          },
+          "meets_targets": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "enum": [
+                "mapping_accuracy",
+                "precision",
+                "recall",
+                "dedup_f1"
+              ]
+            },
+            "title": "Meets Targets",
+            "type": "object"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          },
+          "targets": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "mapping_accuracy",
+                "precision",
+                "recall",
+                "dedup_f1"
+              ]
+            },
+            "title": "Targets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "migration_id",
+          "dataset",
+          "mapping_mode",
+          "mapping_accuracy",
+          "precision",
+          "recall",
+          "dedup_f1",
+          "targets",
+          "meets_targets",
+          "mapping",
+          "fault_detection",
+          "deduplication"
+        ],
+        "title": "EvaluationResult",
+        "type": "object"
+      },
+      "EvaluationRule": {
+        "additionalProperties": true,
+        "properties": {
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "false_negatives": {
+            "title": "False Negatives",
+            "type": "integer"
+          },
+          "false_positives": {
+            "title": "False Positives",
+            "type": "integer"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "true_positives": {
+            "title": "True Positives",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_positives",
+          "false_positives",
+          "false_negatives",
+          "precision",
+          "recall",
+          "f1",
+          "rule_id"
+        ],
+        "title": "EvaluationRule",
+        "type": "object"
+      },
+      "FinancialExclusion": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_table",
+          "record_ref",
+          "field",
+          "amount"
+        ],
+        "title": "FinancialExclusion",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_mode": {
+            "enum": [
+              "live",
+              "cached"
+            ],
+            "title": "Ai Mode",
+            "type": "string"
+          },
+          "anthropic_model": {
+            "title": "Anthropic Model",
+            "type": "string"
+          },
+          "app_env": {
+            "title": "App Env",
+            "type": "string"
+          },
+          "demo_mode": {
+            "title": "Demo Mode",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "demo_mode",
+          "ai_mode",
+          "app_env",
+          "anthropic_model"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "controller",
+              "specialist",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "LoginResponse": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "controller",
+              "specialist",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "role",
+          "token"
+        ],
+        "title": "LoginResponse",
+        "type": "object"
+      },
+      "MappingProposal": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "legacy_column": {
+            "title": "Legacy Column",
+            "type": "string"
+          },
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_column": {
+            "title": "Target Column",
+            "type": "string"
+          },
+          "target_table": {
+            "title": "Target Table",
+            "type": "string"
+          },
+          "transform_hint": {
+            "title": "Transform Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "legacy_table",
+          "legacy_column",
+          "target_table",
+          "target_column",
+          "confidence",
+          "reasoning",
+          "transform_hint",
+          "status"
+        ],
+        "title": "MappingProposal",
+        "type": "object"
+      },
+      "MappingResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_fallback_mode": {
+            "title": "Ai Fallback Mode",
+            "type": "boolean"
+          },
+          "count_mapped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Mapped"
+          },
+          "count_quarantined": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Quarantined"
+          },
+          "mapping_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cached",
+                  "fallback",
+                  "mixed",
+                  "live"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping Mode"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/MappingProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "quarantined": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantinedColumn"
+            },
+            "title": "Quarantined",
+            "type": "array"
+          },
+          "total_mapped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mapped"
+          },
+          "total_quarantined": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Quarantined"
+          }
+        },
+        "required": [
+          "migration_id",
+          "proposals",
+          "quarantined",
+          "mapping_mode",
+          "ai_fallback_mode"
+        ],
+        "title": "MappingResponse",
+        "type": "object"
+      },
+      "MaskedColumnProfile": {
+        "properties": {
+          "column_name": {
+            "title": "Column Name",
+            "type": "string"
+          },
+          "distinct_ratio": {
+            "title": "Distinct Ratio",
+            "type": "number"
+          },
+          "inferred_type": {
+            "title": "Inferred Type",
+            "type": "string"
+          },
+          "masked_sample_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked Sample Patterns",
+            "type": "array"
+          },
+          "max_length": {
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "min_length": {
+            "title": "Min Length",
+            "type": "integer"
+          },
+          "null_rate": {
+            "title": "Null Rate",
+            "type": "number"
+          }
+        },
+        "required": [
+          "column_name",
+          "inferred_type",
+          "null_rate",
+          "distinct_ratio",
+          "min_length",
+          "max_length",
+          "masked_sample_patterns"
+        ],
+        "title": "MaskedColumnProfile",
+        "type": "object"
+      },
+      "MaskedTableProfile": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/MaskedColumnProfile"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name",
+          "row_count",
+          "columns"
+        ],
+        "title": "MaskedTableProfile",
+        "type": "object"
+      },
+      "MigrationStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "current_step": {
+            "title": "Current Step",
+            "type": "integer"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "privacy_wall_active": {
+            "title": "Privacy Wall Active",
+            "type": "boolean"
+          },
+          "stale_from_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale From Step"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tier3_pending_count": {
+            "title": "Tier3 Pending Count",
+            "type": "integer"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          },
+          "unexplained_dollars_decimal": {
+            "title": "Unexplained Dollars Decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "migration_id",
+          "current_step",
+          "stale_from_step",
+          "unexplained_dollars",
+          "unexplained_dollars_decimal",
+          "tier3_pending_count",
+          "privacy_wall_active"
+        ],
+        "title": "MigrationStatus",
+        "type": "object"
+      },
+      "OutboundMappingRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "legacy_table",
+          "turn",
+          "request"
+        ],
+        "title": "OutboundMappingRequest",
+        "type": "object"
+      },
+      "ProfileResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "inspected_by": {
+            "title": "Inspected By",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "outbound_ai_payload_preview": {
+            "items": {
+              "$ref": "#/components/schemas/MaskedTableProfile"
+            },
+            "title": "Outbound Ai Payload Preview",
+            "type": "array"
+          },
+          "outbound_requests": {
+            "items": {
+              "$ref": "#/components/schemas/OutboundMappingRequest"
+            },
+            "title": "Outbound Requests",
+            "type": "array"
+          },
+          "pii_firewall_verified": {
+            "title": "Pii Firewall Verified",
+            "type": "boolean"
+          },
+          "raw_pii_tokens_guarded": {
+            "title": "Raw Pii Tokens Guarded",
+            "type": "integer"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/MaskedTableProfile"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "migration_id",
+          "tables",
+          "pii_firewall_verified",
+          "raw_pii_tokens_guarded",
+          "inspected_by",
+          "outbound_ai_payload_preview",
+          "outbound_requests"
+        ],
+        "title": "ProfileResponse",
+        "type": "object"
+      },
+      "QuarantinedColumn": {
+        "additionalProperties": true,
+        "properties": {
+          "legacy_column": {
+            "title": "Legacy Column",
+            "type": "string"
+          },
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          },
+          "null_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Rate"
+          },
+          "quarantine_id": {
+            "title": "Quarantine Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolution_status": {
+            "title": "Resolution Status",
+            "type": "string"
+          },
+          "resolved_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Target"
+          },
+          "sample_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Pattern"
+          }
+        },
+        "required": [
+          "quarantine_id",
+          "legacy_table",
+          "legacy_column",
+          "reason",
+          "sample_pattern",
+          "resolution_status"
+        ],
+        "title": "QuarantinedColumn",
+        "type": "object"
+      },
+      "ReconciliationSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/ControlBlocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "can_release": {
+            "title": "Can Release",
+            "type": "boolean"
+          },
+          "control_totals": {
+            "items": {
+              "$ref": "#/components/schemas/ControlTotal"
+            },
+            "title": "Control Totals",
+            "type": "array"
+          },
+          "tier3_pending_count": {
+            "title": "Tier3 Pending Count",
+            "type": "integer"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_totals",
+          "unexplained_dollars",
+          "tier3_pending_count",
+          "blockers",
+          "can_release"
+        ],
+        "title": "ReconciliationSummary",
+        "type": "object"
+      },
+      "ReportDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity_table",
+          "record_ref",
+          "rule_id",
+          "tier",
+          "status",
+          "decision_note"
+        ],
+        "title": "ReportDecision",
+        "type": "object"
+      },
+      "ReportExceptions": {
+        "additionalProperties": true,
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "financial_exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/FinancialExclusion"
+            },
+            "title": "Financial Exclusions",
+            "type": "array"
+          },
+          "quarantined_fields": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQuarantine"
+            },
+            "title": "Quarantined Fields",
+            "type": "array"
+          },
+          "void_order_count": {
+            "title": "Void Order Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quarantined_fields",
+          "decisions",
+          "financial_exclusions",
+          "void_order_count"
+        ],
+        "title": "ReportExceptions",
+        "type": "object"
+      },
+      "ReportLineage": {
+        "additionalProperties": true,
+        "properties": {
+          "legacy_customer_id": {
+            "title": "Legacy Customer Id",
+            "type": "string"
+          },
+          "legacy_source_table": {
+            "title": "Legacy Source Table",
+            "type": "string"
+          },
+          "match_score": {
+            "title": "Match Score",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unified_customer_id": {
+            "title": "Unified Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unified_customer_id",
+          "legacy_source_table",
+          "legacy_customer_id",
+          "match_score",
+          "status"
+        ],
+        "title": "ReportLineage",
+        "type": "object"
+      },
+      "ReportPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "control_totals": {
+            "$ref": "#/components/schemas/ReconciliationSummary"
+          },
+          "downloaded": {
+            "title": "Downloaded",
+            "type": "boolean"
+          },
+          "merge_lineage": {
+            "items": {
+              "$ref": "#/components/schemas/ReportLineage"
+            },
+            "title": "Merge Lineage",
+            "type": "array"
+          },
+          "quarantined_fields_and_exceptions": {
+            "$ref": "#/components/schemas/ReportExceptions"
+          },
+          "signoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportSignoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wiped": {
+            "title": "Wiped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "control_totals",
+          "merge_lineage",
+          "quarantined_fields_and_exceptions",
+          "signoff",
+          "downloaded",
+          "wiped"
+        ],
+        "title": "ReportPreview",
+        "type": "object"
+      },
+      "ReportQuarantine": {
+        "additionalProperties": true,
+        "properties": {
+          "fill_rate": {
+            "title": "Fill Rate",
+            "type": "number"
+          },
+          "legacy_column": {
+            "title": "Legacy Column",
+            "type": "string"
+          },
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolution_status": {
+            "title": "Resolution Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "legacy_table",
+          "legacy_column",
+          "fill_rate",
+          "resolution_status",
+          "reason"
+        ],
+        "title": "ReportQuarantine",
+        "type": "object"
+      },
+      "ReportSignoff": {
+        "additionalProperties": true,
+        "properties": {
+          "controller_name": {
+            "title": "Controller Name",
+            "type": "string"
+          },
+          "download_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "bundle",
+                "pdf",
+                "json"
+              ]
+            },
+            "title": "Download Urls",
+            "type": "object"
+          },
+          "manifest_sha256": {
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "signature_hex": {
+            "title": "Signature Hex",
+            "type": "string"
+          },
+          "signed_at_utc": {
+            "title": "Signed At Utc",
+            "type": "string"
+          },
+          "signed_by_role": {
+            "title": "Signed By Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_name",
+          "signed_by_role",
+          "signed_at_utc",
+          "manifest_sha256",
+          "signature_hex",
+          "download_urls"
+        ],
+        "title": "ReportSignoff",
+        "type": "object"
+      },
+      "ResolveQuarantineRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "MAPPED_MANUALLY",
+              "PRESERVE_QUARANTINED"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "target_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Column"
+          },
+          "target_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Table"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ResolveQuarantineRequest",
+        "type": "object"
+      },
+      "ReviewDecision": {
+        "properties": {
+          "account_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Code"
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Type"
+          },
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          },
+          "resolved_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Amount"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "ReviewDecision",
+        "type": "object"
+      },
+      "ReviewDecisionResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "unexplained_dollars"
+        ],
+        "title": "ReviewDecisionResponse",
+        "type": "object"
+      },
+      "ReviewItem": {
+        "additionalProperties": true,
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "dollar_delta": {
+            "title": "Dollar Delta",
+            "type": "string"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "legacy_payload": {
+            "additionalProperties": true,
+            "title": "Legacy Payload",
+            "type": "object"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "proposed_payload": {
+            "additionalProperties": true,
+            "title": "Proposed Payload",
+            "type": "object"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Id"
+          },
+          "reviewer_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Role"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Tier",
+            "type": "integer"
+          },
+          "touches_money": {
+            "title": "Touches Money",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "review_id",
+          "migration_id",
+          "tier",
+          "item_type",
+          "entity_table",
+          "record_ref",
+          "rule_id",
+          "touches_money",
+          "legacy_payload",
+          "proposed_payload",
+          "dollar_delta",
+          "status",
+          "reviewer_id",
+          "reviewer_role",
+          "decision",
+          "decision_note",
+          "decided_at"
+        ],
+        "title": "ReviewItem",
+        "type": "object"
+      },
+      "ReviewQueueResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "auto_applied": {
+            "items": {
+              "$ref": "#/components/schemas/AutoAppliedRecord"
+            },
+            "title": "Auto Applied",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "tier3_pending_count": {
+            "title": "Tier3 Pending Count",
+            "type": "integer"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "migration_id",
+          "count",
+          "unexplained_dollars",
+          "tier3_pending_count",
+          "items",
+          "auto_applied"
+        ],
+        "title": "ReviewQueueResponse",
+        "type": "object"
+      },
+      "RoutingResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "tier1_auto_applied_count": {
+            "title": "Tier1 Auto Applied Count",
+            "type": "integer"
+          },
+          "tier2_queue_count": {
+            "title": "Tier2 Queue Count",
+            "type": "integer"
+          },
+          "tier3_queue_count": {
+            "title": "Tier3 Queue Count",
+            "type": "integer"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "migration_id",
+          "tier1_auto_applied_count",
+          "tier2_queue_count",
+          "tier3_queue_count",
+          "unexplained_dollars"
+        ],
+        "title": "RoutingResponse",
+        "type": "object"
+      },
+      "SignoffRequest": {
+        "properties": {
+          "attested": {
+            "const": true,
+            "title": "Attested",
+            "type": "boolean"
+          },
+          "controller_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Controller Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_name",
+          "attested"
+        ],
+        "title": "SignoffRequest",
+        "type": "object"
+      },
+      "StagedTableInfo": {
+        "additionalProperties": true,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_name",
+          "row_count",
+          "columns"
+        ],
+        "title": "StagedTableInfo",
+        "type": "object"
+      },
+      "StatusResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusResponse",
+        "type": "object"
+      },
+      "UpdateProposalRequest": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "confirmed",
+            "title": "Status"
+          },
+          "target_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Column"
+          },
+          "target_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Table"
+          }
+        },
+        "title": "UpdateProposalRequest",
+        "type": "object"
+      },
+      "UploadResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/StagedTableInfo"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "migration_id",
+          "tables"
+        ],
+        "title": "UploadResponse",
+        "type": "object"
+      },
+      "User": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "controller",
+              "specialist",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "role"
+        ],
+        "title": "User",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationFinding": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "delta_amount": {
+            "title": "Delta Amount",
+            "type": "string"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "expected_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Value"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "legacy_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Value"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          },
+          "touches_money": {
+            "title": "Touches Money",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "finding_id",
+          "migration_id",
+          "rule_id",
+          "severity",
+          "tier",
+          "touches_money",
+          "entity_table",
+          "record_ref",
+          "legacy_value",
+          "expected_value",
+          "delta_amount",
+          "message"
+        ],
+        "title": "ValidationFinding",
+        "type": "object"
+      },
+      "ValidationResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ValidationSummary"
+          }
+        },
+        "required": [
+          "migration_id",
+          "summary",
+          "findings"
+        ],
+        "title": "ValidationResponse",
+        "type": "object"
+      },
+      "ValidationSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "tier1_clean_records": {
+            "title": "Tier1 Clean Records",
+            "type": "integer"
+          },
+          "tier2_warning_count": {
+            "title": "Tier2 Warning Count",
+            "type": "integer"
+          },
+          "tier3_critical_count": {
+            "title": "Tier3 Critical Count",
+            "type": "integer"
+          },
+          "total_findings": {
+            "title": "Total Findings",
+            "type": "integer"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier1_clean_records",
+          "tier2_warning_count",
+          "tier3_critical_count",
+          "total_findings",
+          "unexplained_dollars"
+        ],
+        "title": "ValidationSummary",
+        "type": "object"
+      },
+      "WipeRequest": {
+        "properties": {
+          "download_confirmed": {
+            "const": true,
+            "title": "Download Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "download_confirmed"
+        ],
+        "title": "WipeRequest",
+        "type": "object"
+      },
+      "WipeResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "WIPED",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "migration_id"
+        ],
+        "title": "WipeResponse",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
   "info": {
-    "title": "Migration Copilot API",
     "description": "AI-Verified Dealership Data Migration: Safe Division of Work, Privacy Wall, and Deterministic Financial Proof.",
+    "title": "Migration Copilot API",
     "version": "1.0.0"
   },
+  "openapi": "3.1.0",
   "paths": {
     "/api/auth/login": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Login",
         "description": "Authenticate user with demo credentials and set HttpOnly signed session cookie.",
         "operationId": "login_api_auth_login_post",
         "requestBody": {
@@ -26,244 +2385,1313 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoginResponse"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           },
           "422": {
-            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            }
+            },
+            "description": "Validation Error"
           }
-        }
+        },
+        "summary": "Login",
+        "tags": [
+          "Authentication"
+        ]
       }
     },
     "/api/auth/logout": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Logout",
         "description": "Log out active session and clear cookie.",
         "operationId": "logout_api_auth_logout_post",
         "responses": {
           "200": {
-            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
               }
-            }
+            },
+            "description": "Successful Response"
           }
-        }
+        },
+        "summary": "Logout",
+        "tags": [
+          "Authentication"
+        ]
       }
     },
     "/api/auth/me": {
       "get": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Get Me",
         "description": "Retrieve currently authenticated session user.",
         "operationId": "get_me_api_auth_me_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
                 }
               }
-            }
+            },
+            "description": "Successful Response"
           }
         },
         "security": [
           {
             "HTTPBearer": []
           }
+        ],
+        "summary": "Get Me",
+        "tags": [
+          "Authentication"
         ]
       }
     },
-    "/health": {
+    "/api/dedup/{migration_id}/clusters": {
       "get": {
-        "summary": "Health Check",
-        "operationId": "health_check_health_get",
+        "description": "Retrieve deduplicated customer clusters with match score and survivorship details.",
+        "operationId": "get_clusters_api_dedup__migration_id__clusters_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tier"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DedupClustersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Clusters",
+        "tags": [
+          "Deduplication"
+        ]
+      }
+    },
+    "/api/dedup/{migration_id}/lineage": {
+      "get": {
+        "description": "Retrieve full audit-proof merge lineage tracking old legacy IDs to unified IDs.",
+        "operationId": "get_lineage_api_dedup__migration_id__lineage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {}
               }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Lineage",
+        "tags": [
+          "Deduplication"
+        ]
+      }
+    },
+    "/api/dedup/{migration_id}/run": {
+      "post": {
+        "description": "Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting.",
+        "operationId": "run_dedup_api_dedup__migration_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
             }
           }
-        }
-      }
-    }
-  },
-  "components": {
-    "schemas": {
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DedupResponse"
+                }
+              }
             },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
-      "LoginRequest": {
-        "properties": {
-          "role": {
-            "type": "string",
-            "enum": [
-              "admin",
-              "controller",
-              "specialist",
-              "viewer"
-            ],
-            "title": "Role"
+            "description": "Successful Response"
           },
-          "password": {
-            "type": "string",
-            "title": "Password"
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "type": "object",
-        "required": [
-          "role",
-          "password"
+        "security": [
+          {
+            "HTTPBearer": []
+          }
         ],
-        "title": "LoginRequest"
-      },
-      "LoginResponse": {
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
+        "summary": "Run Dedup",
+        "tags": [
+          "Deduplication"
+        ]
+      }
+    },
+    "/api/evaluate/{migration_id}": {
+      "get": {
+        "operationId": "evaluate_api_evaluate__migration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
           },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "admin",
-              "controller",
-              "specialist",
-              "viewer"
-            ],
-            "title": "Role"
-          },
-          "token": {
-            "type": "string",
-            "title": "Token"
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "type": "object",
-        "required": [
-          "user_id",
-          "display_name",
-          "role",
-          "token"
+        "security": [
+          {
+            "HTTPBearer": []
+          }
         ],
-        "title": "LoginResponse"
-      },
-      "User": {
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
+        "summary": "Evaluate",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/export/{migration_id}/download": {
+      "get": {
+        "operationId": "download_api_export__migration_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
           },
-          "username": {
-            "type": "string",
-            "title": "Username"
+          {
+            "in": "query",
+            "name": "artifact",
+            "required": false,
+            "schema": {
+              "default": "bundle",
+              "enum": [
+                "bundle",
+                "pdf",
+                "json"
+              ],
+              "title": "Artifact",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
           },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "admin",
-              "controller",
-              "specialist",
-              "viewer"
-            ],
-            "title": "Role"
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "type": "object",
-        "required": [
-          "user_id",
-          "username",
-          "display_name",
-          "role"
+        "security": [
+          {
+            "HTTPBearer": []
+          }
         ],
-        "title": "User"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
+        "summary": "Download",
+        "tags": [
+          "Reconciliation Report"
+        ]
+      }
+    },
+    "/api/export/{migration_id}/signoff": {
+      "post": {
+        "operationId": "signoff_api_export__migration_id__signoff_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSignoff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Signoff",
+        "tags": [
+          "Reconciliation Report"
+        ]
+      }
+    },
+    "/api/mapping/{migration_id}": {
+      "get": {
+        "description": "Retrieve mapping proposals and quarantined columns for the active migration.",
+        "operationId": "get_mappings_api_mapping__migration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table",
+            "required": false,
+            "schema": {
               "anyOf": [
                 {
                   "type": "string"
                 },
                 {
-                  "type": "integer"
+                  "type": "null"
                 }
-              ]
+              ],
+              "title": "Table"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingResponse"
+                }
+              }
             },
-            "type": "array",
-            "title": "Location"
+            "description": "Successful Response"
           },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
+        "security": [
+          {
+            "HTTPBearer": []
+          }
         ],
-        "title": "ValidationError"
+        "summary": "Get Mappings",
+        "tags": [
+          "AI Mapping"
+        ]
       }
     },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
+    "/api/mapping/{migration_id}/confirm-all": {
+      "post": {
+        "description": "One-click approval of all proposals with confidence >= 0.85.",
+        "operationId": "confirm_all_high_confidence_api_mapping__migration_id__confirm_all_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm All High Confidence",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
+    "/api/mapping/{migration_id}/proposal/{proposal_id}": {
+      "patch": {
+        "description": "Confirm or manually remap a column proposal.",
+        "operationId": "update_proposal_api_mapping__migration_id__proposal__proposal_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Proposal",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
+    "/api/mapping/{migration_id}/quarantine/{quarantine_id}": {
+      "patch": {
+        "description": "Resolve a quarantined column: either assign a STAR target or preserve in audit pack.",
+        "operationId": "resolve_quarantine_api_mapping__migration_id__quarantine__quarantine_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quarantine_id",
+            "required": true,
+            "schema": {
+              "title": "Quarantine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveQuarantineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Quarantine",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
+    "/api/mapping/{migration_id}/run": {
+      "post": {
+        "description": "Trigger Claude tool-use agent (or fallback) to map all staged legacy tables.",
+        "operationId": "run_mapping_api_mapping__migration_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Mapping",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
+    "/api/migrations/{migration_id}/status": {
+      "get": {
+        "description": "Retrieve live status, stepper position, and unexplained dollars for top bar.",
+        "operationId": "get_migration_status_api_migrations__migration_id__status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Migration Status",
+        "tags": [
+          "Migrations"
+        ]
+      }
+    },
+    "/api/profile/{migration_id}": {
+      "get": {
+        "description": "Generate allowlist-only masked column profiles and verify zero outbound PII.",
+        "operationId": "get_profile_api_profile__migration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Profile",
+        "tags": [
+          "Profiling & Masking"
+        ]
+      }
+    },
+    "/api/report/{migration_id}/preview": {
+      "get": {
+        "operationId": "preview_api_report__migration_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview",
+        "tags": [
+          "Reconciliation Report"
+        ]
+      }
+    },
+    "/api/review/{migration_id}/queue": {
+      "get": {
+        "description": "Retrieve items in the review queue with optional tier and status filters.",
+        "operationId": "get_review_queue_api_review__migration_id__queue_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Review Queue",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/review/{review_id}/decide": {
+      "post": {
+        "description": "Apply and audit one review decision atomically.",
+        "operationId": "decide_review_item_api_review__review_id__decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecideRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReviewDecision"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Review Item",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/routing/{migration_id}/run": {
+      "post": {
+        "description": "Execute 3-tier deterministic routing on validation and dedup findings.",
+        "operationId": "run_routing_api_routing__migration_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Routing",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/upload/files": {
+      "post": {
+        "description": "Ingest uploaded CSV/XLSX spreadsheets into in-memory DuckDB raw_* tables.",
+        "operationId": "upload_files_api_upload_files_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_files_api_upload_files_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Files",
+        "tags": [
+          "Ingestion"
+        ]
+      }
+    },
+    "/api/upload/synthetic": {
+      "post": {
+        "description": "Load the 680-row flaw-injected synthetic legacy DMS bundle into in-memory DuckDB.",
+        "operationId": "load_synthetic_api_upload_synthetic_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Load Synthetic",
+        "tags": [
+          "Ingestion"
+        ]
+      }
+    },
+    "/api/validation/{migration_id}/findings": {
+      "get": {
+        "description": "Retrieve deterministic rule findings with optional tier and rule filtering.",
+        "operationId": "get_findings_api_validation__migration_id__findings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by tier (2 or 3)",
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by tier (2 or 3)",
+              "title": "Tier"
+            }
+          },
+          {
+            "description": "Filter by rule ID",
+            "in": "query",
+            "name": "rule_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by rule ID",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Findings",
+        "tags": [
+          "Validation Engine"
+        ]
+      }
+    },
+    "/api/validation/{migration_id}/run": {
+      "post": {
+        "description": "Execute 100% row scan across all deterministic validation rules.",
+        "operationId": "run_validation_api_validation__migration_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Validation",
+        "tags": [
+          "Validation Engine"
+        ]
+      }
+    },
+    "/api/workspace/{migration_id}/wipe": {
+      "post": {
+        "operationId": "wipe_api_workspace__migration_id__wipe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WipeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WipeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wipe",
+        "tags": [
+          "Workspace"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check"
       }
     }
   }

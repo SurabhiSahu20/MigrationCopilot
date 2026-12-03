@@ -13,7 +13,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
     # Keep reviewed decisions and skip already-routed findings on retries.
     routed = set(conn.execute("""
         SELECT entity_table, record_ref, rule_id, item_type FROM review_queue
-        WHERE migration_id = ?
+        WHERE migration_id = ? AND status <> 'SUPERSEDED'
     """, [migration_id]).fetchall())
 
     # 1. ROUTE VALIDATION FINDINGS
@@ -22,8 +22,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             finding_id, rule_id, severity, tier, touches_money,
             entity_table, record_ref, legacy_value, expected_value,
             delta_amount, message
-        FROM validation_findings
-        WHERE migration_id = ?
+        FROM actionable_validation_findings f
+        WHERE f.migration_id = ?
     """, [migration_id]).fetchall()
 
     for f in findings:
@@ -47,6 +47,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "record_id": ref,
             "expected_value": exp_val,
             "delta": str(delta_dec),
+            "historical_order": r_id == "RULE_FK_005_POST" and tier == 2,
             "rule_id": r_id
         }
 
@@ -202,7 +203,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         WHERE tier = 1 AND status != 'VOID'
           AND NOT EXISTS (
               SELECT 1 FROM reconciliation_ledger l
-              WHERE l.migration_id = ? AND l.entity_table = 'repair_orders'
+              WHERE l.migration_id = ? AND NOT l.superseded AND l.entity_table = 'repair_orders'
                 AND l.record_ref = repair_orders.ro_id AND l.action = 'AUTO_APPLY_STAGING'
           )
     """, [migration_id]).fetchall()
@@ -217,11 +218,11 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
 
     log_void_orders(conn, migration_id)
 
-    conn.execute("UPDATE migrations SET current_step = 6 WHERE migration_id = ?", [migration_id])
+    conn.execute("UPDATE migrations SET current_step = 6, stale_from_step = NULL WHERE migration_id = ?", [migration_id])
 
     auto_applied = conn.execute("""
         SELECT COUNT(*) FROM reconciliation_ledger
-        WHERE migration_id = ? AND action = 'AUTO_APPLY_STAGING'
+        WHERE migration_id = ? AND NOT superseded AND action = 'AUTO_APPLY_STAGING'
     """, [migration_id]).fetchone()[0]
     counts = dict(conn.execute("""
         SELECT tier, COUNT(*) FROM review_queue WHERE migration_id = ? AND status = 'PENDING'

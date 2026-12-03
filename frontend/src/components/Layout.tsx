@@ -125,6 +125,7 @@ export const Layout: React.FC = () => {
   };
 
   const activeStep = steps.find((step) => step.path === location.pathname);
+  const staleStep = steps.find((step) => step.num === status?.stale_from_step);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#0A1120] text-[#F1F5F9] md:flex-row">
@@ -286,10 +287,17 @@ export const Layout: React.FC = () => {
 
         {/* Page Content Viewport */}
         <main className="min-h-0 flex-1 overflow-auto bg-[#0A1120] p-3 sm:p-4 lg:p-6">
+          {staleStep && user?.role !== 'viewer' && (
+            <div role="status" className="mb-4 rounded border border-amber-500/50 p-3 text-sm text-amber-300">
+              Pipeline results are out of date. <NavLink className="underline" to={staleStep.path}>
+                Re-run {staleStep.name}
+              </NavLink> to continue.
+            </div>
+          )}
           {user?.role === 'viewer' && !migrationId && !(location.pathname === '/report' && localStorage.getItem('last_signed_migration_id')) ? (
             <div className="mx-auto max-w-lg py-16">
               <h1 className="text-xl font-semibold">No active migration</h1>
-              <p className="mt-2 text-sm text-[#94A3B8]">A specialist can start a migration by uploading legacy files or loading the demo bundle.</p>
+              <p className="mt-2 text-sm text-[#94A3B8]">A migration specialist can start a migration. Signed reports will appear on the Report &amp; Sign-Off page.</p>
             </div>
           ) : user?.role === 'viewer' && location.pathname === '/upload' ? <Navigate to="/report" replace /> :
             !migrationId && activeStep && activeStep.num > 1 && activeStep.num < 7 ? <Navigate to="/upload" replace /> :

@@ -91,9 +91,12 @@ def assess_findings(conn, migration_id, flaws):
         (rule, table, str(item[key]))
         for category, (rule, table, key) in FAULT_LABELS.items() for item in flaws[category]
     }
-    # A single RO may have multiple FK violations under the same rule.
+    # Pre- and post-dedup validation can report the same missing customer link.
+    # Count a newly detected post-dedup orphan independently of the earlier checks.
     observed = set(conn.execute("""
-        SELECT rule_id, entity_table, record_ref FROM validation_findings WHERE migration_id = ?
+        SELECT f.rule_id, f.entity_table, f.record_ref
+        FROM actionable_validation_findings f
+        WHERE f.migration_id = ?
     """, [migration_id]).fetchall())
     result = classification_metrics(expected, observed)
     result["by_rule"] = [
@@ -138,7 +141,7 @@ def evaluate_migration(conn, migration_id):
     """, [migration_id]).fetchone()
     if manifest is None:
         raise EvaluationUnavailable("Load the built-in synthetic bundle to evaluate against its ground truth.")
-    if step < 5 or stale is not None or mapping_run is None:
+    if step < 5 or (stale is not None and stale <= 5) or mapping_run is None:
         raise EvaluationUnavailable("Run mapping, validation, and deduplication on the synthetic bundle first.")
 
     fixture = json.loads(manifest)
