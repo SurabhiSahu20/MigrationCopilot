@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS repair_orders (
     ro_close_date DATE,
     raw_ro_close_date_str VARCHAR,
     odometer_reading INT,
-    ro_total DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    ro_total DECIMAL(12, 2),
     calculated_line_sum DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
     balance_due DECIMAL(12, 2) DEFAULT 0.00,
     tier INT DEFAULT 1
@@ -189,9 +189,9 @@ CREATE TABLE IF NOT EXISTS ro_lines (
     line_number INT NOT NULL,
     op_code VARCHAR,
     description VARCHAR,
-    labor_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    parts_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    line_total DECIMAL(12, 2) NOT NULL DEFAULT 0.00
+    labor_amount DECIMAL(12, 2),
+    parts_amount DECIMAL(12, 2),
+    line_total DECIMAL(12, 2)
 );
 
 CREATE TABLE IF NOT EXISTS gl_journals (
@@ -211,8 +211,8 @@ CREATE TABLE IF NOT EXISTS gl_journal_lines (
     account_code VARCHAR NOT NULL,
     account_name VARCHAR,
     memo VARCHAR,
-    debit_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    credit_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00
+    debit_amount DECIMAL(12, 2),
+    credit_amount DECIMAL(12, 2)
 );
 """
 

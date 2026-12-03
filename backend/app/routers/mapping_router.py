@@ -1,6 +1,6 @@
 """AI Column Mapping endpoints supporting proposal review, remapping, and quarantine resolution."""
 
-from typing import Optional, List
+from typing import Literal, Optional, List
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
@@ -8,7 +8,7 @@ from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
 from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
-from app.services.materializer import materialize_raw_to_canonical
+from app.services.materializer import projected_field
 
 router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
 
@@ -18,7 +18,7 @@ class UpdateProposalRequest(BaseModel):
     status: Optional[str] = "confirmed"
 
 class ResolveQuarantineRequest(BaseModel):
-    action: str # "MAPPED_MANUALLY" | "PRESERVE_QUARANTINED"
+    action: Literal["MAPPED_MANUALLY", "PRESERVE_QUARANTINED"]
     target_table: Optional[str] = None
     target_column: Optional[str] = None
 
@@ -109,6 +109,14 @@ async def update_proposal(
     """Confirm or manually remap a column proposal."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    proposal = conn.execute("""
+        SELECT legacy_table, target_table, target_column, transform_hint FROM mapping_proposals
+        WHERE migration_id = ? AND proposal_id = ?
+    """, [migration_id, proposal_id]).fetchone()
+    if proposal is None:
+        raise HTTPException(404, "Mapping proposal not found.")
+    if not projected_field(proposal[0], req.target_table or proposal[1], req.target_column or proposal[2]):
+        raise HTTPException(422, "Unsupported destination for this source table.")
     updates = []
     params = []
     if req.target_table:
@@ -126,7 +134,6 @@ async def update_proposal(
     
     # Remapping invalidates downstream validation and review.
     conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
-    materialize_raw_to_canonical(conn, migration_id)
     return {"status": "updated", "proposal_id": proposal_id}
 
 @router.patch("/{migration_id}/quarantine/{quarantine_id}")
@@ -139,7 +146,16 @@ async def resolve_quarantine(
     """Resolve a quarantined column: either assign a STAR target or preserve in audit pack."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
-    resolved_target = f"{req.target_table}.{req.target_column}" if req.target_table and req.target_column else None
+    record = conn.execute("""
+        SELECT legacy_table FROM quarantined_columns WHERE migration_id = ? AND quarantine_id = ?
+    """, [migration_id, quarantine_id]).fetchone()
+    if record is None:
+        raise HTTPException(404, "Quarantined column not found.")
+    resolved_target = None
+    if req.action == "MAPPED_MANUALLY":
+        if not projected_field(record[0], req.target_table, req.target_column):
+            raise HTTPException(422, "Unsupported destination for this source table.")
+        resolved_target = f"{req.target_table}.{req.target_column}"
     
     conn.execute("""
         UPDATE quarantined_columns 
@@ -147,6 +163,7 @@ async def resolve_quarantine(
         WHERE quarantine_id = ? AND migration_id = ?
     """, [req.action, resolved_target, quarantine_id, migration_id])
     
+    conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
     return {"status": "resolved", "quarantine_id": quarantine_id, "action": req.action}
 
 @router.post("/{migration_id}/confirm-all")
@@ -164,5 +181,4 @@ async def confirm_all_high_confidence(
     """, [migration_id])
     
     conn.execute("UPDATE migrations SET current_step = 3 WHERE migration_id = ?", [migration_id])
-    materialize_raw_to_canonical(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

@@ -1,3 +1,4 @@
+from conftest import confirm_fixture_mappings
 import pytest
 from decimal import Decimal
 from app.db.duckdb_manager import get_workspace_db, close_workspace_db
@@ -10,6 +11,7 @@ def test_deterministic_rule_engine_synthetic_100_percent_recall():
     
     # 1. Ingest synthetic data
     ingest_synthetic_bundle(migration_id)
+    confirm_fixture_mappings(conn, migration_id)
     
     # 2. Run deterministic rule engine
     results = run_deterministic_rules(conn, migration_id)

@@ -1,3 +1,4 @@
+from conftest import confirm_fixture_mappings
 import os
 import json
 import pytest
@@ -11,6 +12,7 @@ def test_customer_deduplication_f1_score():
     
     # 1. Ingest synthetic data
     ingest_synthetic_bundle(migration_id)
+    confirm_fixture_mappings(conn, migration_id)
     
     # 2. Run deduplication
     result = run_customer_deduplication(conn, migration_id)

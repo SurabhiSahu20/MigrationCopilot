@@ -3,6 +3,7 @@
 import re
 import uuid
 from decimal import Decimal
+from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
 from typing import Dict, List, Any, Set, Tuple, Optional
 import duckdb
 from rapidfuzz import fuzz
@@ -63,78 +64,24 @@ class UnionFind:
 def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
     
-    # 1. Load legacy records from staged customer tables
-    raw_records: List[Dict[str, Any]] = []
-
-    # Sales customers
-    try:
-        sales_rows = conn.execute("""
-            SELECT SLS_CUST_ID, CST_FNAME, CST_LNAME, EMAIL_ADDR, PH_NUM, STR_ADDR, DEP_BAL_AMT
-            FROM raw_customers_sales
-        """).fetchall()
-        for r in sales_rows:
+    _, bindings, _ = approved_projection(conn, migration_id)
+    raw_records = []
+    for table, dept in CUSTOMER_SOURCES.items():
+        for row in source_rows(conn, table, bindings[table]):
+            if not row.get("unified_customer_id"):
+                continue
             raw_records.append({
-                "legacy_id": r[0],
-                "source_table": "raw_customers_sales",
-                "dept": "SALES",
-                "fname": r[1] or "",
-                "lname": r[2] or "",
-                "email": (r[3] or "").strip().lower(),
-                "phone": normalize_phone(r[4]),
-                "address": (r[5] or "").strip(),
-                "deposit": Decimal(str(r[6] or "0.00")),
-                "balance": Decimal("0.00")
+                "legacy_id": row["unified_customer_id"],
+                "source_table": table,
+                "dept": dept,
+                "fname": row.get("first_name", ""),
+                "lname": row.get("last_name", ""),
+                "email": row.get("email", "").lower(),
+                "phone": normalize_phone(row.get("phone")),
+                "address": row.get("address", ""),
+                "deposit": row.get("customer_deposit") or Decimal("0.00"),
+                "balance": row.get("balance_due") or Decimal("0.00"),
             })
-    except Exception:
-        pass
-
-    # Service customers
-    try:
-        serv_rows = conn.execute("""
-            SELECT SVC_CUST_NO, FULL_NM, CONTACT_MAIL, MOBILE_NO, MAILING_ADDR, AR_BAL_DUE
-            FROM raw_customers_service
-        """).fetchall()
-        for r in serv_rows:
-            full_nm = (r[1] or "").strip()
-            parts = full_nm.rsplit(" ", 1)
-            fname = parts[0] if len(parts) > 1 else full_nm
-            lname = parts[1] if len(parts) > 1 else ""
-            raw_records.append({
-                "legacy_id": r[0],
-                "source_table": "raw_customers_service",
-                "dept": "SERVICE",
-                "fname": fname,
-                "lname": lname,
-                "email": (r[2] or "").strip().lower(),
-                "phone": normalize_phone(r[3]),
-                "address": (r[4] or "").strip(),
-                "deposit": Decimal("0.00"),
-                "balance": Decimal(str(r[5] or "0.00"))
-            })
-    except Exception:
-        pass
-
-    # Accounting customers
-    try:
-        acct_rows = conn.execute("""
-            SELECT ACCT_CUST_ID, FIRST_NAME, LAST_NAME, EMAIL, PHONE_NUM, BILLING_STREET, DEP_AMT, AR_BAL
-            FROM raw_customers_accounting
-        """).fetchall()
-        for r in acct_rows:
-            raw_records.append({
-                "legacy_id": r[0],
-                "source_table": "raw_customers_accounting",
-                "dept": "ACCOUNTING",
-                "fname": r[1] or "",
-                "lname": r[2] or "",
-                "email": (r[3] or "").strip().lower(),
-                "phone": normalize_phone(r[4]),
-                "address": (r[5] or "").strip(),
-                "deposit": Decimal(str(r[6] or "0.00")),
-                "balance": Decimal(str(r[7] or "0.00"))
-            })
-    except Exception:
-        pass
 
     records_by_id = {rec["legacy_id"]: rec for rec in raw_records}
     

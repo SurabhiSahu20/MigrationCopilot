@@ -25,6 +25,8 @@ def run_benchmark_pipeline(client, migration_id):
     for stage in ("mapping", "validation", "dedup"):
         response = client.post(f"/api/{stage}/{migration_id}/run")
         assert response.status_code == 200, response.text
+        if stage == "mapping":
+            assert client.post(f"/api/mapping/{migration_id}/confirm-all").status_code == 200
 
 
 def test_synthetic_benchmark_matches_ground_truth(synthetic_migration):

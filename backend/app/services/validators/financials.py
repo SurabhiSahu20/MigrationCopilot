@@ -16,6 +16,8 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
     """).fetchall()
     
     for l_id, r_id, lbr, prt, tot in line_rows:
+        if None in (lbr, prt, tot):
+            continue
         lbr_dec = Decimal(str(lbr or 0.0))
         prt_dec = Decimal(str(prt or 0.0))
         tot_dec = Decimal(str(tot or 0.0))
@@ -51,6 +53,8 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
     """).fetchall()
     
     for r_id, ro_tot, calc_sum, l_cnt, st in ro_sum_rows:
+        if ro_tot is None:
+            continue
         tot_dec = Decimal(str(ro_tot or 0.0))
         sum_dec = Decimal(str(calc_sum or 0.0))
         diff = tot_dec - sum_dec

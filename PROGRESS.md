@@ -1,5 +1,9 @@
 # Migration Copilot progress
 
+## Phase 11 · 2026-12-04
+
+1. **Approved mapping materialization.** Validation, dedup and reconciliation use a shared source projection of confirmed proposals and manual quarantine mappings. The renamed/reordered fixture produced identical findings, lineage and control totals, including a currency transform and manual money mapping. Unapproved money fields block release. Backend: 22 passed. TypeScript and Vite build passed.
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.

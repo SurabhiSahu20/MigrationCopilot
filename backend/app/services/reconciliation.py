@@ -2,21 +2,19 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from app.services.materializer import MONEY_FIELDS, SOURCE_TARGETS, approved_projection, source_rows
 from uuid import uuid4
 
 ZERO = Decimal("0.00")
-CENT = Decimal("0.01")
-MAX_AMOUNT = Decimal("9999999999.99")
 FIELDS = ("ro_total", "ro_line_total", "gl_debits", "gl_credits", "customer_deposit", "balance_due")
-# The staged fields consumed by the current materializer and customer deduplication.
-SOURCES = {
-    "raw_repair_orders": ("repair_orders", "RO_NUM", {"RO_AMT_TOT": "ro_total", "BAL_OWED": "balance_due"}),
-    "raw_ro_lines": ("ro_lines", "LINE_UID", {"LN_TOT_AMT": "ro_line_total", "LBR_AMT": None, "PRT_AMT": None}),
-    "raw_gl_journals": ("gl_journals", "JRNL_ID", {"DR_AMT": "gl_debits", "CR_AMT": "gl_credits"}),
-    "raw_customers_sales": ("customers_unified", "SLS_CUST_ID", {"DEP_BAL_AMT": "customer_deposit"}),
-    "raw_customers_service": ("customers_unified", "SVC_CUST_NO", {"AR_BAL_DUE": "balance_due"}),
-    "raw_customers_accounting": ("customers_unified", "ACCT_CUST_ID", {"DEP_AMT": "customer_deposit", "AR_BAL": "balance_due"}),
+SOURCE_CONTROLS = {
+    "raw_repair_orders": ("ro_id", {"ro_total", "balance_due"}),
+    "raw_ro_lines": ("ro_line_id", {"line_total", "labor_amount", "parts_amount"}),
+    "raw_gl_journals": ("journal_entry_id", {"debit_amount", "credit_amount"}),
+    "raw_customers_sales": ("unified_customer_id", {"customer_deposit"}),
+    "raw_customers_service": ("unified_customer_id", {"balance_due"}),
+    "raw_customers_accounting": ("unified_customer_id", {"customer_deposit", "balance_due"}),
 }
 EXPORT_COLUMNS = {
     "customers_unified": "unified_customer_id first_name last_name email phone address customer_deposit balance_due source_departments tier",
@@ -25,10 +23,6 @@ EXPORT_COLUMNS = {
     "ro_lines": "ro_line_id ro_id line_number op_code description labor_amount parts_amount line_total",
     "gl_journals": "journal_entry_id entry_date description total_debits total_credits is_balanced tier",
     "gl_journal_lines": "gl_line_id journal_entry_id account_code account_name memo debit_amount credit_amount",
-}
-PROTECTED_TARGETS = {
-    "ro_total", "line_total", "debit_amount", "credit_amount", "total_debits",
-    "total_credits", "customer_deposit", "balance_due", "labor_amount", "parts_amount",
 }
 TARGET_METRIC = {
     "line_total": "ro_line_total", "debit_amount": "gl_debits", "credit_amount": "gl_credits",
@@ -43,78 +37,62 @@ def records(conn, query, parameters=()):
             for row in result.fetchall()]
 
 
-def source_amount(value):
-    if value is None or not str(value).strip():
-        return ZERO
-    try:
-        amount = Decimal(str(value).strip())
-        if amount.is_finite() and abs(amount) <= MAX_AMOUNT and amount == amount.quantize(CENT):
-            return amount.quantize(CENT)
-    except InvalidOperation:
-        pass
-    return None
-
-
 def source_money(conn, migration_id):
-    """Read original values independently of canonical casts and review edits."""
+    """Compare the approved source projection with the separately edited canonical data."""
+    from app.services.ai_mapper import FALLBACK_SCHEMA_MAP
+
     lineage = {(table, legacy.strip()): unified for table, legacy, unified in conn.execute("""
         SELECT legacy_source_table, legacy_customer_id, unified_customer_id FROM merge_lineage
     """).fetchall()}
-    schemas = defaultdict(set)
-    for table, column in conn.execute("""
-        SELECT table_name, column_name FROM information_schema.columns
-        WHERE starts_with(table_name, 'raw_')
-    """).fetchall():
-        schemas[table].add(column)
-
-    blockers = []
+    schemas, bindings, blockers = approved_projection(conn, migration_id)
     facts = defaultdict(lambda: ZERO)
     void_orders = set()
-    for table, (entity, identifier, fields) in SOURCES.items():
+    for table, (identifier, fields) in SOURCE_CONTROLS.items():
         if table not in schemas:
             continue
-        required = {identifier, *fields}
+        entity = SOURCE_TARGETS[table] if table != "raw_gl_journals" else "gl_journals"
+        mapped = bindings[table]
+        required = fields | {identifier}
         if entity == "repair_orders":
-            required.add("RO_STAT")
+            required.add("status")
         elif entity == "ro_lines":
-            required.add("RO_NUM_FK")
-        missing = required - schemas[table]
-        if missing:
-            blockers.append({"code": "MISSING_SOURCE_FIELDS", "table": table, "fields": sorted(missing)})
-            continue
-        selected = sorted(required | (schemas[table] & {"_raw_row_num"}))
-        columns = ", ".join(f'"{name}"' for name in selected)
-        raw_rows = records(conn, f'SELECT {columns} FROM "{table}"')
-        for row in raw_rows:
-            ref = str(row[identifier] or "").strip()
-            if entity == "repair_orders" and str(row["RO_STAT"]).strip().upper() == "VOID":
+            required.add("ro_id")
+        if missing := required - mapped.keys():
+            blockers.append({"code": "UNAPPROVED_SOURCE_FIELDS", "table": table, "fields": sorted(missing)})
+        baseline = FALLBACK_SCHEMA_MAP[table]["mappings"]
+        protected_columns = {column for column in schemas[table] if baseline.get(column, (None,))[0] in MONEY_FIELDS}
+        mapped_columns = {column for field, (column, _) in mapped.items() if field in MONEY_FIELDS}
+        if remaining := protected_columns - mapped_columns:
+            blockers.append({"code": "UNAPPROVED_MONEY_COLUMNS", "table": table, "fields": sorted(remaining)})
+
+        for row in source_rows(conn, table, mapped):
+            ref = row.get(identifier) or ""
+            if entity == "repair_orders" and row.get("status") == "VOID":
                 void_orders.add(ref)
             if entity == "customers_unified":
-                ref = lineage.get((table, ref), f'{table}/{ref}')
-            key_ref = ref or f'{table}/row/{row.get("_raw_row_num")}'
-            for column, field in fields.items():
-                amount = source_amount(row[column])
+                ref = lineage.get((table, ref), f"{table}/{ref}")
+            key_ref = ref or f'{table}/row/{row["_row"]}'
+            for column in sorted(MONEY_FIELDS & mapped.keys()):
+                field = TARGET_METRIC.get(column, column)
+                amount = row[column]
                 if amount is None:
                     blockers.append({
-                        "code": "UNPARSEABLE_AMOUNT", "table": table, "field": column,
-                        "record_ref": key_ref, "row": row.get("_raw_row_num"),
+                        "code": "UNPARSEABLE_AMOUNT", "table": table, "field": mapped[column][0],
+                        "record_ref": key_ref, "row": row["_row"],
                     })
                     continue
                 if field is None or (field == "ro_total" and ref in void_orders):
                     continue
-                if entity == "ro_lines" and str(row["RO_NUM_FK"] or "").strip() in void_orders:
+                if entity == "ro_lines" and row.get("ro_id") in void_orders:
                     continue
                 facts[entity, key_ref, field] += amount
 
     for table, column, target in conn.execute("""
         SELECT legacy_table, legacy_column, target_column FROM mapping_proposals
-        WHERE migration_id = ? AND status = 'confirmed'
+        WHERE migration_id = ? AND status <> 'confirmed'
     """, [migration_id]).fetchall():
-        if target not in PROTECTED_TARGETS:
-            continue
-        source_fields = SOURCES.get(table, (None, None, {}))[2]
-        if column not in source_fields or source_fields[column] != TARGET_METRIC.get(target, target):
-            blockers.append({"code": "UNSUPPORTED_MONEY_MAPPING", "table": table, "field": column})
+        if target in MONEY_FIELDS and column not in {source for source, _ in bindings[table].values()}:
+            blockers.append({"code": "UNAPPROVED_MONEY_COLUMNS", "table": table, "field": column})
 
     return facts, blockers, void_orders
 
@@ -179,7 +157,8 @@ def verified_rows(conn, migration_id, void_orders):
 
     line_sums = defaultdict(lambda: ZERO)
     for line in package["ro_lines"][1].values():
-        line_sums[line["ro_id"]] += line["line_total"]
+        if line["line_total"] is not None:
+            line_sums[line["ro_id"]] += line["line_total"]
     for ref, order in package["repair_orders"][1].items():
         order["calculated_line_sum"] = line_sums[ref]
     return package, excluded, orphan_lines
@@ -268,8 +247,9 @@ def reconcile(conn, migration_id):
                 verified[table, ref, field] += row[column] if row[column] is not None else ZERO
     for line in package["gl_journal_lines"][1].values():
         journal = line["journal_entry_id"]
-        verified["gl_journals", journal, "gl_debits"] += line["debit_amount"]
-        verified["gl_journals", journal, "gl_credits"] += line["credit_amount"]
+        for field, column in (("gl_debits", "debit_amount"), ("gl_credits", "credit_amount")):
+            if line[column] is not None:
+                verified["gl_journals", journal, field] += line[column]
     for ref, row in package["gl_journals"][1].items():
         row["total_debits"] = verified["gl_journals", ref, "gl_debits"]
         row["total_credits"] = verified["gl_journals", ref, "gl_credits"]
@@ -323,7 +303,7 @@ def financial_source_findings(conn, migration_id):
             "finding_id": f"find_{uuid4().hex[:10]}", "migration_id": migration_id,
             "rule_id": "RULE_FK_005_PRE", "severity": "CRITICAL", "tier": 3,
             "touches_money": False, "entity_table": "ro_lines", "record_ref": ref,
-            "legacy_value": None, "expected_value": None, "delta_amount": amount,
+            "legacy_value": None, "expected_value": None, "delta_amount": amount if amount is not None else ZERO,
             "message": "The RO line has no staged repair order. Exclude it with a reason or correct the source.",
         }
     for blocker in blockers:

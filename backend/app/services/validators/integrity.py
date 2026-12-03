@@ -5,6 +5,7 @@ from datetime import datetime
 import duckdb
 import uuid
 import re
+from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
 
 def parse_date_to_iso(date_str: str) -> str:
     """Attempt to parse date strings (MM/DD/YYYY, DD-Mon-YY, YYYY-MM-DD) into ISO YYYY-MM-DD."""
@@ -106,18 +107,10 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
     """RULE_FK_005_PRE & RULE_FK_005_CLOSED: Two-pass pre-dedup foreign key validation for repair orders."""
     findings = []
     
-    # 1. Collect all known staged customer IDs across Sales, Service, and Accounting
-    staged_cust_ids: Set[str] = set()
-    for tbl, id_col in [
-        ("raw_customers_sales", "SLS_CUST_ID"),
-        ("raw_customers_service", "SVC_CUST_NO"),
-        ("raw_customers_accounting", "ACCT_CUST_ID")
-    ]:
-        try:
-            res = conn.execute(f'SELECT DISTINCT "{id_col}" FROM "{tbl}" WHERE "{id_col}" IS NOT NULL').fetchall()
-            staged_cust_ids.update(r[0] for r in res)
-        except Exception:
-            pass
+    _, bindings, _ = approved_projection(conn, migration_id)
+    staged_cust_ids = {row["unified_customer_id"]
+                       for table in CUSTOMER_SOURCES for row in source_rows(conn, table, bindings[table])
+                       if row.get("unified_customer_id")}
 
     # 2. Collect all known vehicle VINs
     vehicle_vins = set(r[0] for r in conn.execute("SELECT vin FROM vehicles").fetchall())

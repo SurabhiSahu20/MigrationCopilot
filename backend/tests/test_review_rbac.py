@@ -1,3 +1,4 @@
+from conftest import approve_fixture_mappings
 import pytest
 from httpx import AsyncClient, ASGITransport
 from app.main import app
@@ -14,6 +15,7 @@ async def test_review_queue_rbac_and_decisions():
     
     # Setup state
     ingest_synthetic_bundle(migration_id)
+    await approve_fixture_mappings(conn, migration_id)
     run_deterministic_rules(conn, migration_id)
     run_customer_deduplication(conn, migration_id)
     build_three_tier_review_queue(conn, migration_id)

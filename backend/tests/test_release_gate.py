@@ -40,6 +40,8 @@ def run_pipeline(client, migration_id):
     for step in ("mapping", "validation", "dedup", "routing"):
         response = client.post(f"/api/{step}/{migration_id}/run")
         assert response.status_code == 200, response.text
+        if step == "mapping":
+            assert client.post(f"/api/mapping/{migration_id}/confirm-all").status_code == 200
 
 
 def decide_tier3(client, migration_id, conn, *, correct_gl=False):
