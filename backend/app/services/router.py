@@ -29,7 +29,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
     for f in findings:
         f_id, r_id, sev, tier, touches_money, tbl, ref, leg_val, exp_val, delta, msg = f
         
-        delta_dec = Decimal(str(delta or 0.0))
+        delta_dec = delta if delta is not None else Decimal("0.00")
         item_type = "FINANCIAL_DISCREPANCY" if touches_money else ("DATA_INTEGRITY" if tier == 3 else "DATE_NORMALIZATION")
         
         if (tbl, ref, r_id, item_type) in routed:
@@ -46,7 +46,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "entity": tbl,
             "record_id": ref,
             "expected_value": exp_val,
-            "delta": float(delta_dec),
+            "delta": str(delta_dec),
             "rule_id": r_id
         }
 
@@ -65,9 +65,9 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
                     "line_num": l[1],
                     "op_code": l[2],
                     "desc": l[3],
-                    "labor": float(l[4]),
-                    "parts": float(l[5]),
-                    "total": float(l[6])
+                    "labor": str(l[4]) if l[4] is not None else None,
+                    "parts": str(l[5]) if l[5] is not None else None,
+                    "total": str(l[6]) if l[6] is not None else None
                 }
                 for l in lines
             ]
@@ -87,8 +87,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
                 {
                     "line_id": g[0],
                     "account": f"{g[1]} - {g[2]}",
-                    "debit": float(g[3]),
-                    "credit": float(g[4]),
+                    "debit": str(g[3]) if g[3] is not None else None,
+                    "credit": str(g[4]) if g[4] is not None else None,
                     "memo": g[5]
                 }
                 for g in gl_lines
@@ -136,9 +136,9 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         if any((("customers_unified", uid, rule, "CUSTOMER_DEDUP") in routed)
                for rule in (None, "RULE_MONEY_007")):
             continue
-        dep_dec = Decimal(str(dep or 0.0))
-        bal_dec = Decimal(str(bal or 0.0))
-        touches_money = bool(dep_dec or bal_dec)
+        dep_dec = dep if dep is not None else Decimal("0.00")
+        bal_dec = bal if bal is not None else Decimal("0.00")
+        touches_money = bool(dep_dec or bal_dec) or dep is None or bal is None
         
         # Errata §1.3 & §2.3: deposits or balance forces merge to Tier 3 human review
         tier = 3 if touches_money else (2 if score >= 90.0 else 3)
@@ -159,8 +159,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "entity": "customers_unified",
             "unified_id": uid,
             "sources": legacy_sources,
-            "combined_deposit": float(dep_dec),
-            "combined_balance": float(bal_dec)
+            "combined_deposit": str(dep_dec),
+            "combined_balance": str(bal_dec)
         }
         proposed_payload = {
             "entity": "customers_unified",
@@ -169,8 +169,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "email": em,
             "phone": ph,
             "address": addr,
-            "customer_deposit": float(dep_dec),
-            "balance_due": float(bal_dec),
+            "customer_deposit": str(dep_dec),
+            "balance_due": str(bal_dec),
             "departments": depts,
             "match_score": round(float(score), 2)
         }
@@ -232,5 +232,5 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         "tier1_auto_applied_count": auto_applied,
         "tier2_queue_count": counts.get(2, 0),
         "tier3_queue_count": counts.get(3, 0),
-        "unexplained_dollars": float(reconcile(conn, migration_id).unexplained_dollars)
+        "unexplained_dollars": str(reconcile(conn, migration_id).unexplained_dollars)
     }

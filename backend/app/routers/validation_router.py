@@ -6,7 +6,7 @@ from app.auth import get_current_user, require_role
 from app.models.auth import User
 from app.db.duckdb_manager import get_workspace_db
 from app.services.workspace import active_workspace, require_writable_workspace
-from app.services.rule_engine import run_deterministic_rules
+from app.services.rule_engine import run_deterministic_rules, validation_summary
 
 router = APIRouter(prefix="/api/validation", tags=["Validation Engine"])
 
@@ -63,7 +63,7 @@ async def get_findings(
             "record_ref": r[7],
             "legacy_value": r[8],
             "expected_value": r[9],
-            "delta_amount": float(r[10] or 0.0),
+            "delta_amount": str(r[10]) if r[10] is not None else "0.00",
             "message": r[11],
             "created_at": str(r[12])
         })
@@ -71,5 +71,6 @@ async def get_findings(
     return {
         "migration_id": migration_id,
         "count": len(findings),
+        "summary": validation_summary(conn, migration_id),
         "findings": findings
     }

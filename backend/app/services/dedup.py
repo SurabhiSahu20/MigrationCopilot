@@ -79,8 +79,8 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
                 "email": row.get("email", "").lower(),
                 "phone": normalize_phone(row.get("phone")),
                 "address": row.get("address", ""),
-                "deposit": row.get("customer_deposit") or Decimal("0.00"),
-                "balance": row.get("balance_due") or Decimal("0.00"),
+                "deposit": row.get("customer_deposit", Decimal("0.00")),
+                "balance": row.get("balance_due", Decimal("0.00")),
             })
 
     records_by_id = {rec["legacy_id"]: rec for rec in raw_records}
@@ -196,8 +196,8 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         for mid in members:
             m_rec = records_by_id[mid]
             depts.add(m_rec["dept"])
-            sum_deposit += m_rec["deposit"]
-            sum_balance += m_rec["balance"]
+            sum_deposit = sum_deposit + m_rec["deposit"] if sum_deposit is not None and m_rec["deposit"] is not None else None
+            sum_balance = sum_balance + m_rec["balance"] if sum_balance is not None and m_rec["balance"] is not None else None
             
             if not best_fname and m_rec["fname"]:
                 best_fname = m_rec["fname"]
@@ -210,7 +210,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             if not best_addr and m_rec["address"]:
                 best_addr = m_rec["address"]
 
-        touches_money = bool(sum_deposit or sum_balance)
+        touches_money = bool(sum_deposit or sum_balance) or sum_deposit is None or sum_balance is None
         
         # Routing Tier determination
         if is_singleton:

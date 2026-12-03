@@ -5,6 +5,7 @@ from datetime import datetime
 import duckdb
 import uuid
 import re
+from decimal import Decimal
 from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
 
 def parse_date_to_iso(date_str: str) -> str:
@@ -73,7 +74,7 @@ def validate_odometer_monotonicity(conn: duckdb.DuckDBPyConnection, migration_id
                 "record_ref": r_id,
                 "legacy_value": str(odo),
                 "expected_value": ">= 0",
-                "delta_amount": 0.0,
+                "delta_amount": Decimal("0.00"),
                 "message": f"Negative odometer reading ({odo}) recorded on RO {r_id} for VIN {vin}."
             })
             continue
@@ -95,7 +96,7 @@ def validate_odometer_monotonicity(conn: duckdb.DuckDBPyConnection, migration_id
                     "record_ref": r_id,
                     "legacy_value": f"{odo} miles",
                     "expected_value": f">= {prev_odo} miles (from {prev_ro})",
-                    "delta_amount": 0.0,
+                    "delta_amount": Decimal("0.00"),
                     "message": f"Odometer rollback detected on VIN {vin}: RO {r_id} shows {odo} miles, but earlier RO {prev_ro} was {prev_odo} miles."
                 })
             prev_odo = max(prev_odo, odo)
@@ -133,12 +134,12 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                     "rule_id": "RULE_FK_005_PRE",
                     "severity": "CRITICAL",
                     "tier": 3,
-                    "touches_money": float(tot or 0) > 0,
+                    "touches_money": bool(tot),
                     "entity_table": "repair_orders",
                     "record_ref": r_id,
                     "legacy_value": f"cust: {cust_id}",
                     "expected_value": "Valid customer ID in staged customers",
-                    "delta_amount": float(tot or 0.0),
+                    "delta_amount": tot if tot is not None else Decimal("0.00"),
                     "message": f"Orphaned OPEN Repair Order {r_id} references nonexistent customer ID '{cust_id}'."
                 })
             if not has_vin:
@@ -148,12 +149,12 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                     "rule_id": "RULE_FK_005_PRE",
                     "severity": "CRITICAL",
                     "tier": 3,
-                    "touches_money": float(tot or 0) > 0,
+                    "touches_money": bool(tot),
                     "entity_table": "repair_orders",
                     "record_ref": r_id,
                     "legacy_value": f"vin: {vin}",
                     "expected_value": "Valid VIN in vehicles",
-                    "delta_amount": float(tot or 0.0),
+                    "delta_amount": tot if tot is not None else Decimal("0.00"),
                     "message": f"Orphaned OPEN Repair Order {r_id} references nonexistent vehicle VIN '{vin}'."
                 })
         else:
@@ -170,7 +171,7 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                     "record_ref": r_id,
                     "legacy_value": f"cust: {cust_id}, vin: {vin}",
                     "expected_value": "Historical customer/vehicle link",
-                    "delta_amount": 0.0,
+                    "delta_amount": Decimal("0.00"),
                     "message": f"Historical {st} RO {r_id} has unresolved customer or vehicle link."
                 })
                 
@@ -202,7 +203,7 @@ def validate_types_and_dates(conn: duckdb.DuckDBPyConnection, migration_id: str)
                 "record_ref": r_id,
                 "legacy_value": raw_str,
                 "expected_value": iso_candidate,
-                "delta_amount": 0.0,
+                "delta_amount": Decimal("0.00"),
                 "message": f"Non-ISO date '{raw_str}' on RO {r_id} is normalizable to '{iso_candidate}'."
             })
         else:
@@ -218,7 +219,7 @@ def validate_types_and_dates(conn: duckdb.DuckDBPyConnection, migration_id: str)
                 "record_ref": r_id,
                 "legacy_value": raw_str,
                 "expected_value": "Valid ISO 8601 Date",
-                "delta_amount": 0.0,
+                "delta_amount": Decimal("0.00"),
                 "message": f"Unparseable date string '{raw_str}' on RO {r_id}."
             })
             

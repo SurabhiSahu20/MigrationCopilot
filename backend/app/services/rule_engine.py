@@ -42,7 +42,7 @@ def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) 
                 "record_ref": vin,
                 "legacy_value": vin,
                 "expected_value": f"Check digit '{expected_cd}'" if expected_cd else "Valid ISO 3779 VIN",
-                "delta_amount": 0.0,
+                "delta_amount": Decimal("0.00"),
                 "message": f"Invalid VIN '{vin}': {reason}"
             })
 
@@ -90,34 +90,25 @@ def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) 
             f["legacy_value"], f["expected_value"], f["delta_amount"], f["message"]
         ])
 
-    # 9. Compute summary metrics
-    tier1_clean = conn.execute("""
-        SELECT 
-            (SELECT COUNT(*) FROM vehicles WHERE tier = 1) +
-            (SELECT COUNT(*) FROM repair_orders WHERE tier = 1) +
-            (SELECT COUNT(*) FROM gl_journals WHERE tier = 1)
-    """).fetchone()[0]
-
-    tier2_count = sum(1 for f in all_findings if f["tier"] == 2)
-    tier3_count = sum(1 for f in all_findings if f["tier"] == 3)
-    
-    # Calculate unexplained dollars from broken RO sums and unbalanced GLs
-    unexplained_dollars = Decimal("0.00")
-    for f in all_findings:
-        if f["touches_money"]:
-            unexplained_dollars += abs(Decimal(str(f["delta_amount"])))
-
     # Update migrations stepper state
     conn.execute("UPDATE migrations SET current_step = 4 WHERE migration_id = ?", [migration_id])
 
     return {
         "migration_id": migration_id,
-        "summary": {
-            "tier1_clean_records": tier1_clean,
-            "tier2_warning_count": tier2_count,
-            "tier3_critical_count": tier3_count,
-            "total_findings": len(all_findings),
-            "unexplained_dollars": float(unexplained_dollars)
-        },
-        "findings": all_findings
+        "summary": validation_summary(conn, migration_id),
+        "findings": [{**f, "delta_amount": str(f["delta_amount"])} for f in all_findings]
     }
+
+def validation_summary(conn, migration_id):
+    tier1_clean = conn.execute("""
+        SELECT (SELECT COUNT(*) FROM vehicles WHERE tier = 1) +
+               (SELECT COUNT(*) FROM repair_orders WHERE tier = 1) +
+               (SELECT COUNT(*) FROM gl_journals WHERE tier = 1)
+    """).fetchone()[0]
+    total, tier2, tier3, amount = conn.execute("""
+        SELECT COUNT(*), COUNT(*) FILTER (WHERE tier = 2), COUNT(*) FILTER (WHERE tier = 3),
+               COALESCE(SUM(ABS(delta_amount)) FILTER (WHERE touches_money), 0.00)
+        FROM validation_findings WHERE migration_id = ?
+    """, [migration_id]).fetchone()
+    return {"tier1_clean_records": tier1_clean, "tier2_warning_count": tier2,
+            "tier3_critical_count": tier3, "total_findings": total, "unexplained_dollars": str(amount)}

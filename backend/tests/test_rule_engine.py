@@ -38,7 +38,7 @@ def test_deterministic_rule_engine_synthetic_100_percent_recall():
     assert len(type_findings) >= 15, f"Expected at least 15 non-ISO dates, got {len(type_findings)}"
 
     # 4. Assert financial amounts
-    assert summary["unexplained_dollars"] > 0.0, "Unexplained dollars must be strictly > 0 before controller resolution"
+    assert Decimal(summary["unexplained_dollars"]) > Decimal("0.00"), "Unexplained dollars must be strictly > 0 before controller resolution"
     assert summary["tier3_critical_count"] > 0
 
     close_workspace_db(migration_id)

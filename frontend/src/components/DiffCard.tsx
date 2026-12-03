@@ -1,3 +1,4 @@
+import { formatDollars } from './ControlTotalsTable';
 /**
  * DiffCard — Side-by-side comparison of legacy vs. verified proposed data
  * for controller review queue items. Shows legacy payload on left, proposed
@@ -70,15 +71,15 @@ const LineItemTable: React.FC<{ items: any[]; type: 'ro' | 'gl' }> = ({ items, t
               <>
                 <td className="py-1 px-1 font-mono">{line.line_num}</td>
                 <td className="py-1 px-1">{line.op_code}</td>
-                <td className="py-1 px-1 text-right font-mono">${(line.labor || 0).toFixed(2)}</td>
-                <td className="py-1 px-1 text-right font-mono">${(line.parts || 0).toFixed(2)}</td>
-                <td className="py-1 px-1 text-right font-mono">${(line.total || 0).toFixed(2)}</td>
+                <td className="py-1 px-1 text-right font-mono">{line.labor == null ? "Unparseable" : formatDollars(line.labor)}</td>
+                <td className="py-1 px-1 text-right font-mono">{line.parts == null ? "Unparseable" : formatDollars(line.parts)}</td>
+                <td className="py-1 px-1 text-right font-mono">{line.total == null ? "Unparseable" : formatDollars(line.total)}</td>
               </>
             ) : (
               <>
                 <td className="py-1 px-1">{line.account}</td>
-                <td className="py-1 px-1 text-right font-mono">${(line.debit || 0).toFixed(2)}</td>
-                <td className="py-1 px-1 text-right font-mono">${(line.credit || 0).toFixed(2)}</td>
+                <td className="py-1 px-1 text-right font-mono">{line.debit == null ? "Unparseable" : formatDollars(line.debit)}</td>
+                <td className="py-1 px-1 text-right font-mono">{line.credit == null ? "Unparseable" : formatDollars(line.credit)}</td>
                 <td className="py-1 px-1 text-[#94A3B8] truncate max-w-[100px]">{line.memo}</td>
               </>
             )}
@@ -153,9 +154,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           )}
         </div>
         <div className="flex items-center space-x-2">
-          {Math.abs(item.dollar_delta) > 0 && (
+          {item.dollar_delta !== '0.00' && (
             <span className="text-xs font-mono font-bold text-[#F87171] bg-[#EF4444]/10 border border-[#EF4444]/30 px-2 py-0.5 rounded">
-              Variance: ${item.dollar_delta.toFixed(2)}
+              Variance: {formatDollars(item.dollar_delta)}
             </span>
           )}
           <button

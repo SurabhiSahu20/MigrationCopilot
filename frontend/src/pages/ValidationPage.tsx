@@ -1,3 +1,4 @@
+import { formatDollars } from '../components/ControlTotalsTable';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
@@ -30,19 +31,7 @@ export const ValidationPage: React.FC = () => {
     try {
       const res = await validationApi.getFindings(activeMigrationId);
       setFindings(res.findings || []);
-      // Calculate quick summary if not returned
-      const t3 = (res.findings || []).filter((f: any) => f.tier === 3).length;
-      const t2 = (res.findings || []).filter((f: any) => f.tier === 2).length;
-      const unexp = (res.findings || [])
-        .filter((f: any) => f.touches_money)
-        .reduce((acc: number, f: any) => acc + Math.abs(f.delta_amount), 0);
-      setSummary({
-        tier1_clean_records: 620,
-        tier2_warning_count: t2,
-        tier3_critical_count: t3,
-        total_findings: (res.findings || []).length,
-        unexplained_dollars: unexp,
-      });
+      setSummary(res.summary);
     } catch {
       // Not executed yet
     } finally {
@@ -177,15 +166,15 @@ export const ValidationPage: React.FC = () => {
           <div className="bg-[#111C33] border border-[#243554] p-4 rounded-xl shadow-lg">
             <span className="text-[11px] font-semibold text-[#94A3B8] uppercase block">Unexplained Dollars</span>
             <div className="flex items-baseline justify-between mt-2">
-              <span className={`text-2xl font-bold font-mono ${summary.unexplained_dollars > 0 ? 'text-[#F87171]' : 'text-[#4ADE80]'}`}>
-                ${summary.unexplained_dollars.toFixed(2)}
+              <span className={`text-2xl font-bold font-mono ${summary.unexplained_dollars !== '0.00' ? 'text-[#F87171]' : 'text-[#4ADE80]'}`}>
+                {formatDollars(summary.unexplained_dollars)}
               </span>
               <span className={`text-[10px] px-2 py-0.5 rounded border ${
-                summary.unexplained_dollars > 0
+                summary.unexplained_dollars !== '0.00'
                   ? 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#F87171]'
                   : 'bg-[#22C55E]/15 border-[#22C55E]/40 text-[#4ADE80]'
               }`}>
-                {summary.unexplained_dollars > 0 ? 'Export Locked' : 'Reconciled'}
+                {summary.unexplained_dollars !== '0.00' ? 'Flagged variance' : 'No flagged variance'}
               </span>
             </div>
             <p className="text-[10px] text-[#94A3B8] mt-1">Exact sum of broken RO totals and unbalanced GLs.</p>
@@ -286,8 +275,8 @@ export const ValidationPage: React.FC = () => {
                       {f.expected_value}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-bold">
-                      {f.delta_amount !== 0 ? (
-                        <span className="text-[#F87171]">${Math.abs(f.delta_amount).toFixed(2)}</span>
+                      {f.delta_amount !== '0.00' ? (
+                        <span className="text-[#F87171]">{formatDollars(f.delta_amount)}</span>
                       ) : (
                         <span className="text-[#94A3B8]">$0.00</span>
                       )}

@@ -4,6 +4,8 @@
 
 1. **Approved mapping materialization.** Validation, dedup and reconciliation use a shared source projection of confirmed proposals and manual quarantine mappings. The renamed/reordered fixture produced identical findings, lineage and control totals, including a currency transform and manual money mapping. Unapproved money fields block release. Backend: 22 passed. TypeScript and Vite build passed.
 
+2. **Exact money.** Validation, routing, review, reconciliation, and UI use Decimal or decimal strings at the API boundary. Invalid values remain unknown and block release. The seed-42 penny tests check RO and GL findings, numeric-input rejection, and the exact GL ledger adjustment through signed release. Backend: 22 passed. TypeScript and Vite build passed.
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.

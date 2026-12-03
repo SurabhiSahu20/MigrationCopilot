@@ -1,3 +1,4 @@
+import { formatDollars } from '../components/ControlTotalsTable';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
@@ -229,14 +230,14 @@ export const DedupPage: React.FC = () => {
               <div className="flex space-x-3">
                 <div>
                   <span className="text-[10px] text-[#94A3B8] uppercase block">Total Deposit</span>
-                  <span className={`font-mono font-bold ${cluster.customer_deposit > 0 ? 'text-[#FBBF24]' : 'text-[#94A3B8]'}`}>
-                    ${cluster.customer_deposit.toFixed(2)}
+                  <span className={`font-mono font-bold ${cluster.customer_deposit !== '0.00' ? 'text-[#FBBF24]' : 'text-[#94A3B8]'}`}>
+                    {cluster.customer_deposit === null ? "Unparseable" : formatDollars(cluster.customer_deposit)}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-[#94A3B8] uppercase block">AR Balance</span>
-                  <span className={`font-mono font-bold ${cluster.balance_due > 0 ? 'text-[#F87171]' : 'text-[#94A3B8]'}`}>
-                    ${cluster.balance_due.toFixed(2)}
+                  <span className={`font-mono font-bold ${cluster.balance_due !== '0.00' ? 'text-[#F87171]' : 'text-[#94A3B8]'}`}>
+                    {cluster.balance_due === null ? "Unparseable" : formatDollars(cluster.balance_due)}
                   </span>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 from conftest import approve_fixture_mappings
 import pytest
+from decimal import Decimal
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.db.duckdb_manager import get_workspace_db, close_workspace_db
@@ -97,7 +98,7 @@ async def test_review_queue_rbac_and_decisions():
             cookies=ctrl_cookies
         )
         assert ctrl_decide.status_code == 200
-        assert ctrl_decide.json()["unexplained_dollars"] < initial_unexplained
+        assert Decimal(ctrl_decide.json()["unexplained_dollars"]) < Decimal(initial_unexplained)
 
         status_res = await client.get(f"/api/migrations/{migration_id}/status", cookies=ctrl_cookies)
         assert status_res.json()["unexplained_dollars"] == ctrl_decide.json()["unexplained_dollars"]

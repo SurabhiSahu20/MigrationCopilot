@@ -76,7 +76,21 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert client.post(wipe, json={"download_confirmed": True}).status_code == 403
     login(client, "controller")
 
+    findings = client.get(f"/api/validation/{mid}/findings").json()["findings"]
+    penny_rules = {f["rule_id"] for f in findings if abs(Decimal(f["delta_amount"])) == Decimal("0.01")}
+    assert {"RULE_RO_003", "RULE_GL_004"} <= penny_rules
+    queue = client.get(f"/api/review/{mid}/queue?tier=3").json()["items"]
+    penny = next(item for item in queue if item["rule_id"] == "RULE_GL_004" and item["dollar_delta"] == "0.01")
+    response = client.post(f'/api/review/{penny["review_id"]}/decide', json={
+        "decision": "APPROVED", "note": NOTE, "action_type": "CONTROLLER_CORRECTING_ENTRY",
+        "account_code": "4020", "resolved_amount": 0.01,
+    })
+    assert response.status_code == 422
     decide_tier3(client, mid, conn, correct_gl=True)
+    assert conn.execute("""
+        SELECT a.amount FROM reconciliation_adjustments a JOIN reconciliation_ledger l USING (ledger_id)
+        WHERE l.record_ref = ? AND a.money_field = 'gl_credits'
+    """, [penny["record_ref"]]).fetchone() == (Decimal("-0.01"),)
     summary = client.get(preview).json()["control_totals"]
     assert summary["can_release"]
     assert summary["unexplained_dollars"] == "0.00"
@@ -84,7 +98,7 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert len(totals) == 6
     assert Decimal(totals["gl_credits"]["approved_adjustments"]) != 0
     assert Decimal(totals["ro_line_total"]["explicitly_excluded_dollars"]) > 0
-    assert client.get(f"/api/migrations/{mid}/status").json()["unexplained_dollars"] == 0
+    assert client.get(f"/api/migrations/{mid}/status").json()["unexplained_dollars"] == "0.00"
 
     # A non-financial pending item still blocks a fully balanced migration.
     conn.execute("""

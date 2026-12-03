@@ -95,7 +95,7 @@ export interface ValidationFinding {
   record_ref: string;
   legacy_value: string;
   expected_value: string;
-  delta_amount: number;
+  delta_amount: string;
   message: string;
   created_at: string;
 }
@@ -105,7 +105,7 @@ export interface ValidationSummary {
   tier2_warning_count: number;
   tier3_critical_count: number;
   total_findings: number;
-  unexplained_dollars: number;
+  unexplained_dollars: string;
 }
 
 export interface ValidationResponse {
@@ -136,8 +136,8 @@ export interface DedupCluster {
   email: string;
   phone: string;
   address: string;
-  customer_deposit: number;
-  balance_due: number;
+  customer_deposit: string | null;
+  balance_due: string | null;
   source_departments: string;
   tier: number;
   member_count: number;
@@ -182,7 +182,7 @@ export interface ReviewItem {
   touches_money: boolean;
   legacy_payload: any;
   proposed_payload: any;
-  dollar_delta: number;
+  dollar_delta: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewer_id?: string;
   reviewer_role?: string;
@@ -194,7 +194,7 @@ export interface ReviewItem {
 export interface ReviewQueueResponse {
   migration_id: string;
   count: number;
-  unexplained_dollars: number;
+  unexplained_dollars: string;
   tier3_pending_count: number;
   items: ReviewItem[];
   auto_applied: AutoAppliedRecord[];
@@ -205,7 +205,7 @@ export interface MigrationStatus {
   current_step: number;
   stale_from_step: number | null;
   status: string;
-  unexplained_dollars: number;
+  unexplained_dollars: string;
   unexplained_dollars_decimal: string;
   tier3_pending_count: number;
   privacy_wall_active: boolean;

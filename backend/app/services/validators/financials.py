@@ -1,6 +1,6 @@
 """Financial validators: RO line sums, GL journal debits=credits, and money guardrails."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from typing import List, Dict, Any
 import duckdb
 import uuid
@@ -18,9 +18,9 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
     for l_id, r_id, lbr, prt, tot in line_rows:
         if None in (lbr, prt, tot):
             continue
-        lbr_dec = Decimal(str(lbr or 0.0))
-        prt_dec = Decimal(str(prt or 0.0))
-        tot_dec = Decimal(str(tot or 0.0))
+        lbr_dec = lbr
+        prt_dec = prt
+        tot_dec = tot
         expected_line = lbr_dec + prt_dec
         line_diff = tot_dec - expected_line
         if abs(line_diff) != Decimal("0.00"):
@@ -35,7 +35,7 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
                 "record_ref": l_id,
                 "legacy_value": f"{tot_dec:.2f}",
                 "expected_value": f"{expected_line:.2f}",
-                "delta_amount": float(line_diff),
+                "delta_amount": line_diff,
                 "message": f"RO line {l_id} total ${tot_dec:.2f} != labor (${lbr_dec:.2f}) + parts (${prt_dec:.2f}), delta: ${line_diff:.2f}"
             })
 
@@ -44,7 +44,8 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
         SELECT 
             ro.ro_id,
             ro.ro_total,
-            COALESCE(SUM(lines.line_total), 0.0) as calculated_sum,
+            COALESCE(SUM(lines.line_total), 0.00) as calculated_sum,
+            COUNT(lines.line_total) as parsed_count,
             COUNT(lines.ro_line_id) as line_count,
             ro.status
         FROM repair_orders ro
@@ -52,11 +53,11 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
         GROUP BY ro.ro_id, ro.ro_total, ro.status
     """).fetchall()
     
-    for r_id, ro_tot, calc_sum, l_cnt, st in ro_sum_rows:
-        if ro_tot is None:
+    for r_id, ro_tot, calc_sum, parsed_count, l_cnt, st in ro_sum_rows:
+        if ro_tot is None or parsed_count != l_cnt:
             continue
-        tot_dec = Decimal(str(ro_tot or 0.0))
-        sum_dec = Decimal(str(calc_sum or 0.0))
+        tot_dec = ro_tot
+        sum_dec = calc_sum
         diff = tot_dec - sum_dec
         
         # Check for 0-line non-VOID ROs
@@ -72,7 +73,7 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
                 "record_ref": r_id,
                 "legacy_value": f"{tot_dec:.2f}",
                 "expected_value": "0.00",
-                "delta_amount": float(tot_dec),
+                "delta_amount": tot_dec,
                 "message": f"Active repair order {r_id} has 0 line items but billed total of ${tot_dec:.2f}."
             })
             continue
@@ -89,18 +90,18 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
                 "record_ref": r_id,
                 "legacy_value": f"{tot_dec:.2f}",
                 "expected_value": f"{sum_dec:.2f}",
-                "delta_amount": float(diff),
+                "delta_amount": diff,
                 "message": f"RO {r_id} header total (${tot_dec:.2f}) does not match line item sum (${sum_dec:.2f}), discrepancy: ${diff:.2f}"
             })
             # Also update repair_orders calculated_line_sum
             conn.execute(
                 "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
-                [float(sum_dec), r_id]
+                [sum_dec, r_id]
             )
         else:
             conn.execute(
                 "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
-                [float(sum_dec), r_id]
+                [sum_dec, r_id]
             )
             
     return findings
@@ -112,15 +113,18 @@ def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> 
     gl_rows = conn.execute("""
         SELECT 
             journal_entry_id,
-            COALESCE(SUM(debit_amount), 0.0) as sum_debits,
-            COALESCE(SUM(credit_amount), 0.0) as sum_credits
+            SUM(debit_amount) as sum_debits,
+            SUM(credit_amount) as sum_credits,
+            COUNT(*) FILTER (WHERE debit_amount IS NULL OR credit_amount IS NULL) as invalid_count
         FROM gl_journal_lines
         GROUP BY journal_entry_id
     """).fetchall()
     
-    for j_id, dr, cr in gl_rows:
-        dr_dec = Decimal(str(dr or 0.0))
-        cr_dec = Decimal(str(cr or 0.0))
+    for j_id, dr, cr, invalid_count in gl_rows:
+        if invalid_count:
+            continue
+        dr_dec = dr
+        cr_dec = cr
         diff = dr_dec - cr_dec
         
         is_balanced = (abs(diff) == Decimal("0.00"))
@@ -128,7 +132,7 @@ def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> 
             UPDATE gl_journals 
             SET total_debits = ?, total_credits = ?, is_balanced = ?, tier = ?
             WHERE journal_entry_id = ?
-        """, [float(dr_dec), float(cr_dec), is_balanced, 1 if is_balanced else 3, j_id])
+        """, [dr_dec, cr_dec, is_balanced, 1 if is_balanced else 3, j_id])
         
         if not is_balanced:
             findings.append({
@@ -142,7 +146,7 @@ def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> 
                 "record_ref": j_id,
                 "legacy_value": f"DR: ${dr_dec:.2f}, CR: ${cr_dec:.2f}",
                 "expected_value": f"DR == CR (${dr_dec:.2f})",
-                "delta_amount": float(diff),
+                "delta_amount": diff,
                 "message": f"GL Journal {j_id} is out of balance: Debits (${dr_dec:.2f}) != Credits (${cr_dec:.2f}), delta: ${diff:.2f}"
             })
             

@@ -5,6 +5,8 @@ import {
   MigrationStatus,
   ProfileResponse,
   MappingResponse,
+  ValidationFinding,
+  ValidationSummary,
   ValidationResponse,
   DedupResponse,
   EvaluationResult,
@@ -115,7 +117,7 @@ export const validationApi = {
     let url = `/api/validation/${migrationId}/findings?`;
     if (tier !== undefined) url += `tier=${tier}&`;
     if (ruleId) url += `rule_id=${ruleId}&`;
-    return apiRequest<{ migration_id: string; count: number; findings: any[] }>(url);
+    return apiRequest<{ migration_id: string; count: number; findings: ValidationFinding[]; summary: ValidationSummary }>(url);
   },
 };
 
@@ -132,7 +134,7 @@ export const dedupApi = {
 
 export const reviewApi = {
   runRouting: (migrationId: string) =>
-    apiRequest<{ migration_id: string; tier1_auto_applied_count: number; tier2_queue_count: number; tier3_queue_count: number; unexplained_dollars: number }>(
+    apiRequest<{ migration_id: string; tier1_auto_applied_count: number; tier2_queue_count: number; tier3_queue_count: number; unexplained_dollars: string }>(
       `/api/routing/${migrationId}/run`,
       { method: 'POST' }
     ),
@@ -143,7 +145,7 @@ export const reviewApi = {
     return apiRequest<ReviewQueueResponse>(url);
   },
   decide: (reviewId: string, decision: ReviewDecision) =>
-    apiRequest<{ status: string; unexplained_dollars: number }>(
+    apiRequest<{ status: string; unexplained_dollars: string }>(
       `/api/review/${reviewId}/decide`,
       { method: 'POST', body: JSON.stringify(decision) },
     ),

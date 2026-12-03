@@ -4,7 +4,7 @@ import json
 import uuid
 from decimal import Decimal
 from typing import Literal, Optional
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.auth import User
@@ -21,6 +21,14 @@ class ReviewDecision(BaseModel):
     resolved_amount: Optional[Decimal] = Field(default=None, max_digits=12, decimal_places=2)
     account_code: Optional[str] = Field(default=None, max_length=32)
     action_type: Optional[str] = None # "ACCEPT_CALCULATED" | "CONTROLLER_CORRECTING_ENTRY" | "HOLD_FOR_SOURCE_CORRECTION"
+
+    @field_validator("resolved_amount", mode="before")
+    @classmethod
+    def amount_is_decimal_string(cls, value):
+        if value is not None and not isinstance(value, (str, Decimal)):
+            raise ValueError("Send the resolved amount as a decimal string.")
+        return value
+
 
 class DecideRequest(ReviewDecision):
     review_id: str
@@ -98,7 +106,7 @@ async def get_review_queue(
             "touches_money": r[7],
             "legacy_payload": json.loads(r[8]),
             "proposed_payload": json.loads(r[9]),
-            "dollar_delta": float(r[10] or 0.0),
+            "dollar_delta": str(r[10]) if r[10] is not None else "0.00",
             "status": r[11],
             "reviewer_id": r[12],
             "reviewer_role": r[13],
@@ -111,7 +119,7 @@ async def get_review_queue(
     return {
         "migration_id": migration_id,
         "count": len(items),
-        "unexplained_dollars": float(reconciliation.unexplained_dollars),
+        "unexplained_dollars": str(reconciliation.unexplained_dollars),
         "tier3_pending_count": reconciliation.tier3_pending_count,
         "items": items,
         "auto_applied": [
@@ -180,7 +188,7 @@ def apply_review(conn, migration_id, review_id, req, user):
                 action, legacy_amount, verified_amount, variance_amount, actor
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, [ledger_id, migration_id, table, ref, tier, action,
-              legacy_amount, verified_amount, legacy_amount - verified_amount, user.username])
+              legacy_amount, verified_amount, legacy_amount - verified_amount if legacy_amount is not None else None, user.username])
         if action == "APPROVED_WITH_ADJUSTMENT":
             after = record_amounts(conn, table, ref)
             for field, amount in before.items():
@@ -200,7 +208,7 @@ def apply_review(conn, migration_id, review_id, req, user):
 
     unexplained = reconcile(conn, migration_id).unexplained_dollars
     return {"status": "success", "review_id": review_id, "decision": req.decision,
-            "reviewer": user.username, "unexplained_dollars": float(unexplained)}
+            "reviewer": user.username, "unexplained_dollars": str(unexplained)}
 
 
 def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor):
@@ -222,14 +230,16 @@ def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor
         return amount, zero, "EXCLUDED_BY_CONTROLLER"
 
     if rule == "RULE_RO_003":
-        count, calculated = conn.execute(
-            "SELECT COUNT(*), SUM(line_total) FROM ro_lines WHERE ro_id = ?", [ref]
+        count, parsed_count, calculated = conn.execute(
+            "SELECT COUNT(*), COUNT(line_total), SUM(line_total) FROM ro_lines WHERE ro_id = ?", [ref]
         ).fetchone()
-        if not count or calculated is None:
+        if not count or parsed_count != count:
             raise HTTPException(422, "An RO without lines must be rejected or corrected at the source.")
         if req.resolved_amount is not None and req.resolved_amount != calculated:
             raise HTTPException(422, "The approved total must match the calculated line sum.")
         previous = conn.execute("SELECT ro_total FROM repair_orders WHERE ro_id = ?", [ref]).fetchone()[0]
+        if previous is None:
+            raise HTTPException(409, "Correct the source amount before approval.")
         conn.execute("UPDATE repair_orders SET ro_total = ? WHERE ro_id = ?", [calculated, ref])
         return previous, calculated, "APPROVED_WITH_ADJUSTMENT"
 
@@ -257,6 +267,8 @@ def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor
         previous, calculated = conn.execute(
             "SELECT line_total, labor_amount + parts_amount FROM ro_lines WHERE ro_line_id = ?", [ref]
         ).fetchone()
+        if previous is None or calculated is None:
+            raise HTTPException(409, "Correct the source amount before approval.")
         conn.execute("UPDATE ro_lines SET line_total = ? WHERE ro_line_id = ?", [calculated, ref])
         return previous, calculated, "APPROVED_WITH_ADJUSTMENT"
 
@@ -272,7 +284,11 @@ def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor
 
 
 def journal_totals(conn, ref):
-    return conn.execute("""
-        SELECT COALESCE(SUM(debit_amount), 0.00), COALESCE(SUM(credit_amount), 0.00)
+    debit, credit, invalid_count = conn.execute("""
+        SELECT COALESCE(SUM(debit_amount), 0.00), COALESCE(SUM(credit_amount), 0.00),
+               COUNT(*) FILTER (WHERE debit_amount IS NULL OR credit_amount IS NULL)
         FROM gl_journal_lines WHERE journal_entry_id = ?
     """, [ref]).fetchone()
+    if invalid_count:
+        raise HTTPException(409, "Correct unparseable journal amounts at the source.")
+    return debit, credit

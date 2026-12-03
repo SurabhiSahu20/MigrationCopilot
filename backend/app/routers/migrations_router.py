@@ -34,7 +34,7 @@ async def get_migration_status(
         "current_step": current_step,
         "stale_from_step": stale_from_step,
         "status": status_str,
-        "unexplained_dollars": float(reconciliation.unexplained_dollars) if reconciliation else 0,
+        "unexplained_dollars": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "unexplained_dollars_decimal": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "tier3_pending_count": reconciliation.tier3_pending_count if reconciliation else 0,
         "privacy_wall_active": True
