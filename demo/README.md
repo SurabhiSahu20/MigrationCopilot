@@ -4,7 +4,7 @@
 
 ## Prepare
 
-- Set a private `REPORT_SIGNING_KEY`, set `DEMO_MODE=true`, and start the local stack using the [project setup](../README.md).
+- Start the local stack using the [project setup](../README.md). Enable `DEMO_MODE=true` and use independent private session and report signing keys. Enter the demo password on login and when switching roles.
 - Use `AI_MODE=cached` for the offline walkthrough. A live run that falls back labels its output as fallback.
 - There are 33 Tier 3 findings on the bundled fixture. For a manual five-minute slot, prepare a second synthetic migration with the other exceptions reviewed and documented, leaving the repair order shown on stage pending. Use a separate browser profile or the backup recording to avoid replacing the active migration during the live walkthrough.
 
@@ -19,4 +19,4 @@
 | 3:45–4:45 | Show $0.00 and zero pending Tier 3 items. Attest, sign, and download the STAR package. Confirm the download and wipe the workspace. |
 | 4:45–5:00 | Open Evaluation Metrics after wipe and show the scores and fixture provenance. |
 
-Use the documented [verification command](../README.md#signed-export-and-workspace-wipe) to check the downloaded ZIP.
+The timed Phase 11 rehearsal and its stage overruns are recorded in [PROGRESS.md](../PROGRESS.md#phase-11--2026-12-04). Use the documented [verification command](../README.md#signed-export-and-workspace-wipe) to check the downloaded ZIP.

@@ -245,8 +245,14 @@ def test_closed_post_dedup_finding_and_negative_balance(migration):
 @pytest.mark.parametrize("key_name", ["REPORT_SIGNING_KEY", "SESSION_SECRET_KEY"])
 @pytest.mark.parametrize("use_retired_default", [False, True])
 def test_signoff_rejects_missing_or_default_key(migration, monkeypatch, key_name, use_retired_default):
-    client, mid, _ = migration
+    client, mid, conn = migration
     value = "demo_" + key_name.lower() + "_legacy" if use_retired_default else ""
+    if key_name == "REPORT_SIGNING_KEY":
+        with monkeypatch.context() as invalid:
+            invalid.setattr(settings, key_name, value)
+            assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
+        run_pipeline(client, mid)
+        decide_tier3(client, mid, conn)
     monkeypatch.setattr(settings, key_name, value)
     response = client.post(f"/api/export/{mid}/signoff", json=SIGNOFF)
     assert response.status_code == 503

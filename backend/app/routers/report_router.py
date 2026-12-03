@@ -62,20 +62,21 @@ async def signoff(
     request: SignoffRequest,
     user: User = Depends(require_role(["controller", "admin"])),
 ):
+    path = package_path(migration_id)
+    already_signed = path.is_file()
+    if not already_signed:
+        conn = active_workspace(migration_id)
+        reconciliation = reconcile(conn, migration_id)
+        if not reconciliation.summary()["can_release"]:
+            raise HTTPException(409, "Resolve all reconciliation differences and Tier 3 blockers before sign-off.")
     try:
         configured_key("SESSION_SECRET_KEY")
         signing_key = configured_key("REPORT_SIGNING_KEY")
     except ValueError as error:
         raise HTTPException(503, str(error)) from error
-
-    path = package_path(migration_id)
-    if path.is_file():
+    if already_signed:
         return stamp_response(signed_report(path))
-    conn = active_workspace(migration_id)
-    reconciliation = reconcile(conn, migration_id)
-    summary = reconciliation.summary()
-    if not summary["can_release"]:
-        raise HTTPException(409, "Resolve all reconciliation differences and Tier 3 blockers before sign-off.")
+
     report = report_sections(conn, migration_id, reconciliation)
     try:
         evaluation = evaluate_migration(conn, migration_id)

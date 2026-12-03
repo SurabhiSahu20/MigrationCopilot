@@ -2,30 +2,25 @@
 
 Team Underthinkers, NIT Raipur. A local dealership data-migration prototype that maps legacy schemas, verifies records with deterministic rules, and routes exceptions for human review.
 
-## Install
+## Install and run locally
 
-Use Python 3.10+ and Node.js with npm. Run from the repository root.
-
-```sh
-python3 -m venv venv && venv/bin/python -m pip install -r backend/requirements.txt && npm --prefix frontend ci
-```
-
-## Run locally
-
-This command initializes `.env` if needed, prepares the seed-42 CSVs if missing, and starts both servers in the background.
+Use Python 3.10+ and Node.js 20+ with npm. From the repository root, run:
 
 ```sh
-(test -f .env || cp .env.example .env) &&
-  (cd backend && { test -f synthetic_exports/ground_truth_manifest.json || ../venv/bin/python -m app.synthetic.generator; }) &&
-  {
-    (cd backend && exec ../venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file ../.env) >/tmp/migration-copilot-api.log 2>&1 &
-    npm --prefix frontend run dev -- --host 127.0.0.1 --strictPort >/tmp/migration-copilot-ui.log 2>&1 &
-  }
+sh scripts/local-demo.sh
 ```
 
-Open `http://127.0.0.1:5173`, sign in as a specialist, and use **Load Synthetic Bundle** to ingest the seeded fixtures into your active migration. The API runs on port 8000. Use `fg` and Ctrl-C for each background job when finished. With Docker available, `docker compose up --build` starts both services on the same localhost ports. See [PROGRESS.md](PROGRESS.md) for verification status.
+The launcher installs Python and Node dependencies, creates a private `.env` with independent signing keys on first run, and starts both services. It prints the log directory and stops both services on Ctrl-C. For an existing `.env`, set independent private values for `SESSION_SECRET_KEY` and `REPORT_SIGNING_KEY` before starting. Generate a different value for each with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
+
+Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and select **Load Synthetic Bundle**. The local API listens on port 8000.
+
+### Docker
+
+After creating `.env` with private keys, run `docker compose up --build` from the repository root. The frontend and API bind to the same localhost ports as the launcher. **Docker Compose remains unverified for Phase 11 because Docker was unavailable on the rehearsal machine.**
 
 ### Demo accounts
+
+These credentials are accepted only with `DEMO_MODE=true`. Enter the password at login and when switching demo roles.
 
 | Role | Default demo password |
 | --- | --- |
@@ -36,14 +31,14 @@ Open `http://127.0.0.1:5173`, sign in as a specialist, and use **Load Synthetic 
 
 ### Environment
 
-Copy [.env.example](.env.example) to `.env` for local backend settings. The run command loads that file explicitly. Vite reads frontend variables from the shell or `frontend/.env.local`.
+The launcher uses [.env.example](.env.example) to initialize backend settings. Shell variables override `.env`. The launcher passes `VITE_API_BASE_URL` from the shell, with a localhost default. Use the same host for the UI and API so the session cookie is sent.
 
 | Variables | Purpose |
 | --- | --- |
 | `APP_ENV`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` | Runtime environment, allowed frontend origin, and API base URL |
 | `AI_MODE`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `MAX_AI_RETRIES` | Cached or live mapping, live credentials, model selection, and retry limit. The default mode is `cached` and the default model is `claude-sonnet-5-5`. |
-| `SESSION_SECRET_KEY`, `DEMO_MODE`, `DEMO_CONTROLLER_PASSWORD`, `DEMO_SPECIALIST_PASSWORD` | Session signing and demo settings. An empty session key generates a private per-process key. |
-| `REPORT_SIGNING_KEY`, `TEMP_WORKSPACE_DIR`, `EXPORT_DIR` | Private signing key, encrypted staging root, and separate signed archive root. |
+| `SESSION_SECRET_KEY`, `DEMO_MODE`, `DEMO_CONTROLLER_PASSWORD`, `DEMO_SPECIALIST_PASSWORD` | Required private session key, explicit demo login opt-in, and optional controller and specialist demo password overrides. |
+| `REPORT_SIGNING_KEY`, `TEMP_WORKSPACE_DIR`, `EXPORT_DIR` | Required private report signing key, encrypted staging root, and separate signed archive root. Relative paths for the launcher resolve from `backend/`. |
 
 ### Checks and demo
 
@@ -52,11 +47,18 @@ Copy [.env.example](.env.example) to `.env` for local backend settings. The run 
 (cd frontend && npx --no-install tsc --noEmit && npm run build)
 ```
 
+Regenerate the API snapshot and frontend types after API contract changes.
+
+```sh
+(cd backend && ../venv/bin/python -m scripts.export_openapi > openapi.json)
+npm --prefix frontend run generate:api
+```
+
 The [demo guide](demo/README.md) follows §9 of the [PRD](docs/01_PRD.pdf) and the [errata](docs/00_ERRATA_AND_DECISIONS.md). Use the [five-minute backup video](demo/migration-copilot-backup.mp4) when a live walkthrough is unavailable.
 
 ### Signed export and workspace wipe
 
-Set a private `REPORT_SIGNING_KEY` in the local `.env` before starting the API. Generate a key with `venv/bin/python -c 'import secrets; print(secrets.token_hex(32))'` and keep it available for verification. The report uses six Decimal control totals and requires zero unexplained dollars and zero pending Tier 3 items before controller or admin sign-off.
+The report uses six Decimal control totals and requires zero unexplained dollars and zero pending Tier 3 items before controller or admin sign-off. Keep the private `REPORT_SIGNING_KEY` available for verification.
 
 Downloads include six STAR CSVs, a PDF report, and its JSON audit data. Temporary uploads and DuckDB processing stay in RAM. Fernet protects temporary export staging. The final ZIP is a readable import artifact under `EXPORT_DIR/<migration_id>/`. Use the report's download confirmation before clearing the workspace. The signed bundle remains available after wipe.
 
@@ -65,6 +67,8 @@ From the root, verify the downloaded ZIP with the same signing key.
 ```sh
 venv/bin/python backend/scripts/verify_report.py /path/to/migration_package.zip
 ```
+
+Use `--env-file /path/to/.env` if the private key lives outside the project root. The verifier exits with status `0` on success and `1` when a valid archive fails verification.
 
 The manifest hashes each UTF-8 CSV basename, one newline, and the exact CSV bytes in basename order. It appends the UTF-8 JSON for sections 1–3 with sorted keys, compact separators, and no trailing newline. HMAC-SHA256 signs the lowercase manifest digest. A second, domain-separated HMAC authenticates the PDF bytes against that manifest.
 

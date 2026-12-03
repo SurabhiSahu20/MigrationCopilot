@@ -14,6 +14,31 @@
 
    **Git history scan.** Gitleaks 8.30.1 scanned 16 reachable commits and reported zero matches. A supplemental configuration and credential-pattern scan of 285 tracked blobs located retired signing/session defaults in historical versions of `.env.example`, `backend/app/config.py`, and `docker-compose.yml`, first present in `0646aa2`. Historical demo passwords are public fixtures. The scans found no provider tokens, private key blocks, or tracked private environment files. History was preserved.
 
+6. **Packaging and rehearsal.** `sh scripts/local-demo.sh` installed dependencies, generated independent private keys, and started the stack from a clean Git archive. Docker Compose was unverified because Docker was unavailable. The backend kept HTTP 409 for a blocked migration even when the report key was invalid. The downloaded browser ZIP matched the server archive byte for byte, and `backend/scripts/verify_report.py` returned `Verified: STAR CSVs, reconciliation report, PDF, and sign-off.` The browser showed the workspace wipe, cached benchmark, and viewer empty state. The clean install reported four npm advisories, including two high severity. npm proposed major upgrades for Vite and React Router. The rehearsal ran on loopback. Backend: 29 passed. TypeScript and Vite build passed. Regenerating the API schema and frontend declarations produced byte-identical files.
+
+   **Timed seed-42 rehearsal.** Cached mode, fresh migration, one controller decision per exception. Elapsed time includes the browser handoffs and deliberately paced review. The full run took approximately **4:49**. This does not establish the live walkthrough time.
+
+   | PRD stage | Time budget | Observed |
+   | --- | ---: | --- |
+   | Setup and ingestion | 45 s | 6 s for login and seven staged tables |
+   | Privacy and mapping | 45 s | 11 s for the masked preview, cached mapping, and approval |
+   | Validation and dedup | 60 s | 9 s for validation and the match review |
+   | Controller money gate | 75 s | **194 s**. Export started locked at `$84,950.21` and 33 Tier 3 items. At 81 s, 32 items remained. All dispositions were recorded before the report reached `$0.00` and zero blockers. |
+   | Sign, download, and wipe | 60 s | **61 s** wall time. Browser calls for signing, download, and wipe took about 48 s combined. |
+   | Evaluation proof | 15 s | 8 s to show all four cached scores after wipe |
+
+### Claims vs Reality
+
+| Deck or PRD claim | Status | Evidence |
+| --- | --- | --- |
+| AI schema mapping | VERIFIED-WITH-LIMITS | Cached seed-42 mapping got 55/55 outcomes. The confirmed-mapping regression covers renamed and reordered columns and manual quarantine mapping. A mocked Anthropic tool loop checks the live path. The real provider run requires an API key. |
+| PII wall | VERIFIED-WITH-LIMITS | Mocked full system, tools, messages, and tool-result requests match the inspector capture. A contaminated follow-up is blocked before transmission. Actual provider traffic remains unverified. |
+| Exact decimals | VERIFIED | DuckDB and Python carry exact cents, and API and UI money values use decimal strings. The penny regression checks RO and GL findings, signed export, and a `-0.01` adjustment. Invalid and negative balances block release. |
+| Zero unexplained dollars at release | VERIFIED | Sign-off rejected blocked migrations with HTTP 409. The browser moved from `$84,950.21` and 33 pending Tier 3 items to `$0.00` and zero after review. |
+| Tamper-evident signing | VERIFIED | The downloaded bundle passed the standalone HMAC verifier. Backend tests rejected changed CSV, report JSON, and PDF bytes. |
+| Encrypted and temporary workspace | VERIFIED-WITH-LIMITS | Upload and DuckDB processing use RAM. Fernet protects intermediate export staging. Confirmed download allows the workspace to be wiped while the signed, readable ZIP stays separate. OS swap and disk-level erasure were outside the verification. |
+| Benchmark metrics | VERIFIED-WITH-LIMITS | Cached seed-42 mapping accuracy, fault precision, fault recall, and dedup F1 were each 100% on the labelled synthetic bundle. The modal labelled cached mode after wipe. Live scores and performance on other bundles remain unverified. |
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.
