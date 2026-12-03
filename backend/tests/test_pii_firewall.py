@@ -132,8 +132,11 @@ async def test_live_profile_aliases_are_sent_only_as_tool_data(monkeypatch):
             "transform_hint": "none",
         }],
     })
+    repeated = proposal.model_copy(deep=True)
+    repeated.input["mappings"].append({**proposal.input["mappings"][0], "target_column": "last_name"})
     outbound = AsyncMock(side_effect=[
-        SimpleNamespace(content=[profile]), SimpleNamespace(content=[proposal]), ConnectionError("Offline"),
+        SimpleNamespace(content=[profile]), SimpleNamespace(content=[repeated]),
+        SimpleNamespace(content=[proposal]), ConnectionError("Offline"),
     ])
     monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=outbound))))
     monkeypatch.setattr(settings, "AI_MODE", "live")
@@ -142,7 +145,17 @@ async def test_live_profile_aliases_are_sent_only_as_tool_data(monkeypatch):
         result, used_fallback = await map_single_table(conn, mid, table, {"privatename"})
         assert not used_fallback
         assert result.mappings[0].legacy_column == original
-        first, second = [call.kwargs for call in outbound.await_args_list]
+        first, second, third = [call.kwargs for call in outbound.await_args_list]
+        assert json.loads(third["messages"][-1]["content"][0]["content"])["accepted"] is False
+        from httpx import AsyncClient, ASGITransport
+        from app.main import app
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            login = await client.post("/api/auth/login", json={"role": "specialist", "password": settings.DEMO_SPECIALIST_PASSWORD})
+            assert login.status_code == 200
+            response = await client.get(f"/api/profile/{mid}")
+            assert response.status_code == 200
+            assert [item["request"] for item in response.json()["outbound_requests"]] == [first, second, third]
         assert alias not in json.dumps(first)
         tool_data = second["messages"][-1]["content"][0]
         assert tool_data["type"] == "tool_result"

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from rapidfuzz import fuzz, process
 
 from app.config import settings
+from app.services.materializer import projected_field
 from app.db.star_schema import STAR_TABLE_DEFINITIONS, get_star_schema
 from app.models.mapping import (
     ColumnMappingProposal,
@@ -360,7 +361,8 @@ async def map_single_table(
                         ):
                             raise ValueError("Use the table alias from the profile.")
                         valid, _ = validate_mapping_proposal(proposal, set(by_alias))
-                        if valid:
+                        if valid and all(projected_field(table_name, row.target_table, row.target_column)
+                                         for row in proposal.mappings):
                             proposal.legacy_table = table_name
                             for row in (*proposal.mappings, *proposal.quarantined):
                                 row.legacy_table = table_name

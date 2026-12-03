@@ -6,6 +6,8 @@
 
 2. **Exact money.** Validation, routing, review, reconciliation, and UI use Decimal or decimal strings at the API boundary. Invalid values remain unknown and block release. The seed-42 penny tests check RO and GL findings, numeric-input rejection, and the exact GL ledger adjustment through signed release. Backend: 22 passed. TypeScript and Vite build passed.
 
+3. **AI mapping and evaluation.** Cached seed-42 API scores were mapping accuracy 100% (55 outcomes), precision 100%, recall 100% (41 labelled faults), and dedup F1 100% (45 labelled pairs). Live evaluation was unverified because no Anthropic API key was configured. Mocked provider requests matched the inspector payload across all three turns, including the system prompt, tool schemas and tool results. Outbound headers use sanitized aliases and duplicate-source and unsupported-target proposals are rejected. Backend: 22 passed. TypeScript and Vite build passed.
+
 ## Phase 10 · 2026-11-29
 
 **Completed** — Demo polish, offline fallback verification, and backup walkthrough.

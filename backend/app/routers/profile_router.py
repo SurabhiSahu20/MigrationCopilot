@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db
+from app.services.workspace import active_workspace
 from app.services.ingestion import get_staged_tables
 from app.services.masking import (
     build_masked_table_profile,
@@ -21,7 +21,7 @@ async def get_profile(
     user: User = Depends(get_current_user)
 ):
     """Generate allowlist-only masked column profiles and verify zero outbound PII."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
     staged = get_staged_tables(conn)
     if not staged:
         raise HTTPException(
