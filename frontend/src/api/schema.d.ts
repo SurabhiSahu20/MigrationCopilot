@@ -352,6 +352,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review/{migration_id}/{review_id}/assist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assist Review */
+        post: operations["assist_review_api_review__migration_id___review_id__assist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review/{review_id}/decide": {
         parameters: {
             query?: never;
@@ -751,7 +768,7 @@ export interface components {
              * Mapping Mode
              * @enum {string}
              */
-            mapping_mode: "cached" | "fallback" | "mixed" | "live";
+            mapping_mode: "cached" | "fuzzy" | "fallback" | "mixed" | "live" | "recorded";
             /** Meets Targets */
             meets_targets: {
                 [key: string]: boolean;
@@ -812,7 +829,14 @@ export interface components {
              * Ai Mode
              * @enum {string}
              */
-            ai_mode: "live" | "cached";
+            ai_mode: "live" | "recorded" | "cached" | "fuzzy";
+            /** Ai Model */
+            ai_model: string;
+            /**
+             * Ai Provider
+             * @enum {string}
+             */
+            ai_provider: "anthropic" | "gemini";
             /** Anthropic Model */
             anthropic_model: string;
             /** App Env */
@@ -880,7 +904,7 @@ export interface components {
             /** Count Quarantined */
             count_quarantined?: number | null;
             /** Mapping Mode */
-            mapping_mode: ("cached" | "fallback" | "mixed" | "live") | null;
+            mapping_mode: ("cached" | "fuzzy" | "fallback" | "mixed" | "live" | "recorded") | null;
             /** Migration Id */
             migration_id: string;
             /** Proposals */
@@ -891,6 +915,33 @@ export interface components {
             total_mapped?: number | null;
             /** Total Quarantined */
             total_quarantined?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MappingRunEvent */
+        MappingRunEvent: {
+            /** Error Class */
+            error_class: string | null;
+            /** Fallback Reason */
+            fallback_reason: string | null;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Legacy Table */
+            legacy_table: string;
+            /** Mode */
+            mode: string;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Request Hash */
+            request_hash: string | null;
+            /** Revision Count */
+            revision_count: number;
+            /** Stop Reason */
+            stop_reason: string | null;
+            /** Turn */
+            turn: number;
         } & {
             [key: string]: unknown;
         };
@@ -958,6 +1009,8 @@ export interface components {
         ProfileResponse: {
             /** Inspected By */
             inspected_by: string;
+            /** Mapping Runs */
+            mapping_runs: components["schemas"]["MappingRunEvent"][];
             /** Migration Id */
             migration_id: string;
             /** Outbound Ai Payload Preview */
@@ -1032,6 +1085,8 @@ export interface components {
             decisions: components["schemas"]["ReportDecision"][];
             /** Financial Exclusions */
             financial_exclusions: components["schemas"]["FinancialExclusion"][];
+            /** Narrative */
+            narrative?: string | null;
             /** Quarantined Fields */
             quarantined_fields: components["schemas"]["ReportQuarantine"][];
             /** Void Order Count */
@@ -1113,6 +1168,27 @@ export interface components {
             target_column?: string | null;
             /** Target Table */
             target_table?: string | null;
+        };
+        /** ReviewAssistance */
+        ReviewAssistance: {
+            /** Expected */
+            expected?: string | null;
+            /** Explanation */
+            explanation: string;
+            /** Numbers Grounded */
+            numbers_grounded: boolean;
+            /** Observed */
+            observed?: string | null;
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "verify_source" | "accept_calculated_total" | "hold_for_source_correction" | "acknowledge_warning";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "deterministic";
         };
         /** ReviewDecision */
         ReviewDecision: {
@@ -1934,6 +2010,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewQueueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assist_review_api_review__migration_id___review_id__assist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewAssistance"];
                 };
             };
             /** @description Validation Error */

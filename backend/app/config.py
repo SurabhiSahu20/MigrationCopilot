@@ -5,9 +5,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     APP_ENV: str = "development"
+    AI_PROVIDER: Literal["anthropic", "gemini"] = "anthropic"
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
-    AI_MODE: Literal["live", "cached"] = "cached"
+    AI_MODE: Literal["live", "recorded", "cached", "fuzzy"] = "cached"
+    AI_REPLAY_DIR: str = "./ai_recordings"
+    AI_RECORD_SYNTHETIC: bool = False
+    AI_MAPPING_VARIANT: Literal["S1", "S2", "S3"] = "S3"
+    AI_ADJUDICATION_ENABLED: bool = False
+    AI_REVIEW_ASSIST_ENABLED: bool = False
+    AI_ADJUDICATION_LIMIT: int = 25
     DEMO_MODE: bool = False
     SESSION_SECRET_KEY: str = ""
     REPORT_SIGNING_KEY: str = ""

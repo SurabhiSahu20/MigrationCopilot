@@ -14,7 +14,9 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { TierBadge } from './TierBadge';
-import { ReviewDecision, ReviewItem } from '../api/types';
+import { ReviewAssistance, ReviewDecision, ReviewItem } from '../api/types';
+
+import { reviewApi } from '../api/client';
 
 interface DiffCardProps {
   item: ReviewItem;
@@ -92,6 +94,20 @@ const LineItemTable: React.FC<{ items: any[]; type: 'ro' | 'gl' }> = ({ items, t
 
 export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, isFocused }) => {
   const [note, setNote] = useState('');
+  const [assistance, setAssistance] = useState<ReviewAssistance | null>(null);
+  const [assisting, setAssisting] = useState(false);
+  const [assistError, setAssistError] = useState('');
+  async function loadAssistance() {
+    setAssisting(true);
+    setAssistError('');
+    try {
+      setAssistance(await reviewApi.assist(item.migration_id, item.review_id));
+    } catch (error) {
+      setAssistError(error instanceof Error ? error.message : 'Review assistance unavailable.');
+    } finally {
+      setAssisting(false);
+    }
+  }
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionType, setActionType] = useState('HOLD_FOR_SOURCE_CORRECTION');
@@ -226,7 +242,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           </h4>
           <div className="space-y-0.5">
             {Object.entries(proposed)
-              .filter(([k]) => !['line_items', 'journal_lines'].includes(k))
+              .filter(([k]) => !['line_items', 'journal_lines', 'duplicate_advice'].includes(k))
               .map(([k, v]) => (
                 <PayloadRow key={k} label={k} value={v} />
               ))}
@@ -241,6 +257,32 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           )}
         </div>
       </div>
+
+      {Array.isArray(proposed.duplicate_advice) && (
+        <details className="px-4 py-2 text-xs text-[#94A3B8]">
+          <summary>Duplicate advice · human review required</summary>
+          <ul className="mt-2 space-y-1">
+            {proposed.duplicate_advice.map((entry, index) => (
+              <li key={index}>{String(entry.source)} · {String(entry.decision).replace(/_/g, ' ')}
+                {' · '}{Array.isArray(entry.rationale_codes) && entry.rationale_codes.join(', ').replace(/_/g, ' ')}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!isResolved && userRole !== 'viewer' && (
+        <div className="px-4 py-2 text-xs text-[#94A3B8]">
+          <button type="button" disabled={assisting} onClick={loadAssistance} className="text-[#14B8A6] underline">
+            {assisting ? 'Loading review guidance…' : 'Explain finding'}
+          </button>
+          {assistError && <p role="alert">{assistError}</p>}
+          {assistance && <div role="status" className="mt-2">
+            <p>{assistance.source === 'live' ? 'AI guidance' : 'Rule guidance'} · {assistance.resolution.replace(/_/g, ' ')}</p>
+            <p>{assistance.explanation}</p>
+            {assistance.observed != null && assistance.expected != null &&
+              <p>Observed {formatDollars(assistance.observed)} · Calculated {formatDollars(assistance.expected)}</p>}
+          </div>}
+        </div>
+      )}
 
       {/* Decision Controls */}
       {!isResolved && (

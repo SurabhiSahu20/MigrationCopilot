@@ -1,6 +1,14 @@
 """Customer deduplication and merge lineage endpoints."""
 
 from typing import Optional
+import asyncio
+import json
+from collections import defaultdict
+from uuid import uuid4
+
+from app.config import settings
+from app.services.duplicate_adjudicator import adjudicate
+from app.services.masking import collect_raw_pii_set
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import get_current_user, require_role
 from app.models.api import DedupClustersResponse, DedupResponse
@@ -26,7 +34,25 @@ async def run_dedup(
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged customer tables found. Please ingest files first.")
     
-    return run_customer_deduplication(conn, migration_id)
+    pairs = [] if settings.AI_ADJUDICATION_ENABLED else None
+    run_id = str(uuid4())
+    result = run_customer_deduplication(conn, migration_id, advisory_pairs=pairs)
+    conn.execute("UPDATE migrations SET dedup_run_id = ? WHERE migration_id = ?", [run_id, migration_id])
+    conn.execute("DELETE FROM duplicate_advice WHERE migration_id = ?", [migration_id])
+    if pairs:
+        raw_tokens = collect_raw_pii_set(conn)
+        selected = pairs[:max(0, settings.AI_ADJUDICATION_LIMIT)]
+        results = await asyncio.gather(*(adjudicate(evidence, raw_tokens) for _, evidence in selected))
+        current, generation = conn.execute("SELECT current_step, CAST(dedup_run_id AS VARCHAR) FROM migrations").fetchone()
+        if current == 5 and generation == run_id:
+            by_cluster = defaultdict(list)
+            for (cluster, _), (advice, source) in zip(selected, results):
+                by_cluster[cluster].append({**advice.model_dump(), "source": source})
+            if by_cluster:
+                conn.executemany("INSERT INTO duplicate_advice VALUES (?, ?, ?)", [
+                    (migration_id, cluster, json.dumps(advice)) for cluster, advice in by_cluster.items()
+                ])
+    return result
 
 @router.get("/{migration_id}/clusters", response_model=DedupClustersResponse, response_model_exclude_unset=True)
 async def get_clusters(

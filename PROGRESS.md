@@ -1,5 +1,13 @@
 # Migration Copilot progress
 
+## AI improvement and evaluation · 2026-12-06
+
+- Implemented guarded Anthropic and Gemini transport, private synthetic response replay, per-call mapping telemetry, independent fuzzy baseline, and S1/S2/S3 mapping variants. Added four labelled mapping datasets, including an adversarial dialect with a blind fault. Safe transforms cover compact US dates, explicit integer cents, and comma-separated names.
+- Added evidence-only duplicate advice, suffix protection, out-of-sample logistic calibration, and a Febrl adapter. Synthetic graded F1 was 70.69% weighted and 100% logistic across 720 pairs. Febrl F1 was 98.16% weighted and 28.09% logistic across 10,000 pairs. False-merge rates were 1.11% and 0% on graded data, and 1.64% and 99.72% on Febrl. The logistic baseline trained on US synthetic descriptors transferred poorly to Febrl.
+- Fuzzy mapping accuracy across seeds 42–44 was 36.4% on original headers, 72.7% on A, 7.3% on B, and 6.9% on C. End-to-end validator recall was 0%, 9.8%, 0%, and 0% respectively. Fuzzy mapping did not consistently quarantine the adversarial header on C. The legacy fixture lookup is excluded from AI efficacy scores.
+- Gemini was configured locally with its own credential and model. An initial seed-42 smoke run accepted two live table proposals. The subsequent run hit Google HTTP 429 for all tables and used fallback. Complete live accuracy, paid cost, five-run stability, and a complete replay corpus remain unverified.
+- Offline ingest-through-routing trials took 0.74 s at 1,000 rows, 5.27 s at 10,000 rows and 50.59 s at 100,000 rows, with peak RSS of 156, 178 and 507 MiB respectively. These runs made no paid calls. Reviewer guidance recomputes amounts locally, tracks grounding and override metrics, and leaves money changes to the existing approval flow. The human study needs participants and raters.
+
 ## Phase 11 · 2026-12-04
 
 1. **Approved mapping materialization.** Validation, dedup and reconciliation use a shared source projection of confirmed proposals and manual quarantine mappings. The renamed/reordered fixture produced identical findings, lineage and control totals, including a currency transform and manual money mapping. Unapproved money fields block release. Backend: 22 passed. TypeScript and Vite build passed.

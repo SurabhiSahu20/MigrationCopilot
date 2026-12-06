@@ -4,12 +4,11 @@ import { evaluationApi } from '../api/client';
 import { EvaluationMetric, EvaluationResult } from '../api/types';
 
 const metrics: { key: EvaluationMetric; label: string }[] = [
-  { key: 'mapping_accuracy', label: 'Field mapping accuracy' },
-  { key: 'precision', label: 'Fault precision' },
-  { key: 'recall', label: 'Fault recall' },
+  { key: 'precision', label: 'Validator precision' },
+  { key: 'recall', label: 'Validator recall' },
   { key: 'dedup_f1', label: 'Duplicate matching F1' },
 ];
-const modes = { cached: 'Cached mappings', fallback: 'Fallback mappings', mixed: 'Live and fallback mappings', live: 'Live Claude mappings' };
+const modes = { cached: 'Legacy fixture lookup', fuzzy: 'Fuzzy baseline', recorded: 'Recorded provider responses', fallback: 'Fallback mappings', mixed: 'Live and fallback mappings', live: 'Live provider mappings' };
 
 const percentage = (value: number) => new Intl.NumberFormat('en', {
   style: 'percent',
@@ -73,7 +72,12 @@ export function EvaluationModal({ migrationId }: { migrationId: string | null })
 
         {result && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {['live', 'recorded'].includes(result.mapping_mode) ? (
+              <p className="text-sm">Field mapping accuracy {percentage(result.mapping_accuracy)}</p>
+            ) : (
+              <p className="text-sm text-[#94A3B8]">Offline mapping score {percentage(result.mapping_accuracy)} · excluded from the live and recorded benchmark</p>
+            )}
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
               {metrics.map(({ key, label }) => {
                 const met = result.meets_targets[key];
                 const Icon = met ? CheckCircle2 : CircleAlert;

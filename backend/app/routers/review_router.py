@@ -13,6 +13,7 @@ from app.db.duckdb_manager import get_workspace_db, list_workspaces
 from app.services.reconciliation import reconcile, record_amounts
 from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
+from app.services.reviewer_assist import ReviewAssistance, suggest_review
 
 router = APIRouter(tags=["Review Queue"])
 
@@ -130,6 +131,28 @@ async def get_review_queue(
         ]
     }
 
+@router.post("/api/review/{migration_id}/{review_id}/assist", response_model=ReviewAssistance)
+async def assist_review(
+    migration_id: str, review_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"])),
+):
+    conn = active_workspace(migration_id)
+    row = conn.execute("""
+        SELECT entity_table, record_ref, rule_id, tier, touches_money
+        FROM review_queue WHERE migration_id = ? AND review_id = ? AND status = 'PENDING'
+    """, [migration_id, review_id]).fetchone()
+    if row is None:
+        raise HTTPException(404, "Pending review item not found.")
+    advice = await suggest_review(conn, *row)
+    conn.execute("""
+        INSERT INTO review_assistance_runs (review_id, migration_id, resolution, source, numbers_grounded)
+        SELECT ?, ?, ?, ?, ? WHERE EXISTS (
+            SELECT 1 FROM review_queue WHERE review_id = ? AND status = 'PENDING'
+        ) ON CONFLICT (review_id) DO NOTHING
+    """, [review_id, migration_id, advice.resolution, advice.source, advice.numbers_grounded, review_id])
+    return advice
+
+
 # The previous route used a migration ID at the same path. Accept its
 # explicit review_id body and keep older API clients working.
 @router.post("/api/review/{review_id}/decide", response_model=ReviewDecisionResponse, response_model_exclude_unset=True)
@@ -187,10 +210,10 @@ def apply_review(conn, migration_id, review_id, req, user):
         ledger_id = str(uuid.uuid4())
         conn.execute("""
             INSERT INTO reconciliation_ledger (
-                ledger_id, migration_id, entity_table, record_ref, tier,
+                ledger_id, review_id, migration_id, entity_table, record_ref, tier,
                 action, legacy_amount, verified_amount, variance_amount, actor
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, [ledger_id, migration_id, table, ref, tier, action,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, [ledger_id, review_id, migration_id, table, ref, tier, action,
               legacy_amount, verified_amount, legacy_amount - verified_amount if legacy_amount is not None else None, user.username])
         if action == "APPROVED_WITH_ADJUSTMENT":
             after = record_amounts(conn, table, ref)

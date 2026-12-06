@@ -18,9 +18,11 @@ class StatusResponse(APIResponse):
 
 class HealthResponse(StatusResponse):
     demo_mode: bool
-    ai_mode: Literal["live", "cached"]
+    ai_mode: Literal["live", "recorded", "cached", "fuzzy"]
     app_env: str
     anthropic_model: str
+    ai_provider: Literal["anthropic", "gemini"]
+    ai_model: str
 
 
 class MigrationStatus(StatusResponse):
@@ -50,6 +52,20 @@ class OutboundMappingRequest(APIResponse):
     request: dict[str, Any]
 
 
+class MappingRunEvent(APIResponse):
+    legacy_table: str
+    mode: str
+    turn: int
+    revision_count: int
+    request_hash: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_ms: float | None
+    stop_reason: str | None
+    fallback_reason: str | None
+    error_class: str | None
+
+
 class ProfileResponse(APIResponse):
     migration_id: str
     tables: list[MaskedTableProfile]
@@ -58,6 +74,7 @@ class ProfileResponse(APIResponse):
     inspected_by: str
     outbound_ai_payload_preview: list[MaskedTableProfile]
     outbound_requests: list[OutboundMappingRequest]
+    mapping_runs: list[MappingRunEvent]
 
 
 class MappingProposal(APIResponse):
@@ -87,7 +104,7 @@ class MappingResponse(APIResponse):
     migration_id: str
     proposals: list[MappingProposal]
     quarantined: list[QuarantinedColumn]
-    mapping_mode: Literal["cached", "fallback", "mixed", "live"] | None
+    mapping_mode: Literal["cached", "fuzzy", "fallback", "mixed", "live", "recorded"] | None
     ai_fallback_mode: bool
     total_mapped: int | None = None
     total_quarantined: int | None = None
@@ -281,6 +298,7 @@ class FinancialExclusion(APIResponse):
 
 
 class ReportExceptions(APIResponse):
+    narrative: str | None = None
     quarantined_fields: list[ReportQuarantine]
     decisions: list[ReportDecision]
     financial_exclusions: list[FinancialExclusion]
@@ -346,7 +364,7 @@ EvaluationMetric = Literal["mapping_accuracy", "precision", "recall", "dedup_f1"
 class EvaluationResult(APIResponse):
     migration_id: str
     dataset: EvaluationDataset
-    mapping_mode: Literal["cached", "fallback", "mixed", "live"]
+    mapping_mode: Literal["cached", "fuzzy", "fallback", "mixed", "live", "recorded"]
     mapping_accuracy: float
     precision: float
     recall: float

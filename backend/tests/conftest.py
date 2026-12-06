@@ -10,6 +10,7 @@ from app.config import settings
 @pytest.fixture(autouse=True)
 def demo_auth_for_tests(monkeypatch):
     monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
     monkeypatch.setattr(settings, "SESSION_SECRET_KEY", TEST_SESSION_KEY)
 
 

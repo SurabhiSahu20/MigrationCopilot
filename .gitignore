@@ -24,3 +24,5 @@ exports/
 .env.*
 !.env.example
 .DS_Store
+
+ai_recordings/

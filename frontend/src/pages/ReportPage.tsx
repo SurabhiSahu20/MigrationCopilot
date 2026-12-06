@@ -140,6 +140,7 @@ export function ReportPage() {
       )}
 
       <ControlTotalsTable summary={totals} />
+      {exceptions.narrative && <p className="text-sm text-[#94A3B8]">{exceptions.narrative}</p>}
 
       <details className="rounded-lg border border-[#243554] bg-[#111C33] p-4">
         <summary className="cursor-pointer text-sm font-semibold">Merge lineage · {report.merge_lineage.length} source records</summary>

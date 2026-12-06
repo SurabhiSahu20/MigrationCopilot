@@ -15,6 +15,8 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 from app.services.reconciliation import EXPORT_COLUMNS, records
+from app.services.reviewer_assist import reconciliation_narrative
+from app.services.operational_metrics import workflow_metrics
 
 REPORT_JSON = "reconciliation_report.json"
 REPORT_PDF = "reconciliation_report.pdf"
@@ -76,6 +78,8 @@ def report_sections(conn, migration_id, reconciliation):
         """),
         "quarantined_fields_and_exceptions": {
             "quarantined_fields": quarantine,
+            "narrative": reconciliation_narrative(reconciliation),
+            "workflow_metrics": workflow_metrics(conn, migration_id),
             "decisions": records(conn, """
                 SELECT record_ref, entity_table, rule_id, tier, status, decision_note, reviewer_role, decided_at
                 FROM review_queue WHERE migration_id = ? ORDER BY tier DESC, record_ref, rule_id, review_id
@@ -165,9 +169,7 @@ def render_pdf(report):
             [[row[key] for key in ("field", "legacy_total", "verified_total", "approved_adjustments",
                                   "explicitly_excluded_dollars", "unexplained_dollars")]
              for row in totals["control_totals"]], [117, 86, 86, 81, 86, 80], numeric_columns=(1, 2, 3, 4, 5))
-    story.append(Paragraph(
-        f'Unexplained dollars: ${totals["unexplained_dollars"]} &nbsp; | &nbsp; Pending Tier 3: {totals["tier3_pending_count"]}',
-        styles["BodyText"]))
+    story.append(Paragraph(escape(report["quarantined_fields_and_exceptions"]["narrative"]), styles["BodyText"]))
     section("2. Duplicate merge lineage", ["Unified customer", "Source", "Legacy ID", "Score", "Disposition"],
             [[r[k] for k in ("unified_customer_id", "legacy_source_table", "legacy_customer_id", "match_score", "status")]
              for r in report["merge_lineage"] if r["match_score"] != 100.0 or r["approved_by"] != "SYSTEM"],

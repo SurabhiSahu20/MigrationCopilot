@@ -11,6 +11,7 @@ import {
   ReportPreview,
   ReportSignoff,
   ReviewDecision,
+  ReviewAssistance,
   ReviewQueueResponse,
   DedupClustersResponse,
   HealthResponse,
@@ -153,6 +154,8 @@ export const reviewApi = {
     if (status) url += `status=${status}&`;
     return apiRequest<ReviewQueueResponse>(url);
   },
+  assist: (migrationId: string, reviewId: string) =>
+    apiRequest<ReviewAssistance>(`/api/review/${migrationId}/${reviewId}/assist`, { method: 'POST' }),
   decide: (reviewId: string, decision: ReviewDecision) =>
     apiRequest<ReviewDecisionResponse>(
       `/api/review/${reviewId}/decide`,

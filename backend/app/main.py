@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.formparsers import MultiPartParser
 from app.config import settings
 from app.models.api import HealthResponse
+from app.services.ai_provider import model_name
 from app.routers import (
     auth_router,
     upload_router,
@@ -67,5 +68,7 @@ async def health_check():
         "app_env": settings.APP_ENV,
         "ai_mode": settings.AI_MODE,
         "demo_mode": settings.DEMO_MODE,
-        "anthropic_model": settings.ANTHROPIC_MODEL
+        "anthropic_model": settings.ANTHROPIC_MODEL,
+        "ai_provider": settings.AI_PROVIDER,
+        "ai_model": model_name()
     }

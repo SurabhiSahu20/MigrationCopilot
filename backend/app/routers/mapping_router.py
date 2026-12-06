@@ -94,7 +94,7 @@ async def get_mappings(
     return {
         "migration_id": migration_id,
         "mapping_mode": mapping_mode,
-        "ai_fallback_mode": mapping_mode in {"cached", "fallback", "mixed"},
+        "ai_fallback_mode": mapping_mode in {"cached", "fuzzy", "fallback", "mixed"},
         "proposals": proposals,
         "quarantined": quarantined,
         "count_mapped": len(proposals),

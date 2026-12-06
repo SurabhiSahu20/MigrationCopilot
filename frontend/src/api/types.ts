@@ -19,6 +19,7 @@ export type DedupMember = Schemas['DedupMember'];
 export type DedupCluster = Schemas['DedupCluster'];
 export type DedupClustersResponse = Schemas['DedupClustersResponse'];
 export type DedupResponse = Schemas['DedupResponse'];
+export type ReviewAssistance = Schemas['ReviewAssistance'];
 export type ReviewDecision = Schemas['ReviewDecision'];
 export type AutoAppliedRecord = Schemas['AutoAppliedRecord'];
 export type ReviewItem = Schemas['ReviewItem'];

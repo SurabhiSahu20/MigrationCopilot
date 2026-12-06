@@ -142,7 +142,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         touches_money = bool(dep_dec or bal_dec) or dep is None or bal is None
         
         # Errata §1.3 & §2.3: deposits or balance forces merge to Tier 3 human review
-        tier = 3 if touches_money else (2 if score >= 90.0 else 3)
+        tier = max(c_tier, 3 if touches_money else (2 if score >= 90.0 else 3))
+        touches_money = touches_money or (c_tier == 3 and bool(dep_dec or bal_dec))
         
         # Fetch members
         members = conn.execute("""
@@ -176,6 +177,10 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "match_score": round(float(score), 2)
         }
         
+        advice = conn.execute("SELECT advice_json FROM duplicate_advice WHERE migration_id = ? AND cluster_id = ?",
+                              [migration_id, uid]).fetchone()
+        if advice:
+            proposed_payload["duplicate_advice"] = json.loads(advice[0])
         rev_id = f"rev_{uuid.uuid4().hex[:10]}"
         money_delta = dep_dec + bal_dec
         

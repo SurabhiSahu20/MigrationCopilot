@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS migrations (
     export_downloaded BOOLEAN NOT NULL DEFAULT FALSE,
     synthetic_manifest JSON,
     mapping_mode VARCHAR,
-    mapping_benchmark JSON
+    mapping_benchmark JSON,
+    dedup_run_id UUID
 );
 
 CREATE TABLE IF NOT EXISTS mapping_proposals (
@@ -43,6 +44,37 @@ CREATE TABLE IF NOT EXISTS mapping_outbound_requests (
     turn INT NOT NULL,
     request_json JSON NOT NULL,
     PRIMARY KEY (migration_id, legacy_table, turn)
+);
+
+CREATE TABLE IF NOT EXISTS mapping_runs (
+    event_id UUID DEFAULT uuid(),
+    migration_id VARCHAR NOT NULL,
+    legacy_table VARCHAR NOT NULL,
+    mode VARCHAR NOT NULL,
+    turn INT NOT NULL,
+    revision_count INT NOT NULL,
+    request_hash VARCHAR,
+    input_tokens INT,
+    output_tokens INT,
+    latency_ms DOUBLE,
+    stop_reason VARCHAR,
+    fallback_reason VARCHAR,
+    error_class VARCHAR
+);
+
+CREATE TABLE IF NOT EXISTS review_assistance_runs (
+    review_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    resolution VARCHAR NOT NULL,
+    source VARCHAR NOT NULL,
+    numbers_grounded BOOLEAN NOT NULL,
+    shown_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS duplicate_advice (
+    migration_id VARCHAR NOT NULL,
+    cluster_id VARCHAR NOT NULL,
+    advice_json JSON NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS quarantined_columns (
@@ -109,6 +141,7 @@ CREATE TABLE IF NOT EXISTS review_queue (
 
 CREATE TABLE IF NOT EXISTS reconciliation_ledger (
     ledger_id VARCHAR PRIMARY KEY,
+    review_id VARCHAR,
     migration_id VARCHAR NOT NULL,
     entity_table VARCHAR NOT NULL,
     record_ref VARCHAR NOT NULL,

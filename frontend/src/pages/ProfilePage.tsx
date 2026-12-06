@@ -71,7 +71,7 @@ export const ProfilePage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold text-[#F1F5F9]">Dataset Profiling & Privacy Wall</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
-            Statistical analysis of raw columns and verified deterministic pattern scrubbing prior to Claude tool-use mapping.
+            Statistical analysis of raw columns and verified deterministic pattern scrubbing prior to AI tool-use mapping.
           </p>
         </div>
 

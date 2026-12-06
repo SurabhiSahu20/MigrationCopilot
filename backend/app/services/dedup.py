@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
 from typing import Dict, List, Any, Set, Tuple, Optional
 import duckdb
-from rapidfuzz import fuzz
+from app.services.duplicate_adjudicator import describe_pair, surname, weighted_score
 
 def compute_soundex(name: str) -> str:
     """Compute American Soundex code for blocking phonetically similar surnames."""
@@ -61,10 +61,17 @@ class UnionFind:
         if root_i != root_j:
             self.parent[root_i] = root_j
 
-def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
+def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str, *, advisory_pairs=None) -> Dict[str, Any]:
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
     
     _, bindings, _ = approved_projection(conn, migration_id)
+    vins = {}
+    for owner, vin in conn.execute("""
+        SELECT unified_customer_id, vin FROM vehicles
+        UNION SELECT legacy_customer_id, vin FROM repair_orders
+    """).fetchall():
+        if owner and vin:
+            vins.setdefault(owner, set()).add(vin)
     raw_records = []
     for table, dept in CUSTOMER_SOURCES.items():
         for row in source_rows(conn, table, bindings[table]):
@@ -74,6 +81,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
                 "legacy_id": row["unified_customer_id"],
                 "source_table": table,
                 "dept": dept,
+                "vins": vins.get(row["unified_customer_id"], set()),
                 "fname": row.get("first_name", ""),
                 "lname": row.get("last_name", ""),
                 "email": row.get("email", "").lower(),
@@ -119,38 +127,20 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
     uf = UnionFind()
     matched_pairs_info = {}
 
-    for (id_a, id_b) in candidate_pairs:
-        rec_a = records_by_id[id_a]
-        rec_b = records_by_id[id_b]
-        
-        # Avoid merging within the exact same department unless cross-referenced
-        full_a = f"{rec_a['fname']} {rec_a['lname']}".strip().lower()
-        full_b = f"{rec_b['fname']} {rec_b['lname']}".strip().lower()
-        
-        name_score = fuzz.token_sort_ratio(full_a, full_b)
-        
-        phone_score = 100.0 if (rec_a["phone"] and rec_a["phone"] == rec_b["phone"]) else fuzz.ratio(rec_a["phone"], rec_b["phone"])
-        
-        email_score = 100.0 if (rec_a["email"] and rec_a["email"] == rec_b["email"]) else fuzz.ratio(rec_a["email"], rec_b["email"])
-        
-        addr_score = fuzz.token_set_ratio(rec_a["address"].lower(), rec_b["address"].lower())
-        
-        weighted_score = (
-            0.40 * name_score +
-            0.30 * phone_score +
-            0.20 * email_score +
-            0.10 * addr_score
-        )
-        
-        if weighted_score >= 75.0:
-            uf.union(id_a, id_b)
-            matched_pairs_info[(id_a, id_b)] = {
-                "score": round(weighted_score, 2),
-                "name_score": name_score,
-                "phone_score": phone_score,
-                "email_score": email_score,
-                "address_score": addr_score
-            }
+    suffix_groups = {key: surname(rec)[1] for key, rec in records_by_id.items()}
+    uncertain = []
+    for id_a, id_b in sorted(candidate_pairs):
+        rec_a, rec_b = records_by_id[id_a], records_by_id[id_b]
+        score = weighted_score(rec_a, rec_b)
+        if score < 75.0:
+            continue
+        # Different suffixes never enter the same component, even via a third record.
+        if suffix_groups[id_a] != suffix_groups[id_b]:
+            continue
+        uf.union(id_a, id_b)
+        matched_pairs_info[id_a, id_b] = round(score, 2)
+        if advisory_pairs is not None and score < 90.0:
+            uncertain.append((id_a, id_b, describe_pair(rec_a, rec_b)))
 
     # 4. Group into transitive clusters
     clusters_by_root: Dict[str, List[str]] = {}
@@ -158,6 +148,8 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         lid = rec["legacy_id"]
         root = uf.find(lid)
         clusters_by_root.setdefault(root, []).append(lid)
+
+    cluster_ids = {}
 
     # 5. Populate customers_unified and merge_lineage
     conn.execute("DELETE FROM customers_unified")
@@ -169,6 +161,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
     for root, members in clusters_by_root.items():
         unified_id = f"CUST-U-{unified_counter:05d}"
         unified_counter += 1
+        cluster_ids[root] = unified_id
         
         # Calculate cluster match score
         scores = []
@@ -176,7 +169,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             for j in range(i + 1, len(members)):
                 p = tuple(sorted([members[i], members[j]]))
                 if p in matched_pairs_info:
-                    scores.append(matched_pairs_info[p]["score"])
+                    scores.append(matched_pairs_info[p])
         
         cluster_score = round(sum(scores) / len(scores), 2) if scores else 100.0
         is_singleton = len(members) == 1
@@ -210,7 +203,10 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             if not best_addr and m_rec["address"]:
                 best_addr = m_rec["address"]
 
-        touches_money = bool(sum_deposit or sum_balance) or sum_deposit is None or sum_balance is None
+        touches_money = any(
+            records_by_id[member][field] is None or records_by_id[member][field] != Decimal("0.00")
+            for member in members for field in ("deposit", "balance")
+        )
         
         # Routing Tier determination
         if is_singleton:
@@ -260,6 +256,9 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             "customer_name": f"{best_fname} {best_lname}".strip(),
             "sources": [records_by_id[m] for m in members]
         })
+
+    if advisory_pairs is not None:
+        advisory_pairs.extend((cluster_ids[uf.find(first)], evidence) for first, _, evidence in uncertain)
 
     # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
     if not conn.execute("SELECT 1 FROM repair_orders LIMIT 1").fetchone():

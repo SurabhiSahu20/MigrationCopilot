@@ -7,6 +7,7 @@ from app.models.api import ProfileResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace
 from app.services.ingestion import get_staged_tables
+from app.services.reconciliation import records
 from app.services.masking import (
     build_masked_table_profile,
     collect_raw_pii_set,
@@ -58,6 +59,11 @@ async def get_profile(
     return {
         "migration_id": migration_id,
         "outbound_requests": outbound,
+        "mapping_runs": records(conn, """
+            SELECT legacy_table, mode, turn, revision_count, request_hash, input_tokens, output_tokens,
+                latency_ms, stop_reason, fallback_reason, error_class FROM mapping_runs
+            WHERE migration_id = ? ORDER BY legacy_table, turn, request_hash NULLS LAST
+        """, [migration_id]),
         "tables": table_profiles,
         "pii_firewall_verified": firewall_passed,
         "raw_pii_tokens_guarded": len(raw_pii_set),

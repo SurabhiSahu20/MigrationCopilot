@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 import re
 
+from app.services.transforms import INTEGER_CENTS, compact_date, hint_matches_field, split_last_first
+
 CUSTOMER_SOURCES = {
     "raw_customers_sales": "SALES",
     "raw_customers_service": "SERVICE",
@@ -83,31 +85,42 @@ def approved_projection(conn, migration_id):
     bindings = defaultdict(dict)
     blockers = []
     for table, column, target_table, target, hint in proposals:
-        if not projected_field(table, target_table, target) or column not in schemas[table]:
+        if not projected_field(table, target_table, target) or column not in schemas[table] or not hint_matches_field(target, hint):
             blockers.append({"code": "UNSUPPORTED_MAPPING", "table": table, "field": column})
             continue
         occupied = bindings[table]
-        keys = (target, "last_name") if hint == "split_full_name" and target == "first_name" else (target,)
+        keys = (target, "last_name") if hint in {"split_full_name", "split_last_first"} and target == "first_name" else (target,)
         if any(key in occupied for key in keys) or any(column == source for source, _ in occupied.values()):
             blockers.append({"code": "AMBIGUOUS_MAPPING", "table": table, "field": column})
             continue
         occupied[target] = (column, hint)
         if len(keys) == 2:
-            occupied["last_name"] = (column, "split_last_name")
+            occupied["last_name"] = (column, "split_comma_surname" if hint == "split_last_first" else "split_last_name")
     return schemas, bindings, blockers
 
 
 def transform(value, field, hint):
     cleaned = str(value).strip() if value is not None else ""
     if field in MONEY_FIELDS:
+        if hint == "integer_cents":
+            if not cleaned:
+                return ZERO
+            return parse_money(Decimal(cleaned).scaleb(-2)) if INTEGER_CENTS.fullmatch(cleaned) else None
         return parse_money(cleaned, hint == "strip_currency")
     if field in DATE_FIELDS:
+        if hint == "parse_date_mmddyy":
+            return compact_date(cleaned)
         try:
             return date.fromisoformat(cleaned) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned) else None
         except ValueError:
             return None
     if field in INTEGER_FIELDS:
         return int(cleaned) if re.fullmatch(r"[+-]?\d+", cleaned) else None
+    if hint in {"split_last_first", "split_comma_surname"}:
+        parts = split_last_first(cleaned)
+        if parts is None:
+            return ""
+        return parts[1] if hint == "split_last_first" else parts[0]
     if hint in {"split_full_name", "split_last_name"}:
         parts = cleaned.rsplit(None, 1)
         return (parts[0] if parts else "") if hint == "split_full_name" else (parts[1] if len(parts) == 2 else "")

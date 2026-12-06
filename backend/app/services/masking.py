@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Dict, List, Any, Set, Union
 import duckdb
 from pydantic import BaseModel
+from app.services.materializer import quote_identifier
 
 class PIILeakageBlockedError(Exception):
     """Raised when raw customer PII is detected in an outbound AI payload."""
@@ -60,6 +61,13 @@ def scrub_value_to_pattern(val: str, col_name: str) -> str:
     # 4. SSN / Tax ID pattern
     if re.match(r'^\d{3}-\d{2}-\d{4}$', v):
         return "[MASKED_TAX_ID: XXX-XX-XXXX]"
+
+    if "date" in col_lower and re.fullmatch(r"[0-9]{6}", v):
+        return "[PATTERN_DATE: MMDDYY]"
+    if re.search(r"(?:^|[^a-z0-9])cents?(?:$|[^a-z0-9])", col_lower) and INT_REGEX.match(v):
+        return "[PATTERN_INTEGER_CENTS]"
+    if "," in v and ("name" in col_lower or "full_nm" in col_lower):
+        return "[PATTERN_NAME: LAST,FIRST]"
 
     # 5. Currency / Monetary amount pattern
     if ("amt" in col_lower or "bal" in col_lower or "tot" in col_lower or "dr_" in col_lower or "cr_" in col_lower or "dep" in col_lower) and DECIMAL_REGEX.match(v):
@@ -121,7 +129,8 @@ def build_masked_table_profile(
     table_name: str
 ) -> MaskedTableProfile:
     """Profile a raw table and scrub all real data into an allowlist-only metadata profile."""
-    total_rows = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0]
+    table_sql = quote_identifier(table_name)
+    total_rows = conn.execute(f'SELECT COUNT(*) FROM {table_sql}').fetchone()[0]
     columns_info = conn.execute(
         "SELECT column_name FROM information_schema.columns WHERE table_name = ? ORDER BY ordinal_position",
         [table_name]
@@ -134,20 +143,21 @@ def build_masked_table_profile(
             continue
         
         # Calculate null / empty rate
+        column_sql = quote_identifier(col_name)
         null_count = conn.execute(
-            f'SELECT COUNT(*) FROM "{table_name}" WHERE "{col_name}" IS NULL OR "{col_name}" = \'\' OR "{col_name}" = \'None\''
+            f'SELECT COUNT(*) FROM {table_sql} WHERE {column_sql} IS NULL OR {column_sql} = \'\' OR {column_sql} = \'None\''
         ).fetchone()[0]
         null_rate = round(null_count / total_rows, 4) if total_rows > 0 else 0.0
         
         # Calculate distinct count
         distinct_count = conn.execute(
-            f'SELECT COUNT(DISTINCT "{col_name}") FROM "{table_name}" WHERE "{col_name}" IS NOT NULL AND "{col_name}" != \'\''
+            f'SELECT COUNT(DISTINCT {column_sql}) FROM {table_sql} WHERE {column_sql} IS NOT NULL AND {column_sql} != \'\''
         ).fetchone()[0]
         distinct_ratio = round(distinct_count / total_rows, 4) if total_rows > 0 else 0.0
         
         # Fetch non-null samples
         sample_rows = conn.execute(
-            f'SELECT "{col_name}" FROM "{table_name}" WHERE "{col_name}" IS NOT NULL AND "{col_name}" != \'\' LIMIT 50'
+            f'SELECT {column_sql} FROM {table_sql} WHERE {column_sql} IS NOT NULL AND {column_sql} != \'\' LIMIT 50'
         ).fetchall()
         samples = [str(r[0]) for r in sample_rows]
         
@@ -203,8 +213,10 @@ def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
         )]
         
         for pcol in pii_col_names:
-            rows = conn.execute(f'SELECT DISTINCT "{pcol}" FROM "{t}" WHERE "{pcol}" IS NOT NULL AND "{pcol}" != \'\'').fetchall()
+            rows = conn.execute(f"SELECT DISTINCT {quote_identifier(pcol)} FROM {quote_identifier(t)}").fetchall()
             for (val,) in rows:
+                if val is None:
+                    continue
                 val_str = str(val).strip()
                 # Split free text into word tokens
                 words = re.findall(r'[A-Za-z0-9_.-]+', val_str)

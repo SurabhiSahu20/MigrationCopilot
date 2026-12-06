@@ -646,9 +646,11 @@
           "mapping_mode": {
             "enum": [
               "cached",
+              "fuzzy",
               "fallback",
               "mixed",
-              "live"
+              "live",
+              "recorded"
             ],
             "title": "Mapping Mode",
             "type": "string"
@@ -805,9 +807,23 @@
           "ai_mode": {
             "enum": [
               "live",
-              "cached"
+              "recorded",
+              "cached",
+              "fuzzy"
             ],
             "title": "Ai Mode",
+            "type": "string"
+          },
+          "ai_model": {
+            "title": "Ai Model",
+            "type": "string"
+          },
+          "ai_provider": {
+            "enum": [
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Ai Provider",
             "type": "string"
           },
           "anthropic_model": {
@@ -832,7 +848,9 @@
           "demo_mode",
           "ai_mode",
           "app_env",
-          "anthropic_model"
+          "anthropic_model",
+          "ai_provider",
+          "ai_model"
         ],
         "title": "HealthResponse",
         "type": "object"
@@ -983,9 +1001,11 @@
               {
                 "enum": [
                   "cached",
+                  "fuzzy",
                   "fallback",
                   "mixed",
-                  "live"
+                  "live",
+                  "recorded"
                 ],
                 "type": "string"
               },
@@ -1044,6 +1064,119 @@
           "ai_fallback_mode"
         ],
         "title": "MappingResponse",
+        "type": "object"
+      },
+      "MappingRunEvent": {
+        "additionalProperties": true,
+        "properties": {
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "legacy_table": {
+            "title": "Legacy Table",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "request_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Hash"
+          },
+          "revision_count": {
+            "title": "Revision Count",
+            "type": "integer"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "legacy_table",
+          "mode",
+          "turn",
+          "revision_count",
+          "request_hash",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms",
+          "stop_reason",
+          "fallback_reason",
+          "error_class"
+        ],
+        "title": "MappingRunEvent",
         "type": "object"
       },
       "MaskedColumnProfile": {
@@ -1206,6 +1339,13 @@
             "title": "Inspected By",
             "type": "string"
           },
+          "mapping_runs": {
+            "items": {
+              "$ref": "#/components/schemas/MappingRunEvent"
+            },
+            "title": "Mapping Runs",
+            "type": "array"
+          },
           "migration_id": {
             "title": "Migration Id",
             "type": "string"
@@ -1247,7 +1387,8 @@
           "raw_pii_tokens_guarded",
           "inspected_by",
           "outbound_ai_payload_preview",
-          "outbound_requests"
+          "outbound_requests",
+          "mapping_runs"
         ],
         "title": "ProfileResponse",
         "type": "object"
@@ -1429,6 +1570,17 @@
             },
             "title": "Financial Exclusions",
             "type": "array"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
           },
           "quarantined_fields": {
             "items": {
@@ -1651,6 +1803,69 @@
           "action"
         ],
         "title": "ResolveQuarantineRequest",
+        "type": "object"
+      },
+      "ReviewAssistance": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "explanation": {
+            "maxLength": 360,
+            "minLength": 12,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "numbers_grounded": {
+            "title": "Numbers Grounded",
+            "type": "boolean"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "resolution": {
+            "enum": [
+              "verify_source",
+              "accept_calculated_total",
+              "hold_for_source_correction",
+              "acknowledge_warning"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "deterministic"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution",
+          "explanation",
+          "source",
+          "numbers_grounded"
+        ],
+        "title": "ReviewAssistance",
         "type": "object"
       },
       "ReviewDecision": {
@@ -3294,6 +3509,62 @@
           }
         ],
         "summary": "Get Review Queue",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/review/{migration_id}/{review_id}/assist": {
+      "post": {
+        "operationId": "assist_review_api_review__migration_id___review_id__assist_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAssistance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assist Review",
         "tags": [
           "Review Queue"
         ]

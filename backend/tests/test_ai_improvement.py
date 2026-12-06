@@ -1,0 +1,190 @@
+import json
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from anthropic.types import ToolUseBlock
+
+from app.config import settings
+from app.db.duckdb_manager import close_workspace_db, get_workspace_db
+from app.services.ai_mapper import generate_fallback_mapping, map_single_table
+from app.services.duplicate_adjudicator import adjudicate, describe_pair
+from app.services.ingestion import ingest_synthetic_bundle
+from app.services.materializer import approved_projection, materialize_raw_to_canonical, transform
+from app.services.reviewer_assist import numbers_grounded, suggest_review
+from app.services.reconciliation import source_money
+from app.services.transforms import compatible_mapping
+from app.synthetic.dialects import DIALECTS, generate_dialect
+from app.synthetic.evaluator import TARGET_TABLES
+
+
+@pytest.fixture
+def workspace():
+    mid = "ai-improvement-regression"
+    try:
+        yield mid, get_workspace_db(mid)
+    finally:
+        close_workspace_db(mid)
+
+
+@pytest.mark.asyncio
+async def test_synthetic_live_transcript_replays_without_network(workspace, tmp_path, monkeypatch):
+    import anthropic
+
+    mid, conn = workspace
+    conn.execute("CREATE TABLE raw_customers_sales(CST_FNAME VARCHAR)")
+    conn.execute("INSERT INTO raw_customers_sales VALUES ('PrivateCanary')")
+    conn.execute("UPDATE migrations SET synthetic_manifest = '{}'")
+    profile = ToolUseBlock(type="tool_use", id="profile-call", name="get_masked_table_profile", input={})
+    submit = ToolUseBlock(type="tool_use", id="map-call", name="submit_mapping_proposal", input={
+        "legacy_table": "raw_customers_sales", "quarantined": [], "mappings": [{
+            "legacy_table": "raw_customers_sales", "legacy_column": "CST_FNAME",
+            "target_table": "customers_unified", "target_column": "first_name",
+            "confidence": 0.95, "reasoning": "Customer first name.",
+        }],
+    })
+    reply = lambda block: SimpleNamespace(content=[block], usage=SimpleNamespace(input_tokens=21, output_tokens=8),
+                                          stop_reason="tool_use")
+    send = AsyncMock(side_effect=[reply(profile), reply(submit)])
+    factory = Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=send)))
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", factory)
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
+    monkeypatch.setattr(settings, "AI_RECORD_SYNTHETIC", True)
+    monkeypatch.setattr(settings, "AI_REPLAY_DIR", str(tmp_path))
+    live, fallback = await map_single_table(conn, mid, "raw_customers_sales", {"privatecanary"})
+    assert not fallback
+    assert send.await_count == 2
+    recordings = list(tmp_path.glob("*.json"))
+    assert len(recordings) == 1
+    assert "PrivateCanary" not in recordings[0].read_text()
+    assert conn.execute("SELECT SUM(input_tokens), SUM(output_tokens) FROM mapping_runs").fetchone() == (42, 16)
+
+    monkeypatch.setattr(settings, "AI_MODE", "recorded")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    replayed, fallback = await map_single_table(conn, mid, "raw_customers_sales", {"privatecanary"})
+    assert not fallback and replayed == live
+    assert send.await_count == 2
+    assert conn.execute("SELECT COUNT(*) FROM mapping_outbound_requests").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_labelled_dialect_can_materialize_protected_money(workspace, tmp_path, dialect):
+    mid, conn = workspace
+    truth = generate_dialect(tmp_path, dialect, 42)
+    ingest_synthetic_bundle(mid, tmp_path)
+    for legacy, fields in truth["ground_truth_mappings"].items():
+        table = legacy.replace("legacy_", "raw_", 1)
+        for index, (source, field) in enumerate(fields.items()):
+            if field == "quarantined":
+                continue
+            target = "gl_journals" if field == "entry_date" else TARGET_TABLES[legacy]
+            hint = truth["ground_truth_transforms"][legacy][source]
+            conn.execute("""
+                INSERT INTO mapping_proposals
+                    (proposal_id, migration_id, legacy_table, legacy_column, target_table, target_column,
+                     confidence, reasoning, transform_hint, status)
+                VALUES (?, ?, ?, ?, ?, ?, 1, 'Independent truth label', ?, 'confirmed')
+            """, [f"{table}-{index}", mid, table, source, target, field, hint])
+            if hint in {"integer_cents", "parse_date_mmddyy", "split_last_first"}:
+                assert compatible_mapping(conn, table, source, field, hint)
+    _, _, binding_errors = approved_projection(conn, mid)
+    assert not binding_errors
+    materialize_raw_to_canonical(conn, mid)
+    _, blockers, _ = source_money(conn, mid)
+    assert not blockers
+    assert conn.execute("SELECT COUNT(*) FROM repair_orders").fetchone() == (120,)
+
+
+def test_transform_guard_and_independent_fuzzy_baseline(workspace):
+    _, conn = workspace
+    conn.execute("CREATE TABLE raw_ro_lines (AMOUNT VARCHAR, AMOUNT_CENTS VARCHAR, \"CLOSE_DATE\" VARCHAR)")
+    conn.execute("INSERT INTO raw_ro_lines VALUES ('12','12','023199')")
+    assert not compatible_mapping(conn, "raw_ro_lines", "AMOUNT", "line_total", "integer_cents")
+    assert not compatible_mapping(conn, "raw_ro_lines", "CLOSE_DATE", "entry_date", "parse_date_mmddyy")
+    assert transform("12", "line_total", "integer_cents") == Decimal("0.12")
+    assert transform("12.5", "line_total", "integer_cents") is None
+    assert generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}).mappings
+    assert not generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}, use_fixture_lookup=False).mappings
+
+
+@pytest.mark.asyncio
+async def test_advisory_sends_only_descriptors_and_rejects_ungrounded_figures(workspace, monkeypatch):
+    import anthropic
+
+    _, conn = workspace
+    base = {"fname": "PrivateCanary", "lname": "SampleName", "phone": "0123456789",
+            "email": "test@example.invalid", "address": "3 PrivateRoad Road", "dept": "SALES"}
+    different = {**base, "lname": "SampleName Jr", "dept": "SERVICE"}
+    answer = ToolUseBlock(type="tool_use", id="recommendation", name="explain_finding", input={
+        "resolution": "accept_calculated_total", "explanation": "Approve an adjustment of 900 dollars.",
+    })
+    send = AsyncMock(return_value=SimpleNamespace(content=[answer]))
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=send))))
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "AI_REVIEW_ASSIST_ENABLED", True)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
+    outcome, source = await adjudicate(describe_pair(base, different), {"privatecanary"})
+    assert (outcome.decision, source) == ("keep_separate", "guard")
+    assert not send.called
+    outcome, source = await adjudicate(describe_pair(base, {**base, "dept": "SERVICE"}), {"privatecanary"})
+    assert "PrivateCanary" not in json.dumps(send.await_args.kwargs)
+    conn.execute("INSERT INTO repair_orders (ro_id, legacy_customer_id, vin, status, ro_total) VALUES ('PRIVATE-REF', '', '', 'OPEN', 1.00)")
+    advice = await suggest_review(conn, "repair_orders", "PRIVATE-REF", "RULE_RO_003", 3, True)
+    assert advice.source == "deterministic" and advice.numbers_grounded
+    assert "PRIVATE-REF" not in json.dumps(send.await_args.kwargs)
+    assert not numbers_grounded("A difference of $0.02.", ["0.01"])
+    assert numbers_grounded("A difference of $0.01.", ["0.01"])
+
+
+def test_review_assistance_route_does_not_change_amount_or_decision(workspace):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services.operational_metrics import workflow_metrics
+
+    mid, conn = workspace
+    conn.execute("INSERT INTO repair_orders (ro_id, vin, status, ro_total) VALUES ('RO-A', '', 'OPEN', 20.01)")
+    conn.execute("INSERT INTO ro_lines (ro_line_id, ro_id, line_number, line_total) VALUES ('LINE-A', 'RO-A', 1, 20.00)")
+    conn.execute("""
+        INSERT INTO review_queue (review_id, migration_id, tier, item_type, entity_table, record_ref, rule_id,
+                                  touches_money, legacy_payload_json, proposed_payload_json)
+        VALUES ('review-a', ?, 3, 'FINANCIAL_DISCREPANCY', 'repair_orders', 'RO-A', 'RULE_RO_003', TRUE, '{}', '{}')
+    """, [mid])
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={
+            "role": "specialist", "password": settings.DEMO_SPECIALIST_PASSWORD,
+        }).status_code == 200
+        response = client.post(f"/api/review/{mid}/review-a/assist")
+    assert response.status_code == 200
+    assert response.json()["expected"] == "20.00"
+    assert response.json()["observed"] == "20.01"
+    assert conn.execute("SELECT ro_total FROM repair_orders").fetchone() == (Decimal("20.01"),)
+    assert conn.execute("SELECT status FROM review_queue").fetchone() == ("PENDING",)
+    assert conn.execute("SELECT COUNT(*) FROM reconciliation_ledger").fetchone() == (0,)
+    assert workflow_metrics(conn, mid)["number_grounding_rate"] == 1
+
+
+@pytest.mark.asyncio
+async def test_gemini_guards_its_actual_wire_body(workspace, monkeypatch):
+    from app.services import gemini_transport
+    from app.services.ai_provider import GuardedProvider
+    from app.services.masking import PIILeakageBlockedError
+
+    monkeypatch.setattr(settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-only")
+    send = AsyncMock(return_value=([], [], {"input_tokens": 12, "output_tokens": 1}, "STOP"))
+    monkeypatch.setattr(gemini_transport, "generate", send)
+    request = {"model": "gemini-test", "max_tokens": 50, "system": "Allowlisted schema metadata only.",
+               "messages": [{"role": "user", "content": "Masked profile"}],
+               "tools": [{"name": "submit", "description": "Submit metadata", "input_schema": {"type": "object"}}]}
+    provider = GuardedProvider("live", {}, {"privatecanary"})
+    captured = []
+    await provider.send(request, before_send=captured.append)
+    assert send.await_args.args[1] == captured[0]["body"]
+    assert "test-only" not in json.dumps(captured)
+    request["messages"][0]["content"] = "PrivateCanary leaked"
+    with pytest.raises(PIILeakageBlockedError):
+        await provider.send(request)
+    assert send.await_count == 1

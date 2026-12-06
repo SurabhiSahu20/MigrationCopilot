@@ -1,6 +1,6 @@
 """Pydantic contracts for Claude tool-use column mapping and quarantine proposals."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal, List, Optional
 
 TargetTableLiteral = Literal[
@@ -18,7 +18,10 @@ TransformHintLiteral = Literal[
     "parse_date_iso",
     "parse_decimal",
     "strip_currency",
-    "split_full_name"
+    "split_full_name",
+    "split_last_first",
+    "parse_date_mmddyy",
+    "integer_cents"
 ]
 
 ProposalStatusLiteral = Literal[
@@ -35,6 +38,7 @@ QuarantineStatusLiteral = Literal[
 ]
 
 class ColumnMappingProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     legacy_table: str
     legacy_column: str
     target_table: TargetTableLiteral
@@ -44,12 +48,14 @@ class ColumnMappingProposal(BaseModel):
     transform_hint: TransformHintLiteral = "none"
 
 class QuarantinedColumnProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     legacy_table: str
     legacy_column: str
     reason: str = Field(min_length=10, max_length=500)
     sample_pattern: str
 
 class TableMappingResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     legacy_table: str
     mappings: List[ColumnMappingProposal]
     quarantined: List[QuarantinedColumnProposal]

@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { mappingApi } from '../api/client';
-import { MappingProposal, QuarantinedColumn } from '../api/types';
+import { MappingProposal, MappingResponse, QuarantinedColumn } from '../api/types';
 import { ConfidenceBadge } from '../components/ConfidenceBadge';
 import { QuarantineDrawer } from '../components/QuarantineDrawer';
 import {
@@ -13,8 +13,7 @@ import {
   ShieldAlert,
   Loader2,
   Check,
-  Sparkles,
-  Info
+  Sparkles
 } from 'lucide-react';
 
 export const MappingPage: React.FC = () => {
@@ -24,7 +23,7 @@ export const MappingPage: React.FC = () => {
   const [proposals, setProposals] = useState<MappingProposal[]>([]);
   const [quarantined, setQuarantined] = useState<QuarantinedColumn[]>([]);
   const [activeTab, setActiveTab] = useState<'mapped' | 'quarantine'>('mapped');
-  const [isFallbackMode, setIsFallbackMode] = useState(false);
+  const [mappingMode, setMappingMode] = useState<MappingResponse["mapping_mode"]>(null);
   const [error, setError] = useState<string | null>(null);
   
   // Quarantine Drawer State
@@ -40,7 +39,7 @@ export const MappingPage: React.FC = () => {
       const res = await mappingApi.getMappings(activeMigrationId);
       setProposals(res.proposals || []);
       setQuarantined(res.quarantined || []);
-      setIsFallbackMode(Boolean(res.ai_fallback_mode));
+      setMappingMode(res.mapping_mode);
     } catch {
       // Not run yet
     } finally {
@@ -59,7 +58,7 @@ export const MappingPage: React.FC = () => {
       const res = await mappingApi.runMapping(activeMigrationId);
       setProposals(res.proposals || []);
       setQuarantined(res.quarantined || []);
-      setIsFallbackMode(Boolean(res.ai_fallback_mode));
+      setMappingMode(res.mapping_mode);
       void refreshStatus();
     } catch (err: any) {
       setError(err.message || 'AI Mapping failed');
@@ -137,7 +136,7 @@ export const MappingPage: React.FC = () => {
             className="flex items-center space-x-1.5 px-4 py-2 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition disabled:opacity-50"
           >
             {runningAgent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            <span>{runningAgent ? 'Mapping with Claude...' : 'Run Claude Mapping Agent'}</span>
+            <span>{runningAgent ? 'Mapping with AI...' : 'Run AI Mapping Agent'}</span>
           </button>
 
           {proposals.length > 0 && (
@@ -158,18 +157,13 @@ export const MappingPage: React.FC = () => {
         </div>
       )}
 
-      {/* Fallback Mode Transparency Banner per Errata §2.6 */}
-      {isFallbackMode && (
-        <div className="p-3 bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg flex items-center justify-between text-xs text-[#FBBF24]">
-          <div className="flex items-center space-x-2">
-            <Info className="w-4 h-4 flex-shrink-0" />
-            <span className="font-semibold">CACHED / FALLBACK MAPPING MODE</span>
-            <span className="text-[#94A3B8]">Deterministic offline mapping applied cleanly without external API dependency.</span>
-          </div>
-          <span className="font-mono text-[10px] bg-[#F59E0B]/20 px-2 py-0.5 rounded border border-[#F59E0B]/40">
-            OFFLINE READY
-          </span>
-        </div>
+      {mappingMode && (
+        <p role="status" className="p-3 rounded-lg border border-[#243554] text-xs text-[#94A3B8]">
+          Mapping source · {{
+            live: 'Live provider', recorded: 'Recorded provider responses', fuzzy: 'Fuzzy baseline',
+            cached: 'Legacy fixture lookup', mixed: 'Provider and fallback', fallback: 'Deterministic fallback',
+          }[mappingMode]}
+        </p>
       )}
 
       {/* Empty State before running */}
@@ -181,7 +175,7 @@ export const MappingPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-[#F1F5F9]">Ready to Map Legacy Schemas</h3>
             <p className="text-xs text-[#94A3B8] max-w-md mx-auto mt-1">
-              Click "Run Claude Mapping Agent" to trigger schema mapping once per table using masked metadata only.
+              Click "Run AI Mapping Agent" to trigger schema mapping once per table using masked metadata only.
             </p>
           </div>
           <button
