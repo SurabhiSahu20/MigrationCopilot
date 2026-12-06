@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     AI_OUTPUT_USD_PER_MILLION: Decimal = Field(default=Decimal("0"), ge=0)
     GEMINI_ALLOW_NON_SYNTHETIC: bool = False
     DEMO_MODE: bool = False
+    DEMO_DOCKER_GATEWAY: str = ""
     SESSION_SECRET_KEY: str = ""
     REPORT_SIGNING_KEY: str = ""
     EXPORT_ENCRYPTION_KEY: str = ""

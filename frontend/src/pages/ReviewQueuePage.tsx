@@ -26,7 +26,7 @@ type TabKey = 'tier1' | 'tier2' | 'tier3' | 'resolved';
 
 export const ReviewQueuePage: React.FC = () => {
   const { user } = useAuth();
-  const { migrationId, refreshStatus } = useMigration();
+  const { migrationId, refreshStatus, openDemoRoleSwitcher } = useMigration();
   const location = useLocation();
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -104,13 +104,8 @@ export const ReviewQueuePage: React.FC = () => {
   const focusedId = filteredItems[focusedIdx]?.review_id;
   const handleDecide = async (reviewId: string, decision: ReviewDecision) => {
     if (!migrationId) return;
-    setError(null);
-    try {
-      await reviewApi.decide(reviewId, decision);
-      await Promise.all([fetchQueue(), refreshStatus()]);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Decision failed');
-    }
+    await reviewApi.decide(reviewId, decision);
+    await Promise.all([fetchQueue(), refreshStatus()]);
   };
 
   useEffect(() => {
@@ -313,6 +308,7 @@ export const ReviewQueuePage: React.FC = () => {
               item={item}
               userRole={user?.role || 'viewer'}
               onDecide={handleDecide}
+              onSwitchToController={openDemoRoleSwitcher}
               isFocused={idx === focusedIdx}
             />
           ))}

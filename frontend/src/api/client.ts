@@ -173,7 +173,20 @@ export const reviewApi = {
 };
 
 export const migrationApi = {
-  getHealth: () => apiRequest<{demo_mode: boolean}>('/api/auth/config'),
+  getHealth: async () => {
+    try {
+      return await apiRequest<{demo_mode: boolean}>('/api/auth/config');
+    } catch (error) {
+      const loopback = ['localhost', '127.0.0.1', '[::1]'];
+      if (!import.meta.env.DEV || (error as { status?: number }).status !== 404 ||
+          !loopback.includes(window.location.hostname) || !loopback.includes(new URL(BASE_URL, window.location.origin).hostname)) {
+        throw error;
+      }
+      // Older local demos keep auth mode on /health. Preserve their in-memory workspace.
+      const health = await apiRequest<{demo_mode?: boolean; app_env?: string}>('/health');
+      return { demo_mode: health.demo_mode === true && health.app_env === 'development' };
+    }
+  },
   getStatus: (migrationId: string) =>
     apiRequest<MigrationStatus>(`/api/migrations/${migrationId}/status`),
 };

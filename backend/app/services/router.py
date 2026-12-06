@@ -12,7 +12,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
     
     # Keep reviewed decisions and skip already-routed findings on retries.
     routed = set(conn.execute("""
-        SELECT entity_table, record_ref, rule_id, item_type FROM review_queue
+        SELECT entity_table, record_ref, rule_id FROM review_queue
         WHERE migration_id = ? AND status <> 'SUPERSEDED'
     """, [migration_id]).fetchall())
 
@@ -30,9 +30,11 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         f_id, r_id, sev, tier, touches_money, tbl, ref, leg_val, exp_val, delta, msg = f
         
         delta_dec = delta if delta is not None else Decimal("0.00")
-        item_type = "FINANCIAL_DISCREPANCY" if touches_money else ("DATA_INTEGRITY" if tier == 3 else "DATE_NORMALIZATION")
+        item_type = "FINANCIAL_DISCREPANCY" if touches_money else "DATA_INTEGRITY"
+        if r_id == "RULE_TYPE_006" and tier == 2:
+            item_type = "DATE_NORMALIZATION"
         
-        if (tbl, ref, r_id, item_type) in routed:
+        if (tbl, ref, r_id) in routed:
             continue
 
         legacy_payload = {
@@ -47,7 +49,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
             "record_id": ref,
             "expected_value": exp_val,
             "delta": str(delta_dec),
-            "historical_order": r_id == "RULE_FK_005_POST" and tier == 2,
+            "historical_order": r_id in {"RULE_FK_005_CLOSED", "RULE_FK_005_POST"} and tier == 2,
             "rule_id": r_id
         }
 
@@ -134,7 +136,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
 
     for c in clusters:
         uid, fname, lname, em, ph, addr, dep, bal, depts, c_tier, score = c
-        if any((("customers_unified", uid, rule, "CUSTOMER_DEDUP") in routed)
+        if any((("customers_unified", uid, rule) in routed)
                for rule in (None, "RULE_MONEY_007")):
             continue
         dep_dec = dep if dep is not None else Decimal("0.00")
@@ -160,6 +162,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         legacy_payload = {
             "entity": "customers_unified",
             "unified_id": uid,
+            "message": "The matching rules grouped these customer records into one proposed customer profile.",
             "sources": legacy_sources,
             "combined_deposit": str(dep_dec),
             "combined_balance": str(bal_dec)

@@ -5,7 +5,7 @@ import { formatDollars } from './ControlTotalsTable';
  * payload on right, delta variance badge, and approve/reject controls.
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -22,6 +22,7 @@ interface DiffCardProps {
   item: ReviewItem;
   userRole: string;
   onDecide: (reviewId: string, decision: ReviewDecision) => Promise<void>;
+  onSwitchToController?: () => void;
   isFocused: boolean;
 }
 
@@ -92,8 +93,9 @@ const LineItemTable: React.FC<{ items: any[]; type: 'ro' | 'gl' }> = ({ items, t
   </div>
 );
 
-export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, isFocused }) => {
+export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, onSwitchToController, isFocused }) => {
   const [note, setNote] = useState('');
+  const noteInput = useRef<HTMLTextAreaElement>(null);
   const [assistance, setAssistance] = useState<ReviewAssistance | null>(null);
   const [assisting, setAssisting] = useState(false);
   const [assistError, setAssistError] = useState('');
@@ -110,6 +112,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
   }
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [decisionError, setDecisionError] = useState('');
   const [actionType, setActionType] = useState('HOLD_FOR_SOURCE_CORRECTION');
   const [accountCode, setAccountCode] = useState('');
   const [amount, setAmount] = useState('');
@@ -117,14 +120,39 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
   const isResolved = item.status !== 'PENDING';
   const isGL = item.rule_id === 'RULE_GL_004';
   const requiresController = item.touches_money || item.tier === 3;
-  const isMoneyBlocked = requiresController && !['controller', 'admin'].includes(userRole);
-  const canDecide = !isResolved && !isMoneyBlocked && userRole !== 'viewer' && item.rule_id !== 'UNPARSEABLE_AMOUNT';
-  const canReject = canDecide && userRole !== 'specialist';
+  const isController = userRole === 'controller' || userRole === 'admin';
+  const isControllerBlocked = requiresController && !isController;
+  const requiresSourceCorrection = item.rule_id === 'UNPARSEABLE_AMOUNT' ||
+    (item.rule_id === 'RULE_MONEY_007' && item.entity_table.startsWith('raw_'));
+  const canDecide = !isResolved && !isControllerBlocked && !requiresSourceCorrection &&
+    (isController || userRole === 'specialist');
+  const canReject = canDecide && isController;
+  const canSwitchToReject = userRole === 'specialist' && item.tier === 2 && !requiresSourceCorrection && !!onSwitchToController;
   const noteValid = note.trim().length >= 5;
   const isCorrecting = isGL && actionType === 'CONTROLLER_CORRECTING_ENTRY';
+  const legacy = item.legacy_payload || {};
+  const proposed = item.proposed_payload || {};
+  const isHistoricalWarning = item.tier === 2 &&
+    (item.rule_id === 'RULE_FK_005_CLOSED' || item.rule_id === 'RULE_FK_005_POST');
+  const isDateNormalization = item.tier === 2 && item.rule_id === 'RULE_TYPE_006';
+  const isMerge = item.item_type === 'CUSTOMER_DEDUP';
+  const roLines = Array.isArray(proposed.line_items) ? proposed.line_items : undefined;
+  const glLines = Array.isArray(proposed.journal_lines) ? proposed.journal_lines : undefined;
+  const canApplyFix = isHistoricalWarning || isDateNormalization || isMerge || isGL ||
+    item.rule_id === 'RULE_RO_008' || (item.rule_id === 'RULE_RO_003' && !!roLines?.length && roLines.every(line => line.total != null));
 
   const handleDecide = async (decision: ReviewDecision['decision']) => {
-    if (!canDecide || submitting) return;
+    if (!canDecide || submitting || (decision === 'REJECTED' ? !canReject : !canApplyFix)) return;
+    if ((requiresController || decision === 'REJECTED') && !noteValid) {
+      setDecisionError('Enter a decision note of at least 5 characters.');
+      noteInput.current?.focus();
+      return;
+    }
+    if (decision === 'APPROVED' && isCorrecting && (!accountCode.trim() || !/^\d+(\.\d{1,2})?$/.test(amount.trim()))) {
+      setDecisionError('Enter an account code and the exact balancing amount.');
+      return;
+    }
+    setDecisionError('');
     setSubmitting(true);
     try {
       await onDecide(item.review_id, {
@@ -136,6 +164,8 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           account_code: accountCode.trim(),
         }),
       });
+    } catch (error) {
+      setDecisionError(error instanceof Error ? error.message : 'Decision failed.');
     } finally {
       setSubmitting(false);
     }
@@ -146,10 +176,12 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
       ? 'border-[#EF4444]/50 bg-[#EF4444]/5'
       : 'border-[#F59E0B]/50 bg-[#F59E0B]/5';
 
-  const legacy = item.legacy_payload || {};
-  const proposed = item.proposed_payload || {};
-  const roLines = Array.isArray(proposed.line_items) ? proposed.line_items : undefined;
-  const glLines = Array.isArray(proposed.journal_lines) ? proposed.journal_lines : undefined;
+  const finding = typeof legacy.message === 'string' ? legacy.message : isMerge
+    ? 'The matching rules grouped these customer records into one proposed customer profile.'
+    : 'Compare the source value with the expected value shown above.';
+  const approveLabel = isHistoricalWarning ? 'Acknowledge warning' : isDateNormalization
+    ? 'Apply date normalization' : isMerge ? 'Approve merge' :
+      isGL ? (isCorrecting ? 'Approve correcting entry' : 'Hold for correction') : 'Approve calculated total';
 
   return (
     <div
@@ -162,7 +194,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#243554]/40">
         <div className="flex items-center space-x-3">
           <TierBadge tier={item.tier} touchesMoney={item.touches_money} />
-          <span className="text-[11px] font-mono text-[#94A3B8]">{item.item_type}</span>
+          <span className="text-[11px] text-[#94A3B8]">
+            {isHistoricalWarning ? 'Historical link warning' : item.item_type.replace(/_/g, ' ')}
+          </span>
           {item.rule_id && (
             <span className="text-[10px] font-mono text-[#94A3B8] bg-[#192744] px-1.5 py-0.5 rounded">
               {item.rule_id}
@@ -213,7 +247,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           </h4>
           <div className="space-y-0.5">
             {Object.entries(legacy)
-              .filter(([k]) => k !== 'sources')
+              .filter(([k]) => !['sources', 'message'].includes(k))
               .map(([k, v]) => (
                 <PayloadRow key={k} label={k} value={v} />
               ))}
@@ -242,7 +276,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           </h4>
           <div className="space-y-0.5">
             {Object.entries(proposed)
-              .filter(([k]) => !['line_items', 'journal_lines', 'duplicate_advice'].includes(k))
+              .filter(([k]) => !['line_items', 'journal_lines', 'duplicate_advice', 'historical_order'].includes(k))
               .map(([k, v]) => (
                 <PayloadRow key={k} label={k} value={v} />
               ))}
@@ -269,11 +303,14 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           </ul>
         </details>
       )}
-      {!isResolved && userRole !== 'viewer' && (
-        <div className="px-4 py-2 text-xs text-[#94A3B8]">
-          <button type="button" disabled={assisting} onClick={loadAssistance} className="text-[#14B8A6] underline">
-            {assisting ? 'Loading review guidance…' : 'Explain finding'}
-          </button>
+      <details className="px-4 py-2 text-xs text-[#94A3B8]">
+        <summary className="cursor-pointer text-[#14B8A6]">Explain finding</summary>
+        <p className="mt-2 text-[#F1F5F9]">{finding}</p>
+        {isHistoricalWarning && <p>Acknowledging this warning records your review. It leaves the missing link unresolved.</p>}
+        {!isResolved && userRole !== 'viewer' && <div className="mt-2">
+          {!assistance && <button type="button" disabled={assisting} onClick={loadAssistance} className="text-[#14B8A6] underline">
+            {assisting ? 'Loading review guidance…' : 'Get review guidance'}
+          </button>}
           {assistError && <p role="alert">{assistError}</p>}
           {assistance && <div role="status" className="mt-2">
             <p>{assistance.source === 'live' ? 'AI guidance' : 'Rule guidance'} · {assistance.resolution.replace(/_/g, ' ')}</p>
@@ -281,18 +318,29 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
             {assistance.observed != null && assistance.expected != null &&
               <p>Observed {formatDollars(assistance.observed)} · Calculated {formatDollars(assistance.expected)}</p>}
           </div>}
-        </div>
-      )}
+        </div>}
+      </details>
 
       {/* Decision Controls */}
       {!isResolved && (
         <div className="px-4 py-3 border-t border-[#243554]/40 bg-[#111C33]/30">
-          {isMoneyBlocked && (
+          {isControllerBlocked && (
             <div className="flex items-center space-x-2 text-[11px] text-[#F59E0B] mb-2">
               <Shield className="w-3.5 h-3.5" />
-              <span>Requires Dealership Controller — Specialist access blocked (RULE_MONEY_007)</span>
+              <span>This review requires a Controller or Admin.</span>
             </div>
           )}
+          {requiresSourceCorrection && <p className="mb-2 text-xs text-[#F59E0B]">Correct the amount in the source before release.</p>}
+          {canDecide && !canApplyFix && <p className="mb-2 text-xs text-[#F59E0B]">
+            {item.rule_id === 'RULE_FK_005_PRE' || item.rule_id === 'RULE_FK_005_POST'
+              ? 'Correct the missing customer or vehicle link in the source and rerun the checks, or reject the repair order to exclude it from export.'
+              : 'Correct this record in the source and rerun the checks, or reject it to exclude it from export.'}
+          </p>}
+          {canDecide && <p className="mb-2 text-xs text-[#94A3B8]">
+            {canReject ? (requiresController ? 'Enter a decision note of at least 5 characters. Rejecting excludes the record from export.' : 'Rejecting requires a note of at least 5 characters and excludes the record from export.')
+              : 'A Controller or Admin must review any request to reject and exclude this record from export.'}
+          </p>}
+          {decisionError && <p role="alert" className="mb-2 text-xs text-[#F87171]">{decisionError}</p>}
 
           {/* GL action type selector */}
           {isGL && canDecide && (
@@ -327,45 +375,46 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, is
           <div className="flex items-start space-x-3">
             <div className="flex-1">
               <textarea
+                ref={noteInput}
                 aria-label="Decision note"
                 disabled={!canDecide}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={requiresController ? "Decision note · required" : "Decision note · required to reject"}
+                onChange={(e) => { setNote(e.target.value); setDecisionError(''); }}
+                maxLength={2000}
+                placeholder={requiresController ? 'Decision note (required)' : canReject ? 'Decision note (required to reject)' : 'Optional decision note'}
                 rows={2}
                 className="w-full bg-[#0A1120] border border-[#243554] rounded-lg px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#14B8A6] outline-none resize-none"
               />
-              {note.length > 0 && note.length < 5 && (
+              {requiresController && note.length > 0 && !noteValid && (
                 <p className="text-[10px] text-[#F87171] mt-0.5">At least 5 characters required</p>
               )}
             </div>
             <div className="flex flex-col space-y-1.5 pt-0.5">
-              <button
+              {canApplyFix && <button
                 onClick={() => handleDecide('APPROVED')}
-                disabled={!canDecide || submitting || (requiresController && !noteValid) ||
-                  (isCorrecting && (!accountCode.trim() || !/^\d+(\.\d{1,2})?$/.test(amount.trim())))}
+                disabled={!canDecide || submitting}
                 data-approve
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold transition
                   bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80]
                   hover:bg-[#22C55E]/25
                   disabled:opacity-30 disabled:cursor-not-allowed"
-                title={isMoneyBlocked ? 'Controller required' : 'Approve'}
+                title={isControllerBlocked ? 'Controller or Admin required' : approveLabel}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{isGL && actionType === 'HOLD_FOR_SOURCE_CORRECTION' ? 'Hold for correction' : 'Approve & Resolve'}</span>
-              </button>
+                <span>{approveLabel}</span>
+              </button>}
               <button
-                onClick={() => handleDecide('REJECTED')}
-                disabled={!canReject || !noteValid || submitting}
+                onClick={canSwitchToReject ? onSwitchToController : () => handleDecide('REJECTED')}
+                disabled={(!canReject && !canSwitchToReject) || submitting}
                 data-reject
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-semibold transition
                   bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#F87171]
                   hover:bg-[#EF4444]/25
                   disabled:opacity-30 disabled:cursor-not-allowed"
-                title={isMoneyBlocked ? 'Controller required' : 'Reject'}
+                title={canSwitchToReject ? 'Open Controller sign-in' : !isController ? 'Controller or Admin required' : 'Reject and exclude from export'}
               >
                 <XCircle className="w-3.5 h-3.5" />
-                <span>Reject</span>
+                <span>{canSwitchToReject ? 'Switch to Controller to reject' : 'Reject & Exclude'}</span>
               </button>
             </div>
           </div>

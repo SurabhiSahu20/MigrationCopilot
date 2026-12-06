@@ -17,6 +17,7 @@ from app.services.reconciliation import source_money
 from app.services.transforms import compatible_mapping
 from app.synthetic.dialects import DIALECTS, generate_dialect
 from app.synthetic.evaluator import TARGET_TABLES
+from app.synthetic import mapping_benchmark
 
 
 @pytest.fixture
@@ -26,6 +27,34 @@ def workspace():
         yield mid, get_workspace_db(mid)
     finally:
         close_workspace_db(mid)
+
+
+@pytest.mark.asyncio
+async def test_live_benchmark_scores_mixed_response_without_credit_for_fallback(monkeypatch):
+    async def mixed_mapping(conn, _mid, *, replay_slot):
+        proposals = []
+        for source, columns in (
+            ("raw_vehicles", {"VH_ID_17"}),
+            ("raw_gl_journals", {"DR_AMT"}),
+        ):
+            proposal = generate_fallback_mapping(source, columns)
+            proposals += [row.model_dump() for row in proposal.mappings]
+        return {"mapping_mode": "mixed", "proposals": proposals, "quarantined": []}
+
+    monkeypatch.setattr(mapping_benchmark, "run_ai_mapping_all_tables", mixed_mapping)
+    monkeypatch.setattr(mapping_benchmark, "telemetry", lambda *_: [
+        {"legacy_table": "raw_vehicles", "converged": True, "provider_calls": 2, "revisions": 0},
+        {"legacy_table": "raw_gl_journals", "converged": False, "provider_calls": 2, "revisions": 0},
+    ])
+    result = await mapping_benchmark.evaluate_mapping("seed42", 42, "S3", "live", 1)
+    run = result["runs"][0]
+    assert run["metrics"] is None
+    assert "validator_detection" not in run
+    live = run["live_only_without_fallback"]
+    assert (live["accepted_tables"], live["expected_tables"]) == (1, 7)
+    assert (live["correct_columns"], live["expected_columns"]) == (1, 55)
+    assert live["column_accuracy"] == 1 / 55
+    assert live["money_accuracy"] == 0
 
 
 @pytest.mark.asyncio
@@ -67,6 +96,36 @@ async def test_synthetic_live_transcript_replays_without_network(workspace, tmp_
     assert not fallback and replayed == live
     assert send.await_count == 2
     assert conn.execute("SELECT COUNT(*) FROM mapping_outbound_requests").fetchone() == (2,)
+
+
+@pytest.mark.asyncio
+async def test_historical_link_explanation_uses_the_failed_reference(workspace, monkeypatch):
+    from app.services.router import build_three_tier_review_queue
+    from app.services.validators.integrity import validate_fk_integrity_pre
+
+    mid, conn = workspace
+    conn.execute("INSERT INTO vehicles (vin) VALUES ('known-vehicle')")
+    conn.execute("INSERT INTO repair_orders (ro_id, legacy_customer_id, vin, status) VALUES ('closed-order', 'missing-customer', 'known-vehicle', 'CLOSED')")
+    [finding] = validate_fk_integrity_pre(conn, mid)
+    assert "missing the customer reference" in finding["message"]
+    assert "vehicle" not in finding["message"]
+    conn.execute("INSERT INTO validation_findings SELECT * FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()))",
+                 list(finding.values()))
+    build_three_tier_review_queue(conn, mid)
+    item_type, payload = conn.execute("SELECT item_type, proposed_payload_json FROM review_queue").fetchone()
+    assert item_type == "DATA_INTEGRITY" and json.loads(payload)["historical_order"] is True
+    conn.execute("UPDATE review_queue SET item_type = 'DATE_NORMALIZATION'")
+    assert build_three_tier_review_queue(conn, mid)["tier2_queue_count"] == 1
+
+    provider = Mock(side_effect=AssertionError("Tier 2 guidance should use the rule"))
+    monkeypatch.setattr(settings, "AI_REVIEW_ASSIST_ENABLED", True)
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
+    monkeypatch.setattr("app.services.reviewer_assist.GuardedProvider", provider)
+    advice = await suggest_review(conn, "repair_orders", "closed-order", "RULE_FK_005_CLOSED", 2, False)
+    assert advice.source == "deterministic" and advice.resolution == "acknowledge_warning"
+    assert "customer and vehicle references" in advice.explanation
+    provider.assert_not_called()
 
 
 @pytest.mark.parametrize("dialect", DIALECTS)

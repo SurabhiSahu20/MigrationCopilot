@@ -10,7 +10,9 @@
 
 ## Benchmark wording
 
-Use the weighted scorer’s dataset-specific results in presentations. Earlier seed-42 numbers describe a small fixture regression. The backup video predates the updated benchmark and account setup. [Current results](../PROGRESS.md)
+The weighted duplicate scorer measured **70.69% F1** on 720 graded synthetic pairs and **98.16% F1** on 10,000 Febrl pairs. False-merge rates were **1.11%** and **1.64%**, respectively. The earlier 100% scores describe a cached seed-42 fixture regression. The backup video predates the current benchmark and account setup. [Current results](../PROGRESS.md)
+
+The custom seed-73 upload staged 680 rows across seven CSVs. After reviewing all 55 column outcomes, the Rule Engine reported **214 clean records, 15 Tier 2 warnings, 29 Tier 3 findings, and $4,743.76 in flagged variance**. These figures describe the validation step after mapping review, before deduplication and controller decisions.
 
 ## Walkthrough
 

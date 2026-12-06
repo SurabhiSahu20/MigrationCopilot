@@ -12,6 +12,7 @@ services:
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5-5}
       - AI_MODE=${AI_MODE:-cached}
       - DEMO_MODE=${DEMO_MODE:-false}
+      - DEMO_DOCKER_GATEWAY=${COMPOSE_GATEWAY:-172.31.253.1}
       - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:?Set a private SESSION_SECRET_KEY in .env}
       - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:?Set a private REPORT_SIGNING_KEY in .env}
       - EXPORT_ENCRYPTION_KEY=${EXPORT_ENCRYPTION_KEY:?Set a private EXPORT_ENCRYPTION_KEY in .env}
@@ -33,3 +34,10 @@ services:
       - "127.0.0.1:5173:5173"
     depends_on:
       - backend
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${COMPOSE_SUBNET:-172.31.253.0/28}
+          gateway: ${COMPOSE_GATEWAY:-172.31.253.1}

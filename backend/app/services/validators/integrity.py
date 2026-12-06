@@ -160,6 +160,7 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
         else:
             # Closed or VOID RO missing FKs flagged as WARNING Tier 2
             if not has_cust or not has_vin:
+                missing_links = [label for label, found in (("customer", has_cust), ("vehicle", has_vin)) if not found]
                 findings.append({
                     "finding_id": f"find_{uuid.uuid4().hex[:10]}",
                     "migration_id": migration_id,
@@ -172,7 +173,7 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                     "legacy_value": f"cust: {cust_id}, vin: {vin}",
                     "expected_value": "Historical customer/vehicle link",
                     "delta_amount": Decimal("0.00"),
-                    "message": f"Historical {st} RO {r_id} has unresolved customer or vehicle link."
+                    "message": f"Historical {st} repair order {r_id} is missing the {' and '.join(missing_links)} reference in the staged data."
                 })
                 
     return findings

@@ -57,7 +57,11 @@ async def test_review_queue_rbac_and_decisions():
         assert "RULE_MONEY_007" in spec_decide.json()["detail"]
 
         # 3. Find a non-financial Tier 2 item
-        t2_item = next(i for i in items if i["tier"] == 2 and not i["touches_money"])
+        t2_item = next(i for i in items if i["tier"] == 2 and i["rule_id"] == "RULE_TYPE_006")
+        assert t2_item["item_type"] == "DATE_NORMALIZATION"
+        t2_reject = next(i for i in items if i["tier"] == 2 and i["review_id"] != t2_item["review_id"])
+        reject_url = f"/api/review/{t2_reject['review_id']}/decide"
+        assert (await client.post(reject_url, json={"decision": "REJECTED", "note": "Exclude source record"})).status_code == 403
         
         # Specialist CAN approve non-financial Tier 2
         spec_t2_res = await client.post(
@@ -81,6 +85,13 @@ async def test_review_queue_rbac_and_decisions():
         client.headers["X-CSRF-Token"] = ctrl_login.headers["X-CSRF-Token"]
 
         decide_url = f"/api/review/{migration_id}/decide"
+        missing_link = next(i for i in items if i["tier"] == 3 and i["rule_id"] == "RULE_FK_005_PRE")
+        invalid_approval = await client.post(decide_url, json={
+            "review_id": missing_link["review_id"], "decision": "APPROVED", "note": "Checked original repair order",
+        }, cookies=ctrl_cookies)
+        assert invalid_approval.status_code == 422
+        assert conn.execute("SELECT status FROM review_queue WHERE review_id = ?",
+                            [missing_link["review_id"]]).fetchone() == ("PENDING",)
         missing_note = await client.post(decide_url, json={
             "review_id": t3_money_item["review_id"], "decision": "APPROVED",
             "decision_note": "     ",
@@ -148,6 +159,12 @@ async def test_review_queue_rbac_and_decisions():
         assert rerouted.status_code == 200
         assert rerouted.json()["unexplained_dollars"] == corrected.json()["unexplained_dollars"]
         assert rerouted.json()["tier1_auto_applied_count"] == len(queue_data["auto_applied"])
+
+        assert (await client.post(reject_url, json={"decision": "REJECTED", "note": " "})).status_code == 422
+        rejected = await client.post(reject_url, json={"decision": "REJECTED", "note": "Confirmed exclusion with dealership"})
+        assert rejected.status_code == 200
+        assert conn.execute("SELECT action FROM reconciliation_ledger WHERE review_id = ?",
+                            [t2_reject["review_id"]]).fetchone() == ("EXCLUDED_BY_CONTROLLER",)
 
         # 5. Reject action: verify EXCLUDED_BY_CONTROLLER is recorded in ledger
         another_t3 = next(i for i in items if i["tier"] == 3 and i["review_id"] not in {t3_money_item["review_id"], gl_item["review_id"]})

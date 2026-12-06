@@ -83,8 +83,10 @@ def demo_enabled():
 
 
 def demo_request(request):
-    return (demo_enabled() and request.url.hostname in LOOPBACK
-            and request.client is not None and request.client.host in LOOPBACK)
+    if not demo_enabled() or request.url.hostname not in LOOPBACK or request.client is None:
+        return False
+    peer = request.client.host
+    return peer in LOOPBACK or bool(settings.DEMO_DOCKER_GATEWAY and peer == settings.DEMO_DOCKER_GATEWAY)
 
 
 def authenticate(request, login):

@@ -16,7 +16,9 @@ Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and se
 
 ### Docker
 
-After creating `.env` with private keys, run `docker compose up --build` from the repository root. The frontend and API bind to the same localhost ports as the launcher. **Docker Compose remains unverified for Phase 11 because Docker was unavailable on the rehearsal machine.**
+After creating `.env` with private keys, run `docker compose up --build` from the repository root. Compose uses the same ports as the local launcher, so stop the launcher first if you are switching to Docker. For the local demo, set `DEMO_MODE=true` and use four unique demo passwords. Open `http://127.0.0.1:5173` with `VITE_API_BASE_URL=http://127.0.0.1:8000` so both services use the same hostname for cookies. Both published ports bind to loopback. Compose configures a single bridge gateway as an additional permitted peer for local demo authentication. If the bridge subnet overlaps another Docker network, set `COMPOSE_SUBNET` and `COMPOSE_GATEWAY` together in `.env`.
+
+Verified with Docker Compose 5.7.0 and Colima on Apple silicon from a clean Git snapshot plus the Compose gateway fix. The test used alternate loopback ports and exercised login, CSRF, synthetic ingest, cached mapping, validation, deduplication, routing, evaluation, and viewer access restrictions.
 
 ### Accounts
 
@@ -104,3 +106,5 @@ See the [AI evaluation guide](docs/AI_EVALUATION.md) for the multi-dialect bench
 After loading the built-in synthetic bundle, run mapping, validation, and deduplication. Open **Evaluation Metrics** in the sidebar to view the scores and targets. The read-only API is `GET /api/evaluate/{migration_id}`.
 
 Mapping accuracy uses the original proposals and quarantine outcomes, including target tables and columns. Fault precision and recall use distinct rule, entity, and record combinations. Dedup F1 uses proposed source-record pairs from merge lineage. The modal shows mapping provenance so cached results are labeled.
+
+For a mixed live CLI run, `live_only_without_fallback` scores only accepted provider outputs against every labelled column. Fallback tables count as missing outcomes. The CLI leaves full-live metrics and downstream validator recall unavailable for that run.

@@ -27,6 +27,7 @@ interface MigrationContext {
   setActiveMigration: (id: string) => void;
   clearActiveMigration: (id: string) => void;
   refreshStatus: () => Promise<void>;
+  openDemoRoleSwitcher?: () => void;
 }
 
 export const useMigration = () => useOutletContext<MigrationContext>();
@@ -314,7 +315,10 @@ export const Layout: React.FC = () => {
                 </div> : <p role="status" className="text-sm text-[#94A3B8]">Loading migration status…</p>
               ) : activeStep && activeStep.num > availableStep && activeStep.num < 7 ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
-              ) : <Outlet context={{ migrationId, setActiveMigration, clearActiveMigration, refreshStatus }} />}
+              ) : <Outlet context={{
+                migrationId, setActiveMigration, clearActiveMigration, refreshStatus,
+                openDemoRoleSwitcher: demoMode ? openRoleDialog : undefined,
+              }} />}
 
         </main>
       </div>

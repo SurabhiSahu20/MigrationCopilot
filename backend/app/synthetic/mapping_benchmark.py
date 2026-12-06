@@ -73,8 +73,10 @@ def mapping_metrics(truth, response, conn):
         if precision >= 0.99:
             candidates.append({"threshold": threshold, "precision": precision, "count": len(selected)})
     money = by_type["money"]
+    correct_columns = sum(correct.values())
     return {
-        "column_accuracy": sum(correct.values()) / len(correct), "by_type": dict(by_type),
+        "column_accuracy": correct_columns / len(correct),
+        "correct_columns": correct_columns, "expected_columns": len(correct), "by_type": dict(by_type),
         "money_accuracy": money["correct"] / money["expected"],
         "quarantine": classification_metrics(true_junk, quarantined),
         "transform_accuracy": transform_pass / transform_count, "calibration": calibration,
@@ -128,6 +130,18 @@ async def evaluate_mapping(dialect, seed, variant, mode, repeats, input_price=No
                     sufficient = response["mapping_mode"] == intended
                     events = telemetry(conn, mid, input_price, output_price)
                     detail = {"mode": response["mapping_mode"], "telemetry": events, "metrics": None}
+                    if intended == "live" and not sufficient:
+                        accepted_tables = {event["legacy_table"] for event in events if event["converged"]}
+                        if accepted_tables:
+                            provider_outcomes = {
+                                key: [row for row in response[key] if row["legacy_table"] in accepted_tables]
+                                for key in ("proposals", "quarantined")
+                            }
+                            detail["live_only_without_fallback"] = {
+                                "accepted_tables": len(accepted_tables),
+                                "expected_tables": len(truth["ground_truth_mappings"]),
+                                **mapping_metrics(truth, provider_outcomes, conn),
+                            }
                     if sufficient:
                         detail["metrics"] = mapping_metrics(truth, response, conn)
                         fingerprints.append(fingerprint(response))

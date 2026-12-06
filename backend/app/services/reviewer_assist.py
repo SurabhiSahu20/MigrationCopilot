@@ -32,6 +32,12 @@ TEMPLATES = {
     "hold_for_source_correction": "Hold this journal until its debit and credit amounts reconcile.",
     "acknowledge_warning": "Verify the historical relationship before acknowledging the warning.",
 }
+TIER_TWO_GUIDANCE = {
+    "RULE_TYPE_006": "Check the original repair order date against the proposed ISO date. Approval applies the date normalization.",
+    "RULE_FK_005_CLOSED": "Check the staged customer and vehicle references for this historical repair order. Acknowledging the warning records your review.",
+    "RULE_FK_005_POST": "Check why this historical repair order has no unified customer link after deduplication. Acknowledging the warning records your review.",
+    "CUSTOMER_DEDUP": "Compare the source customer records and the proposed profile. Approve the merge only if the records belong to the same customer.",
+}
 
 
 class ReviewSuggestion(BaseModel):
@@ -81,10 +87,12 @@ def review_facts(conn, table, ref, rule, tier):
 async def suggest_review(conn, table, ref, rule, tier, touches_money, *, migration_id=None):
     actions, observed, expected = review_facts(conn, table, ref, rule, tier)
     source = "deterministic"
-    suggestion = ReviewSuggestion(resolution=actions[0], explanation=TEMPLATES[actions[0]])
+    guidance_key = "CUSTOMER_DEDUP" if rule is None and table == "customers_unified" else rule
+    tier_two_guidance = TIER_TWO_GUIDANCE.get(guidance_key) if tier == 2 else None
+    suggestion = ReviewSuggestion(resolution=actions[0], explanation=tier_two_guidance or TEMPLATES[actions[0]])
     generated_count = 0
     generated_grounded = None
-    if settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live" and live_available():
+    if tier_two_guidance is None and settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live" and live_available():
         entity, field = RULE_FIELDS.get(rule, ("other", "unknown"))
         safe_input = {"rule": rule if rule in RULE_FIELDS else "UNCLASSIFIED", "entity": entity,
                       "field": field, "financial_finding": touches_money, "allowed_resolutions": actions,
