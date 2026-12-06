@@ -16,7 +16,7 @@ Run from the repository root.
 (cd backend && ../venv/bin/python -m scripts.evaluate_scale 100000)
 ```
 
-The mapping matrix separates S0 lexical matching, S1 provider mapping with zero revisions, S2 with revisions, and S3 with local sample type checks. The CLI defaults to S0 and five runs per fixture. Dialect C includes an instruction-like header, decoys, and an extra labelled fault. Outputs include per-type results, money and quarantine metrics, confidence bins, revision and convergence rates, exact transform metrics, downstream validator recall, documented provider usage, and run-to-run agreement. The observed threshold for 99% precision is exploratory. Mapping approval still requires a reviewer.
+The mapping matrix separates S0 lexical matching with a dealership abbreviation and synonym dictionary, S1 provider mapping with zero revisions, S2 with revisions, and S3 with local sample type checks. The CLI defaults to S0 and five runs per fixture. Dialect C includes an instruction-like header, decoys, and an extra labelled fault. Outputs include per-type results, money and quarantine metrics, confidence bins, revision and convergence rates, exact transform metrics, downstream validator recall, documented provider usage, and run-to-run agreement. The observed threshold for 99% precision is exploratory. Mapping approval still requires a reviewer.
 
 To run and save a limited live smoke test, then replay it locally:
 
@@ -27,7 +27,9 @@ To run and save a limited live smoke test, then replay it locally:
 
 Add `--systems S1 S2 S3 --dialects seed42 A B C --repeats 5` for the complete provider matrix. A run that mixes provider output and fallback is labelled mixed and excluded from provider accuracy. Recordings contain firewall-checked synthetic response blocks and are stored under the ignored `AI_REPLAY_DIR`. Pass provider-specific USD rates with `--input-price` and `--output-price` to estimate cost from recorded token totals. The scale command measures ingestion through routing in a fresh process using resampled fixtures. It uses zero provider calls and stops before human decisions and sign-off.
 
-The duplicate ablation fits logistic weights on one generated seed and calibrates on a separate seed. The default test has 360 labelled matches and 360 hard negatives. `dedup --dataset febrl` reads the two public Febrl 4 CSVs from the optional `recordlinkage` package. It compares all 5,000 published links and 5,000 sampled nonmatches, with names and addresses available locally and phone and email missing. For live advice on a bounded subset, add `--live-limit N`. The tool reports the corresponding weighted and logistic scores on the same subset. [Febrl data documentation](https://recordlinkage.readthedocs.io/en/stable/ref-datasets.html#recordlinkage.datasets.load_febrl4)
+The duplicate benchmark compares the weighted scorer with optional provider advice on the same uncertain pairs. The default set has 360 labelled matches and 360 hard negatives. The Febrl 4 adapter evaluates 5,000 published links and 5,000 sampled nonmatches. Report F1 and false-merge rate separately for each dataset. The earlier seed-42 result is a small fixture regression. [Febrl data documentation](https://recordlinkage.readthedocs.io/en/stable/ref-datasets.html#recordlinkage.datasets.load_febrl4)
+
+Gemini stays synthetic-only unless an operator explicitly enables non-synthetic masked requests after confirming eligible billing and data-use terms. Google’s unpaid terms generally permit using submissions and responses to improve products. Paid terms differ and still allow limited logging. Google documents `gemini-3.5-flash-lite` as a model identifier. [Gemini terms](https://ai.google.dev/gemini-api/terms) [Gemini model reference](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
 
 ## Human study
 

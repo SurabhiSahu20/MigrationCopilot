@@ -1,11 +1,13 @@
 """Publish immutable signed packages and tear down temporary workspaces."""
 
+import os
 import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import InvalidToken
+from app.services.export_crypto import export_cipher
 from fastapi import HTTPException
 
 from app.config import settings
@@ -19,30 +21,37 @@ def migration_directory(root, migration_id):
 
 
 def package_path(migration_id):
-    return migration_directory(settings.EXPORT_DIR, migration_id) / "migration_package.zip"
+    return migration_directory(settings.EXPORT_DIR, migration_id) / "migration_package.zip.fernet"
 
 
 def publish_package(migration_id, package):
-    """Stage encrypted bytes and publish the finished archive as one directory."""
+    """Publish an authenticated ciphertext atomically. Plaintext stays in memory."""
     destination = package_path(migration_id).parent
     temporary = migration_directory(settings.TEMP_WORKSPACE_DIR, migration_id)
     if temporary.is_symlink() or destination.is_symlink():
         raise HTTPException(409, "The migration directory must be local and isolated.")
     if temporary.is_relative_to(destination) or destination.is_relative_to(temporary):
         raise HTTPException(409, "Configure independent workspace and export directories.")
+    try:
+        cipher = export_cipher(settings.EXPORT_ENCRYPTION_KEY)
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
-    temporary.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="release-", dir=temporary) as stage, TemporaryDirectory(
-        prefix=".publish-", dir=destination.parent
-    ) as publish:
-        cipher = Fernet(Fernet.generate_key())
-        sealed = Path(stage) / "package.fernet"
-        sealed.write_bytes(cipher.encrypt(package))
+    with TemporaryDirectory(prefix=".publish-", dir=destination.parent) as publish:
         completed = Path(publish) / "signed"
         completed.mkdir(mode=0o700)
-        (completed / "migration_package.zip").write_bytes(cipher.decrypt(sealed.read_bytes()))
+        encrypted = completed / "migration_package.zip.fernet"
+        with open(encrypted, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
+            output.write(cipher.encrypt(package))
         completed.rename(destination)
+
+
+def read_package(path):
+    try:
+        return export_cipher(settings.EXPORT_ENCRYPTION_KEY).decrypt(path.read_bytes())
+    except (ValueError, InvalidToken):
+        raise HTTPException(503, "The release cannot be decrypted with the configured export key.") from None
 
 
 def active_workspace(migration_id):

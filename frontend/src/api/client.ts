@@ -14,7 +14,6 @@ import {
   ReviewAssistance,
   ReviewQueueResponse,
   DedupClustersResponse,
-  HealthResponse,
   LoginRequest,
   LoginResponse,
   ResolveQuarantineRequest,
@@ -26,6 +25,8 @@ import {
   WipeRequest,
   WipeResponse,
 } from './types';
+
+let csrfToken = "";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -39,6 +40,8 @@ export async function apiRequest<T>(
   if (!(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
+
+  if (csrfToken && !['GET', 'HEAD'].includes(options.method ?? 'GET')) headers.set('X-CSRF-Token', csrfToken);
 
   const res = await fetch(url, {
     ...options,
@@ -61,19 +64,25 @@ export async function apiRequest<T>(
     throw error;
   }
 
+  const receivedCsrf = res.headers.get("X-CSRF-Token");
+  if (receivedCsrf) csrfToken = receivedCsrf;
   return res.json();
 }
 
 export const authApi = {
-  login: (role: RoleType, password: string) =>
+  login: (role: RoleType | undefined, password: string, username?: string) =>
     apiRequest<LoginResponse>(
       '/api/auth/login',
       {
         method: 'POST',
-        body: JSON.stringify({ role, password } satisfies LoginRequest),
+        body: JSON.stringify({ role, password, username } satisfies LoginRequest),
       }
     ),
-  logout: () => apiRequest<StatusResponse>('/api/auth/logout', { method: 'POST' }),
+  logout: async () => {
+    const response = await apiRequest<StatusResponse>('/api/auth/logout', { method: 'POST' });
+    csrfToken = '';
+    return response;
+  },
   me: () => apiRequest<User>('/api/auth/me'),
 };
 
@@ -164,7 +173,7 @@ export const reviewApi = {
 };
 
 export const migrationApi = {
-  getHealth: () => apiRequest<HealthResponse>('/health'),
+  getHealth: () => apiRequest<{demo_mode: boolean}>('/api/auth/config'),
   getStatus: (migrationId: string) =>
     apiRequest<MigrationStatus>(`/api/migrations/${migrationId}/status`),
 };
@@ -176,7 +185,7 @@ export const reportApi = {
     body: JSON.stringify({ controller_name: name, attested: true } satisfies SignoffRequest),
   }),
   download: async (url: string, filename: string) => {
-    const response = await fetch(`${BASE_URL}${url}`, { credentials: 'include' });
+    const response = await fetch(`${BASE_URL}${url}`, { credentials: 'include', headers: { 'X-CSRF-Token': csrfToken } });
     if (!response.ok) throw new Error('The signed file could not be downloaded.');
     const fileUrl = URL.createObjectURL(await response.blob());
     const link = document.createElement('a');

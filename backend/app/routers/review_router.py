@@ -6,10 +6,10 @@ from decimal import Decimal
 from typing import Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app.auth import get_current_user, require_role
+from app.auth import DATA_ROLES, require_role
 from app.models.api import ReviewDecisionResponse, ReviewQueueResponse, RoutingResponse
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db, list_workspaces
+from app.db.duckdb_manager import find_workspace_db, list_workspaces
 from app.services.reconciliation import reconcile, record_amounts
 from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
@@ -61,7 +61,7 @@ async def get_review_queue(
     migration_id: str,
     tier: Optional[int] = Query(None),
     status_filter: Optional[str] = Query(None, alias="status"),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Retrieve items in the review queue with optional tier and status filters."""
     conn = active_workspace(migration_id)
@@ -143,14 +143,25 @@ async def assist_review(
     """, [migration_id, review_id]).fetchone()
     if row is None:
         raise HTTPException(404, "Pending review item not found.")
-    advice = await suggest_review(conn, *row)
+    prior = conn.execute("SELECT advice_json FROM review_assistance_runs WHERE review_id = ?", [review_id]).fetchone()
+    if prior is not None:
+        if prior[0] is None:
+            raise HTTPException(409, "Guidance is already being prepared.")
+        return ReviewAssistance.model_validate_json(prior[0])
     conn.execute("""
         INSERT INTO review_assistance_runs (review_id, migration_id, resolution, source, numbers_grounded)
-        SELECT ?, ?, ?, ?, ? WHERE EXISTS (
-            SELECT 1 FROM review_queue WHERE review_id = ? AND status = 'PENDING'
-        ) ON CONFLICT (review_id) DO NOTHING
-    """, [review_id, migration_id, advice.resolution, advice.source, advice.numbers_grounded, review_id])
-    return advice
+        VALUES (?, ?, 'pending', 'pending', FALSE)
+    """, [review_id, migration_id])
+    try:
+        advice = await suggest_review(conn, *row, migration_id=migration_id)
+        conn.execute("""
+            UPDATE review_assistance_runs SET resolution = ?, source = ?, numbers_grounded = ?, advice_json = ?
+            WHERE review_id = ?
+        """, [advice.resolution, advice.source, advice.numbers_grounded, advice.model_dump_json(), review_id])
+        return advice
+    except BaseException:
+        conn.execute("DELETE FROM review_assistance_runs WHERE review_id = ? AND advice_json IS NULL", [review_id])
+        raise
 
 
 # The previous route used a migration ID at the same path. Accept its
@@ -165,10 +176,10 @@ async def decide_review_item(
     if isinstance(req, DecideRequest):
         if review_id not in list_workspaces():
             raise HTTPException(404, "Migration not found.")
-        return apply_review(get_workspace_db(review_id), review_id, req.review_id, req, user)
+        return apply_review(active_workspace(review_id), review_id, req.review_id, req, user)
     for migration_id in list_workspaces():
-        conn = get_workspace_db(migration_id)
-        if conn.execute("SELECT 1 FROM review_queue WHERE review_id = ?", [review_id]).fetchone():
+        conn = find_workspace_db(migration_id)
+        if conn and conn.execute("SELECT 1 FROM review_queue WHERE review_id = ?", [review_id]).fetchone():
             return apply_review(conn, migration_id, review_id, req, user)
     raise HTTPException(404, "Review item not found.")
 

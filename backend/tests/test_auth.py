@@ -9,12 +9,12 @@ async def test_auth_login_controller_and_cookies():
         # Test controller login
         res = await client.post("/api/auth/login", json={
             "role": "controller",
-            "password": "controller123"
+            "password": "test-fixture-only-controller"
         })
         assert res.status_code == 200
         data = res.json()
         assert data["role"] == "controller"
-        assert "token" in data
+        assert "token" not in data
         assert "session_token" in res.cookies
 
         # Test GET /api/auth/me with cookie

@@ -4,13 +4,13 @@ Team Underthinkers, NIT Raipur. A local dealership data-migration prototype that
 
 ## Install and run locally
 
-Use Python 3.10+ and Node.js 20+ with npm. From the repository root, run:
+Use Python 3.10 or 3.11 and Node.js 20+ with npm. From the repository root, run:
 
 ```sh
 sh scripts/local-demo.sh
 ```
 
-The launcher installs Python and Node dependencies, creates a private `.env` with independent signing keys on first run, and starts both services. It prints the log directory and stops both services on Ctrl-C. For an existing `.env`, set independent private values for `SESSION_SECRET_KEY` and `REPORT_SIGNING_KEY` before starting. Generate a different value for each with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
+The launcher installs Python and Node dependencies, creates a private `.env` with independent signing keys on first run, and starts both services. It prints the log directory and stops both services on Ctrl-C. For an existing `.env`, configure session, signing, and export storage keys using the key formats below.
 
 Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and select **Load Synthetic Bundle**. The local API listens on port 8000.
 
@@ -18,16 +18,21 @@ Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and se
 
 After creating `.env` with private keys, run `docker compose up --build` from the repository root. The frontend and API bind to the same localhost ports as the launcher. **Docker Compose remains unverified for Phase 11 because Docker was unavailable on the rehearsal machine.**
 
-### Demo accounts
+### Accounts
 
-These credentials are accepted only with `DEMO_MODE=true`. Enter the password at login and when switching demo roles.
+On first run the local launcher generates four unique demo passwords in the private `.env` file. Demo login is limited to loopback in development. The launcher preserves existing configuration. Replace retired demo passwords with independent random values of at least 16 characters.
 
-| Role | Default demo password |
-| --- | --- |
-| Specialist | `specialist123` |
-| Controller | `controller123` |
-| Admin | `admin123` |
-| Viewer | `viewer123` |
+For a provisioned instance, use `DEMO_MODE=false`. Create named accounts with a password prompt.
+
+```sh
+(cd backend && ../venv/bin/python -m scripts.provision_user ../.auth-users.json YOUR_USERNAME controller)
+```
+
+Set `AUTH_USERS_FILE` to the absolute path of the mode-0600 file. Use separate accounts for each person. Viewers see aggregate totals. Controllers and admins can release and download packages. Run a dedicated instance for each dealership.
+
+### Deployment configuration
+
+Use HTTPS, `APP_ENV=production`, `DEMO_MODE=false`, and the exact HTTPS `FRONTEND_ORIGIN`. Serve the UI and API on the same site for the strict session cookie. Production cookies are Secure and HttpOnly, expire after 30 minutes by default, and are revoked on logout. Mutating requests and downloads require the session’s CSRF header. Configure the reverse proxy to trust only its own forwarded headers and enforce a 16 MiB request-body cap. Use one backend worker per instance because sessions, rate limits, and workspaces are in memory.
 
 ### Environment
 
@@ -39,8 +44,9 @@ The launcher uses [.env.example](.env.example) to initialize backend settings. S
 | `AI_MODE`, `AI_PROVIDER`, `MAX_AI_RETRIES` | Select `cached`, `fuzzy`, `recorded`, or `live` mapping and the live provider. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Set credentials and model for the selected provider using the ignored local `.env`. |
 | `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT`, `AI_ADJUDICATION_ENABLED`, `AI_ADJUDICATION_LIMIT`, `AI_REVIEW_ASSIST_ENABLED` | Exact synthetic replay, mapping ablation, and opt-in reviewer features. |
-| `SESSION_SECRET_KEY`, `DEMO_MODE`, `DEMO_CONTROLLER_PASSWORD`, `DEMO_SPECIALIST_PASSWORD` | Required private session key, explicit demo login opt-in, and optional controller and specialist demo password overrides. |
-| `REPORT_SIGNING_KEY`, `TEMP_WORKSPACE_DIR`, `EXPORT_DIR` | Required private report signing key, encrypted staging root, and separate signed archive root. Relative paths for the launcher resolve from `backend/`. |
+| `SESSION_SECRET_KEY`, `AUTH_USERS_FILE`, `DEMO_MODE`, `DEMO_*_PASSWORD` | Private session key, provisioned accounts, and unique local demo passwords. |
+| `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY` | Private Ed25519 seed, trusted public verification key, and separate private Fernet storage key. |
+| `AI_MAX_CALLS_PER_MIGRATION`, `AI_MAX_RESERVED_TOKENS`, `AI_MAX_ESTIMATED_USD` | AI admission limits. Set both model token rates for an estimated dollar cap. An invoice ceiling must be enforced by the provider. |
 
 ### Checks and demo
 
@@ -60,19 +66,36 @@ The [demo guide](demo/README.md) follows §9 of the [PRD](docs/01_PRD.pdf) and t
 
 ### Signed export and workspace wipe
 
-The report uses six Decimal control totals and requires zero unexplained dollars and zero pending Tier 3 items before controller or admin sign-off. Keep the private `REPORT_SIGNING_KEY` available for verification.
+The report uses six exact Decimal control totals and requires zero unexplained dollars and zero pending Tier 3 items before sign-off. Only controllers and admins can download the release. Full bundle download and explicit confirmation are required before wiping the workspace.
 
-Downloads include six STAR CSVs, a PDF report, and its JSON audit data. Temporary uploads and DuckDB processing stay in RAM. Fernet protects temporary export staging. The final ZIP is a readable import artifact under `EXPORT_DIR/<migration_id>/`. Use the report's download confirmation before clearing the workspace. The signed bundle remains available after wipe.
+The server stores new releases as Fernet ciphertext in `EXPORT_DIR/<migration_id>/`. An authorized download produces a readable ZIP containing STAR CSVs, a signed PDF, and JSON. Protect that copy as dealership data. Existing plaintext HMAC archives fall outside the new serving path. Apply the dealership’s retention policy to those copies.
 
-From the root, verify the downloaded ZIP with the same signing key.
+Generate independent keys in a private terminal if configuring an existing install. Distribute only the public verification key.
+
+```sh
+venv/bin/python - <<'PY'
+from secrets import token_urlsafe
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+signer = Ed25519PrivateKey.generate()
+print("SESSION_SECRET_KEY=" + token_urlsafe(32))
+print("REPORT_SIGNING_KEY=" + signer.private_bytes_raw().hex())
+print("REPORT_VERIFY_KEY=" + signer.public_key().public_bytes_raw().hex())
+print("EXPORT_ENCRYPTION_KEY=" + Fernet.generate_key().decode())
+PY
+```
+
+Verify a downloaded release with a trusted public key supplied through `REPORT_VERIFY_KEY`.
 
 ```sh
 venv/bin/python backend/scripts/verify_report.py /path/to/migration_package.zip
 ```
 
-Use `--env-file /path/to/.env` if the private key lives outside the project root. The verifier exits with status `0` on success and `1` when a valid archive fails verification.
+Ed25519 authenticates the exact CSV bytes and canonical report sections. A separate Ed25519 signature binds the PDF to that manifest. The exporter neutralizes spreadsheet formula prefixes in text cells and preserves signed decimal money values.
 
-The manifest hashes each UTF-8 CSV basename, one newline, and the exact CSV bytes in basename order. It appends the UTF-8 JSON for sections 1–3 with sorted keys, compact separators, and no trailing newline. HMAC-SHA256 signs the lowercase manifest digest. A second, domain-separated HMAC authenticates the PDF bytes against that manifest.
+### Custom uploads
+
+Upload up to seven CSV or XLSX files per batch. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
 
 ### Synthetic evaluation
 

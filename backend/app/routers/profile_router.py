@@ -2,7 +2,7 @@
 
 import json
 from fastapi import APIRouter, Depends, HTTPException
-from app.auth import get_current_user
+from app.auth import DATA_ROLES, require_role
 from app.models.api import ProfileResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/profile", tags=["Profiling & Masking"])
 @router.get("/{migration_id}", response_model=ProfileResponse, response_model_exclude_unset=True)
 async def get_profile(
     migration_id: str,
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Generate allowlist-only masked column profiles and verify zero outbound PII."""
     conn = active_workspace(migration_id)

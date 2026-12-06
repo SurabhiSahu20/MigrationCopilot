@@ -133,6 +133,7 @@ async def test_advisory_sends_only_descriptors_and_rejects_ungrounded_figures(wo
     conn.execute("INSERT INTO repair_orders (ro_id, legacy_customer_id, vin, status, ro_total) VALUES ('PRIVATE-REF', '', '', 'OPEN', 1.00)")
     advice = await suggest_review(conn, "repair_orders", "PRIVATE-REF", "RULE_RO_003", 3, True)
     assert advice.source == "deterministic" and advice.numbers_grounded
+    assert advice.generated_number_count == 1 and advice.generated_numbers_grounded is False
     assert "PRIVATE-REF" not in json.dumps(send.await_args.kwargs)
     assert not numbers_grounded("A difference of $0.02.", ["0.01"])
     assert numbers_grounded("A difference of $0.01.", ["0.01"])
@@ -153,9 +154,11 @@ def test_review_assistance_route_does_not_change_amount_or_decision(workspace):
         VALUES ('review-a', ?, 3, 'FINANCIAL_DISCREPANCY', 'repair_orders', 'RO-A', 'RULE_RO_003', TRUE, '{}', '{}')
     """, [mid])
     with TestClient(app) as client:
-        assert client.post("/api/auth/login", json={
+        login = client.post("/api/auth/login", json={
             "role": "specialist", "password": settings.DEMO_SPECIALIST_PASSWORD,
-        }).status_code == 200
+        })
+        assert login.status_code == 200
+        client.headers["X-CSRF-Token"] = login.headers["X-CSRF-Token"]
         response = client.post(f"/api/review/{mid}/review-a/assist")
     assert response.status_code == 200
     assert response.json()["expected"] == "20.00"
@@ -163,7 +166,7 @@ def test_review_assistance_route_does_not_change_amount_or_decision(workspace):
     assert conn.execute("SELECT ro_total FROM repair_orders").fetchone() == (Decimal("20.01"),)
     assert conn.execute("SELECT status FROM review_queue").fetchone() == ("PENDING",)
     assert conn.execute("SELECT COUNT(*) FROM reconciliation_ledger").fetchone() == (0,)
-    assert workflow_metrics(conn, mid)["number_grounding_rate"] == 1
+    assert workflow_metrics(conn, mid)["number_grounding_rate"] is None
 
 
 @pytest.mark.asyncio

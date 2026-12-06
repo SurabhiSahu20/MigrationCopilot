@@ -9,7 +9,14 @@ from app.config import settings
 
 @pytest.fixture(autouse=True)
 def demo_auth_for_tests(monkeypatch):
+    from app import auth
+
+    monkeypatch.setattr(auth, "LOOPBACK", auth.LOOPBACK | {"test", "testserver", "testclient"})
+    auth._attempts.clear()
+    monkeypatch.setattr(settings, "APP_ENV", "test")
     monkeypatch.setattr(settings, "DEMO_MODE", True)
+    for role in ("controller", "specialist", "admin", "viewer"):
+        monkeypatch.setattr(settings, f"DEMO_{role.upper()}_PASSWORD", f"test-fixture-only-{role}")
     monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
     monkeypatch.setattr(settings, "SESSION_SECRET_KEY", TEST_SESSION_KEY)
 

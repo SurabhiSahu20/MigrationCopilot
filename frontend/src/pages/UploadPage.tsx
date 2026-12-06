@@ -12,9 +12,21 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+const tableOptions = {
+  auto: 'Detect from headers',
+  raw_customers_sales: 'Sales or general customers',
+  raw_customers_service: 'Service customers',
+  raw_customers_accounting: 'Accounting customers',
+  raw_vehicles: 'Vehicles',
+  raw_repair_orders: 'Repair orders',
+  raw_ro_lines: 'Repair order lines',
+  raw_gl_journals: 'GL journal lines',
+};
+
 export const UploadPage: React.FC = () => {
   const navigate = useNavigate();
   const { setActiveMigration } = useMigration();
+  const [files, setFiles] = useState<{file: File; table: string}[]>([]);
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
@@ -35,14 +47,18 @@ export const UploadPage: React.FC = () => {
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || e.target.files.length === 0) return;
+  const handleFileUpload = async () => {
+    if (!files.length) return;
     setLoading(true);
     setError(null);
     try {
       const formData = new FormData();
-      Array.from(e.target.files).forEach((f) => formData.append('files', f));
+      files.forEach(({file, table}) => {
+        formData.append('files', file);
+        formData.append('assignments', table);
+      });
       const res = await uploadApi.uploadFiles(formData);
+      setFiles([]);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
       setActiveMigration(res.migration_id);
@@ -106,18 +122,38 @@ export const UploadPage: React.FC = () => {
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
           <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Drag and drop legacy CSV exports (Sales, Service, Vehicles, ROs, GL) or browse from disk.
+            Choose up to seven CSV or XLSX files. Each file can contain up to 25,000 rows and 128 columns.
           </p>
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
-            <span>Browse CSV Files</span>
+            <span>Choose files</span>
             <input
               type="file"
               multiple
               accept=".csv,.xlsx"
-              onChange={handleFileUpload}
+              onChange={(event) => {
+                setFiles(Array.from(event.target.files ?? [], file => ({file, table: 'auto'})));
+                setError(null);
+              }}
               className="hidden"
             />
           </label>
+          {files.length > 0 && <div className="mt-4 w-full space-y-2 text-left">
+            {files.map(({file, table}, index) => (
+              <label key={`${file.name}-${index}`} className="grid gap-1 text-xs sm:grid-cols-2 sm:items-center">
+                <span className="truncate">{file.name}</span>
+                <select value={table} onChange={event => {
+                  const assigned = event.target.value;
+                  setFiles(current => current.map((entry, i) => i === index ? {...entry, table: assigned} : entry));
+                }} className="rounded border border-[#243554] bg-[#192744] p-2">
+                  {Object.entries(tableOptions).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                </select>
+              </label>
+            ))}
+            <button type="button" disabled={loading} onClick={handleFileUpload}
+              className="mt-2 rounded bg-[#14B8A6] px-4 py-2 text-xs font-semibold text-[#0A1120]">
+              {loading ? 'Staging…' : 'Upload selected files'}
+            </button>
+          </div>}
         </div>
       </div>
 

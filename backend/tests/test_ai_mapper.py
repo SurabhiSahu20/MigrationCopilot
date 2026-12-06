@@ -26,9 +26,10 @@ async def test_ai_mapper_and_quarantine():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login_res = await client.post("/api/auth/login", json={
             "role": "specialist",
-            "password": "specialist123"
+            "password": "test-fixture-only-specialist"
         })
         cookies = login_res.cookies
+        client.headers["X-CSRF-Token"] = login_res.headers["X-CSRF-Token"]
 
         # Get mappings
         get_res = await client.get(f"/api/mapping/{migration_id}", cookies=cookies)

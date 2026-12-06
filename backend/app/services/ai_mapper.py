@@ -1,4 +1,4 @@
-"""AI Column Mapping Agent orchestrating Claude tool-use, validation revision loop, and fallback."""
+"""AI Column Mapping Agent orchestrating provider tool-use, validation revision loop, and fallback."""
 
 import json
 import re
@@ -9,11 +9,11 @@ from time import perf_counter
 from typing import Dict, List, Any, Optional, Tuple, Set
 import duckdb
 from pydantic import ValidationError
-from rapidfuzz import fuzz, process
+from app.services.lexical_mapping import lexical_score
 
 from app.config import settings
 from app.services.materializer import SOURCE_TARGETS, projected_field
-from app.services.ai_provider import GuardedProvider, ReplayMiss, live_available, model_name, request_hash
+from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
 from app.db.star_schema import STAR_TABLE_DEFINITIONS, get_star_schema
@@ -235,17 +235,18 @@ def generate_fallback_mapping(
                       for field in STAR_TABLE_DEFINITIONS[target]["fields"]
                       if projected_field(table_name, target, field["name"])
                       and (target, field["name"]) not in assigned}
-            match = process.extractOne(col.lower(), fields, scorer=fuzz.ratio)
-            if match and match[1] >= 65:
-                target, field = match[2].split(".")
+            ranked = sorted(((lexical_score(col, name), key) for key, name in fields.items()), reverse=True)
+            score, key = ranked[0] if ranked else (0, "")
+            if score >= 65 and (len(ranked) == 1 or score > ranked[1][0]):
+                target, field = key.split(".")
                 assigned.add((target, field))
                 mappings.append(ColumnMappingProposal(
                     legacy_table=table_name,
                     legacy_column=col,
                     target_table=target,
                     target_column=field,
-                    confidence=round(match[1] / 100.0, 2),
-                    reasoning=f"Fuzzy lexical match ({match[1]}% similarity) to STAR field {field}",
+                    confidence=round(score / 100.0, 2),
+                    reasoning=f"Header and abbreviation match ({score:.0f}% similarity) to STAR field {field}",
                     transform_hint="none"
                 ))
             else:
@@ -269,7 +270,7 @@ async def map_single_table(
     raw_pii_set: Set[str],
     *, replay_slot: int = 0,
 ) -> Tuple[TableMappingResponse, bool]:
-    """Map a single legacy table using Claude tool-use if live, or deterministic fallback."""
+    """Map a single legacy table using provider tool-use if live, or deterministic fallback."""
     # 1. Fetch column names (excluding _raw_row_num)
     col_rows = conn.execute(
         "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
@@ -363,7 +364,7 @@ async def map_single_table(
         provider = GuardedProvider(mode, {"variant": variant, "profile": profile.model_dump(),
                                            "model": model_name(), "slot": replay_slot}, raw_pii_set,
                                    record=mode == "live" and synthetic and settings.AI_RECORD_SYNTHETIC,
-                                   guard=assert_no_pii_in_payload)
+                                   guard=assert_no_pii_in_payload, workspace=(conn, migration_id))
         max_revisions = 0 if variant == "S1" else settings.MAX_AI_RETRIES
         def capture(checked_request):
             nonlocal attempted_hash, attempted_at
@@ -442,7 +443,7 @@ async def map_single_table(
             messages = [*messages, {"role": "assistant", "content": blocks}, {"role": "user", "content": replies}]
     except Exception as exc:
         error_class = type(exc).__name__
-        failure = str(exc) if isinstance(exc, (ReplayMiss, GeminiRequestError)) else "provider_or_privacy_error"
+        failure = str(exc) if isinstance(exc, (ReplayMiss, GeminiRequestError, ProviderPolicyError)) else "provider_or_privacy_error"
     event(digest=attempted_hash,
           latency=(perf_counter() - attempted_at) * 1000 if attempted_at is not None else None, reason=failure)
     logger.warning("Mapping fallback for %s: %s (%s)", table_name, failure, error_class or "no_exception")

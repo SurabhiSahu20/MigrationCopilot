@@ -1,5 +1,7 @@
 import json
 from decimal import Decimal
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -17,15 +19,19 @@ NOTE = "Checked original synthetic source records."
 
 def login(client, role):
     passwords = {"controller": settings.DEMO_CONTROLLER_PASSWORD,
-                 "specialist": settings.DEMO_SPECIALIST_PASSWORD, "viewer": "viewer123"}
-    assert client.post("/api/auth/login", json={"role": role, "password": passwords[role]}).status_code == 200
+                 "specialist": settings.DEMO_SPECIALIST_PASSWORD, "viewer": "test-fixture-only-viewer"}
+    response = client.post("/api/auth/login", json={"role": role, "password": passwords[role]})
+    assert response.status_code == 200
+    client.headers["X-CSRF-Token"] = response.headers["X-CSRF-Token"]
 
 
 @pytest.fixture
 def migration(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "TEMP_WORKSPACE_DIR", str(tmp_path / "temp"))
     monkeypatch.setattr(settings, "EXPORT_DIR", str(tmp_path / "exports"))
-    monkeypatch.setattr(settings, "REPORT_SIGNING_KEY", "phase-8 fixture key")
+    key = Ed25519PrivateKey.generate()
+    monkeypatch.setattr(settings, "REPORT_SIGNING_KEY", key.private_bytes_raw().hex())
+    monkeypatch.setattr(settings, "EXPORT_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr(settings, "AI_MODE", "cached")
     with TestClient(app) as client:
         login(client, "controller")
@@ -121,9 +127,19 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert client.post(wipe, json={"download_confirmed": True}).status_code == 409
 
     login(client, "viewer")
+    assert client.get(download).status_code == 403
+    assert conn.execute("SELECT export_downloaded FROM migrations").fetchone() == (False,)
+    view = client.get(preview).json()
+    assert view["summary_only"] and not view["merge_lineage"] and view["signoff"] is None
+    assert client.get(f"/api/dedup/{mid}/clusters").status_code == 403
+    assert client.get(f"/api/dedup/{mid}/lineage").status_code == 403
+    login(client, "controller")
     bundle = client.get(download)
     assert bundle.status_code == 200
-    assert verify_bundle(BytesIO(bundle.content), settings.REPORT_SIGNING_KEY)
+    stored = tmp_path / "exports" / mid / "migration_package.zip.fernet"
+    assert stored.read_bytes() != bundle.content and not stored.read_bytes().startswith(b"PK")
+    public_key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(settings.REPORT_SIGNING_KEY)).public_key().public_bytes_raw().hex()
+    assert verify_bundle(BytesIO(bundle.content), public_key)
     assert not verify_bundle(BytesIO(bundle.content), "wrong key")
     with ZipFile(BytesIO(bundle.content)) as archive:
         assert len(archive.namelist()) == 8
@@ -144,11 +160,11 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
                         else:
                             data += b"altered"
                     rewritten.writestr(name, data)
-            assert not verify_bundle(changed, settings.REPORT_SIGNING_KEY)
+            assert not verify_bundle(changed, public_key)
 
     login(client, "controller")
     temp_workspace = tmp_path / "temp" / mid
-    assert not list(temp_workspace.iterdir())
+    temp_workspace.mkdir(parents=True)
     (temp_workspace / "disposable_fixture").write_text("temporary")
     assert client.post(wipe, json={"download_confirmed": False}).status_code == 422
     assert client.post(wipe, json={"download_confirmed": True}).json()["status"] == "WIPED"
@@ -264,5 +280,5 @@ def test_demo_mode_disables_login_and_previous_session(migration, monkeypatch):
     assert client.get("/api/auth/me").status_code == 200
     monkeypatch.setattr(settings, "DEMO_MODE", False)
     assert client.get("/api/auth/me").status_code == 401
-    for role, password in (("controller", settings.DEMO_CONTROLLER_PASSWORD), ("viewer", "viewer123")):
-        assert client.post("/api/auth/login", json={"role": role, "password": password}).status_code == 401
+    for role, password in (("controller", settings.DEMO_CONTROLLER_PASSWORD), ("viewer", "test-fixture-only-viewer")):
+        assert client.post("/api/auth/login", json={"role": role, "password": password}).status_code == 503

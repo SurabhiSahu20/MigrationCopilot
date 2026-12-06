@@ -3,10 +3,9 @@
 from typing import Literal, Optional, List
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app.auth import get_current_user, require_role
+from app.auth import DATA_ROLES, require_role
 from app.models.api import MappingResponse, StatusResponse
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.services.materializer import projected_field
@@ -28,7 +27,7 @@ async def run_mapping(
     migration_id: str,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
-    """Trigger Claude tool-use agent (or fallback) to map all staged legacy tables."""
+    """Trigger provider tool-use agent (or fallback) to map all staged legacy tables."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
@@ -43,10 +42,10 @@ async def run_mapping(
 async def get_mappings(
     migration_id: str,
     table: Optional[str] = Query(None),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Retrieve mapping proposals and quarantined columns for the active migration."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
     
     prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, status FROM mapping_proposals WHERE migration_id = ?"
     params = [migration_id]

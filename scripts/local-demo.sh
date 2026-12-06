@@ -13,16 +13,27 @@ venv/bin/python - <<'PY'
 import os
 from pathlib import Path
 from secrets import token_urlsafe
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 path = Path(".env")
 if not path.exists():
     contents = Path(".env.example").read_text()
-    for name in ("SESSION_SECRET_KEY", "REPORT_SIGNING_KEY"):
-        contents = contents.replace(f"{name}=\n", f"{name}={token_urlsafe(32)}\n")
+    signer = Ed25519PrivateKey.generate()
+    values = {
+        "SESSION_SECRET_KEY": token_urlsafe(32),
+        "REPORT_SIGNING_KEY": signer.private_bytes_raw().hex(),
+        "REPORT_VERIFY_KEY": signer.public_key().public_bytes_raw().hex(),
+        "EXPORT_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+        **{f"DEMO_{role}_PASSWORD": token_urlsafe(24) for role in ("ADMIN", "CONTROLLER", "SPECIALIST", "VIEWER")},
+    }
+    for name, value in values.items():
+        contents = contents.replace(f"{name}=\n", f"{name}={value}\n")
+    contents = contents.replace("DEMO_MODE=false", "DEMO_MODE=true")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as config:
         config.write(contents)
-    print("Created .env with private session and report signing keys.")
+    print("Created private keys and unique demo passwords in .env.")
 PY
 
 (
@@ -31,11 +42,13 @@ PY
 from dotenv import load_dotenv
 
 load_dotenv("../.env")
-from app.config import configured_key
+from app.config import configured_key, settings
+from app.services.export_crypto import export_cipher, signing_key
 
 try:
     configured_key("SESSION_SECRET_KEY")
-    configured_key("REPORT_SIGNING_KEY")
+    signing_key(configured_key("REPORT_SIGNING_KEY"))
+    export_cipher(settings.EXPORT_ENCRYPTION_KEY)
 except ValueError as error:
     raise SystemExit(str(error))
 PY

@@ -5,3 +5,5 @@ __pycache__
 exports
 tmp_workspaces
 *.duckdb*
+ai_recordings
+.auth-users.json

@@ -1,4 +1,4 @@
-"""Local pair descriptors and read-only Claude advice for uncertain matches."""
+"""Local pair descriptors and read-only AI advice for uncertain matches."""
 
 import json
 import logging
@@ -84,13 +84,13 @@ def weighted_score(a, b):
             + 0.10 * fuzz.token_set_ratio(a["address"].lower(), b["address"].lower()))
 
 
-async def adjudicate(evidence, raw_tokens):
+async def adjudicate(evidence, raw_tokens, *, workspace=None):
     if evidence.suffix_mismatch:
         return DuplicateAdvice(decision="keep_separate", confidence=1, rationale_codes=["suffix_conflict"]), "guard"
     if settings.AI_MODE != "live" or not live_available():
         return DuplicateAdvice(decision="escalate", confidence=0, rationale_codes=["insufficient_evidence"]), "unavailable"
     evidence_json = evidence.model_dump(mode="json")
-    provider = GuardedProvider("live", {"feature": "duplicate_advice"}, raw_tokens)
+    provider = GuardedProvider("live", {"feature": "duplicate_advice"}, raw_tokens, workspace=workspace)
     try:
         content, _, _, _, _ = await provider.send({
             "model": model_name(),

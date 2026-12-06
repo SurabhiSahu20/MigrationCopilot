@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
@@ -33,13 +34,40 @@ def live_available():
     return bool(key) and not key.startswith("mock")
 
 
+class ProviderPolicyError(ValueError):
+    pass
+
+
+def reserve_workspace_call(conn, migration_id, provider, wire, max_output):
+    input_bound = len(json.dumps(wire, ensure_ascii=False).encode("utf-8")) + 1024
+    tokens = input_bound + max_output
+    cost_limit = settings.AI_MAX_ESTIMATED_USD
+    if cost_limit is not None and not (settings.AI_INPUT_USD_PER_MILLION and settings.AI_OUTPUT_USD_PER_MILLION):
+        raise ProviderPolicyError("provider_price_configuration_missing")
+    price = (settings.AI_INPUT_USD_PER_MILLION * input_bound
+             + settings.AI_OUTPUT_USD_PER_MILLION * max_output) / Decimal(1_000_000)
+    row = conn.execute("""
+        UPDATE migrations SET ai_calls = ai_calls + 1, ai_reserved_tokens = ai_reserved_tokens + ?,
+            ai_reserved_usd = ai_reserved_usd + ?
+        WHERE migration_id = ? AND ai_calls < ? AND ai_reserved_tokens + ? <=?
+          AND (ai_reserved_usd + ? <= ?)
+          AND (? OR synthetic_manifest IS NOT NULL)
+        RETURNING ai_calls
+    """, [tokens, price, migration_id, settings.AI_MAX_CALLS_PER_MIGRATION, tokens,
+          settings.AI_MAX_RESERVED_TOKENS, price, cost_limit if cost_limit is not None else Decimal("999999"),
+          provider != "gemini" or settings.GEMINI_ALLOW_NON_SYNTHETIC]).fetchone()
+    if row is None:
+        raise ProviderPolicyError("provider_budget_or_synthetic_policy")
+
+
 class GuardedProvider:
-    def __init__(self, mode, scope, raw_tokens, *, record=False, guard=assert_no_pii_in_payload):
+    def __init__(self, mode, scope, raw_tokens, *, record=False, guard=assert_no_pii_in_payload, workspace=None):
         self.mode = mode
         self.provider = settings.AI_PROVIDER
         self.scope = {**scope, "provider": self.provider}
         self.raw_tokens = raw_tokens
         self.record = record
+        self.workspace = workspace
         self.guard = guard
         self.client = None
         self.exchanges = {}
@@ -55,6 +83,9 @@ class GuardedProvider:
         wire = ({"provider": "gemini", "model": request["model"], "body": gemini_transport.wire_body(request)}
                 if self.provider == "gemini" else request)
         self.validate(wire)
+        if self.mode == "live" and self.workspace is not None:
+            conn, migration_id = self.workspace
+            reserve_workspace_call(conn, migration_id, self.provider, wire, request["max_tokens"])
         if before_send is not None:
             before_send(wire)
         digest = request_hash(wire)

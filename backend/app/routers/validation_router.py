@@ -2,7 +2,7 @@
 
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app.auth import get_current_user, require_role
+from app.auth import DATA_ROLES, require_role
 from app.models.api import ValidationResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
@@ -33,7 +33,7 @@ async def get_findings(
     migration_id: str,
     tier: Optional[int] = Query(None, description="Filter by tier (2 or 3)"),
     rule_id: Optional[str] = Query(None, description="Filter by rule ID"),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Retrieve deterministic rule findings with optional tier and rule filtering."""
     conn = active_workspace(migration_id)

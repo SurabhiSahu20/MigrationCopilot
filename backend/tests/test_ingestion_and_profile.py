@@ -9,9 +9,10 @@ async def test_synthetic_ingest_and_profile_flow():
         # 1. Login as specialist
         login_res = await client.post("/api/auth/login", json={
             "role": "specialist",
-            "password": "specialist123"
+            "password": "test-fixture-only-specialist"
         })
         assert login_res.status_code == 200
+        client.headers["X-CSRF-Token"] = login_res.headers["X-CSRF-Token"]
         cookies = login_res.cookies
 
         # 2. Ingest synthetic bundle

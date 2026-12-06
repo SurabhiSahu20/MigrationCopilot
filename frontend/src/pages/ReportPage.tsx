@@ -142,7 +142,7 @@ export function ReportPage() {
       <ControlTotalsTable summary={totals} />
       {exceptions.narrative && <p className="text-sm text-[#94A3B8]">{exceptions.narrative}</p>}
 
-      <details className="rounded-lg border border-[#243554] bg-[#111C33] p-4">
+      {!report.summary_only && <><details className="rounded-lg border border-[#243554] bg-[#111C33] p-4">
         <summary className="cursor-pointer text-sm font-semibold">Merge lineage · {report.merge_lineage.length} source records</summary>
         <ul className="mt-3 divide-y divide-[#243554] text-xs">
           {report.merge_lineage.map((row) => (
@@ -178,10 +178,11 @@ export function ReportPage() {
         </ul>
       </details>
 
+      </>}
       {report.signoff && (
         <>
           <SignOffStamp signoff={report.signoff} />
-          <div className="flex flex-wrap gap-2">
+          {canManage && <div className="flex flex-wrap gap-2">
             <button className={primary} disabled={busy} onClick={() => download('bundle')}><Download className="size-4" /> Download STAR bundle</button>
             <button className={secondary} disabled={busy} onClick={() => download('pdf')}><Download className="size-4" /> Report PDF</button>
             <button className={secondary} disabled={busy} onClick={() => download('json')}><Download className="size-4" /> Report JSON</button>
@@ -192,13 +193,13 @@ export function ReportPage() {
                 wipeDialog.current?.showModal();
               }}><Trash2 className="size-4" /> Wipe workspace</button>
             )}
-          </div>
+          </div>}
         </>
       )}
 
       {report.wiped && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/10 p-4 text-sm text-[#4ADE80]">
-          <CheckCircle2 className="size-5" /> Temporary workspace wiped. Signed downloads are available.
+          <CheckCircle2 className="size-5" /> Temporary workspace wiped.
           {user?.role !== 'viewer' && <Link to="/upload" className={secondary}>Start new migration</Link>}
         </div>
       )}

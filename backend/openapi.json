@@ -32,6 +32,14 @@
       },
       "Body_upload_files_api_upload_files_post": {
         "properties": {
+          "assignments": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
@@ -804,53 +812,13 @@
       "HealthResponse": {
         "additionalProperties": true,
         "properties": {
-          "ai_mode": {
-            "enum": [
-              "live",
-              "recorded",
-              "cached",
-              "fuzzy"
-            ],
-            "title": "Ai Mode",
-            "type": "string"
-          },
-          "ai_model": {
-            "title": "Ai Model",
-            "type": "string"
-          },
-          "ai_provider": {
-            "enum": [
-              "anthropic",
-              "gemini"
-            ],
-            "title": "Ai Provider",
-            "type": "string"
-          },
-          "anthropic_model": {
-            "title": "Anthropic Model",
-            "type": "string"
-          },
-          "app_env": {
-            "title": "App Env",
-            "type": "string"
-          },
-          "demo_mode": {
-            "title": "Demo Mode",
-            "type": "boolean"
-          },
           "status": {
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "status",
-          "demo_mode",
-          "ai_mode",
-          "app_env",
-          "anthropic_model",
-          "ai_provider",
-          "ai_model"
+          "status"
         ],
         "title": "HealthResponse",
         "type": "object"
@@ -858,22 +826,42 @@
       "LoginRequest": {
         "properties": {
           "password": {
+            "maxLength": 256,
+            "minLength": 1,
             "title": "Password",
             "type": "string"
           },
           "role": {
-            "enum": [
-              "admin",
-              "controller",
-              "specialist",
-              "viewer"
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "controller",
+                  "specialist",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Role",
-            "type": "string"
+            "title": "Role"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
           }
         },
         "required": [
-          "role",
           "password"
         ],
         "title": "LoginRequest",
@@ -895,20 +883,20 @@
             "title": "Role",
             "type": "string"
           },
-          "token": {
-            "title": "Token",
-            "type": "string"
-          },
           "user_id": {
             "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
             "type": "string"
           }
         },
         "required": [
           "user_id",
+          "username",
           "display_name",
-          "role",
-          "token"
+          "role"
         ],
         "title": "LoginResponse",
         "type": "object"
@@ -1667,6 +1655,11 @@
               }
             ]
           },
+          "summary_only": {
+            "default": false,
+            "title": "Summary Only",
+            "type": "boolean"
+          },
           "wiped": {
             "title": "Wiped",
             "type": "boolean"
@@ -1742,6 +1735,11 @@
             "title": "Manifest Sha256",
             "type": "string"
           },
+          "signature_algorithm": {
+            "const": "ed25519",
+            "title": "Signature Algorithm",
+            "type": "string"
+          },
           "signature_hex": {
             "title": "Signature Hex",
             "type": "string"
@@ -1756,6 +1754,7 @@
           }
         },
         "required": [
+          "signature_algorithm",
           "controller_name",
           "signed_by_role",
           "signed_at_utc",
@@ -1824,6 +1823,22 @@
             "minLength": 12,
             "title": "Explanation",
             "type": "string"
+          },
+          "generated_number_count": {
+            "default": 0,
+            "title": "Generated Number Count",
+            "type": "integer"
+          },
+          "generated_numbers_grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Numbers Grounded"
           },
           "numbers_grounded": {
             "title": "Numbers Grounded",
@@ -2569,12 +2584,6 @@
         "title": "WipeResponse",
         "type": "object"
       }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "scheme": "bearer",
-        "type": "http"
-      }
     }
   },
   "info": {
@@ -2584,9 +2593,33 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/auth/config": {
+      "get": {
+        "operationId": "login_config_api_auth_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Login Config Api Auth Config Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Login Config",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
-        "description": "Authenticate user with demo credentials and set HttpOnly signed session cookie.",
         "operationId": "login_api_auth_login_post",
         "requestBody": {
           "content": {
@@ -2628,7 +2661,6 @@
     },
     "/api/auth/logout": {
       "post": {
-        "description": "Log out active session and clear cookie.",
         "operationId": "logout_api_auth_logout_post",
         "responses": {
           "200": {
@@ -2650,7 +2682,6 @@
     },
     "/api/auth/me": {
       "get": {
-        "description": "Retrieve currently authenticated session user.",
         "operationId": "get_me_api_auth_me_get",
         "responses": {
           "200": {
@@ -2664,11 +2695,6 @@
             "description": "Successful Response"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Me",
         "tags": [
           "Authentication"
@@ -2728,11 +2754,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Clusters",
         "tags": [
           "Deduplication"
@@ -2774,11 +2795,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Lineage",
         "tags": [
           "Deduplication"
@@ -2822,11 +2838,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Run Dedup",
         "tags": [
           "Deduplication"
@@ -2869,11 +2880,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Evaluate",
         "tags": [
           "Evaluation"
@@ -2929,11 +2935,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Download",
         "tags": [
           "Reconciliation Report"
@@ -2986,11 +2987,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Signoff",
         "tags": [
           "Reconciliation Report"
@@ -3050,11 +3046,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Mappings",
         "tags": [
           "AI Mapping"
@@ -3098,11 +3089,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Confirm All High Confidence",
         "tags": [
           "AI Mapping"
@@ -3165,11 +3151,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Update Proposal",
         "tags": [
           "AI Mapping"
@@ -3232,11 +3213,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Resolve Quarantine",
         "tags": [
           "AI Mapping"
@@ -3245,7 +3221,7 @@
     },
     "/api/mapping/{migration_id}/run": {
       "post": {
-        "description": "Trigger Claude tool-use agent (or fallback) to map all staged legacy tables.",
+        "description": "Trigger provider tool-use agent (or fallback) to map all staged legacy tables.",
         "operationId": "run_mapping_api_mapping__migration_id__run_post",
         "parameters": [
           {
@@ -3280,11 +3256,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Run Mapping",
         "tags": [
           "AI Mapping"
@@ -3328,11 +3299,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Migration Status",
         "tags": [
           "Migrations"
@@ -3376,11 +3342,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Profile",
         "tags": [
           "Profiling & Masking"
@@ -3423,11 +3384,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Preview",
         "tags": [
           "Reconciliation Report"
@@ -3503,11 +3459,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Review Queue",
         "tags": [
           "Review Queue"
@@ -3559,11 +3510,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Assist Review",
         "tags": [
           "Review Queue"
@@ -3625,11 +3571,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Decide Review Item",
         "tags": [
           "Review Queue"
@@ -3673,11 +3614,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Run Routing",
         "tags": [
           "Review Queue"
@@ -3686,7 +3622,6 @@
     },
     "/api/upload/files": {
       "post": {
-        "description": "Ingest uploaded CSV/XLSX spreadsheets into in-memory DuckDB raw_* tables.",
         "operationId": "upload_files_api_upload_files_post",
         "requestBody": {
           "content": {
@@ -3720,11 +3655,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Upload Files",
         "tags": [
           "Ingestion"
@@ -3733,7 +3663,6 @@
     },
     "/api/upload/synthetic": {
       "post": {
-        "description": "Load the 680-row flaw-injected synthetic legacy DMS bundle into in-memory DuckDB.",
         "operationId": "load_synthetic_api_upload_synthetic_post",
         "responses": {
           "200": {
@@ -3747,11 +3676,6 @@
             "description": "Successful Response"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Load Synthetic",
         "tags": [
           "Ingestion"
@@ -3831,11 +3755,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Findings",
         "tags": [
           "Validation Engine"
@@ -3879,11 +3798,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Run Validation",
         "tags": [
           "Validation Engine"
@@ -3936,11 +3850,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Wipe",
         "tags": [
           "Workspace"

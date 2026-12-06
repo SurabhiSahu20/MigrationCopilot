@@ -45,6 +45,8 @@ class ReviewAssistance(ReviewSuggestion):
     observed: str | None = None
     expected: str | None = None
     numbers_grounded: bool
+    generated_number_count: int = 0
+    generated_numbers_grounded: bool | None = None
 
 
 def numbers_grounded(text, facts):
@@ -76,22 +78,25 @@ def review_facts(conn, table, ref, rule, tier):
     return actions, observed, expected
 
 
-async def suggest_review(conn, table, ref, rule, tier, touches_money):
+async def suggest_review(conn, table, ref, rule, tier, touches_money, *, migration_id=None):
     actions, observed, expected = review_facts(conn, table, ref, rule, tier)
     source = "deterministic"
     suggestion = ReviewSuggestion(resolution=actions[0], explanation=TEMPLATES[actions[0]])
+    generated_count = 0
+    generated_grounded = None
     if settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live" and live_available():
         entity, field = RULE_FIELDS.get(rule, ("other", "unknown"))
         safe_input = {"rule": rule if rule in RULE_FIELDS else "UNCLASSIFIED", "entity": entity,
                       "field": field, "financial_finding": touches_money, "allowed_resolutions": actions,
                       "independent_total_available": expected is not None}
         raw_tokens = collect_raw_pii_set(conn)
-        provider = GuardedProvider("live", {"feature": "review_assist"}, raw_tokens)
+        provider = GuardedProvider("live", {"feature": "review_assist"}, raw_tokens,
+                                   workspace=(conn, migration_id) if migration_id else None)
         try:
             content, _, _, _, _ = await provider.send({
                 "model": model_name(),
                 "max_tokens": 350,
-                "system": "Explain the rule in plain language. Provide advisory text only. Do not include numbers, names or identifiers.",
+                "system": "Explain the rule in plain language. Provide advisory text only. Never invent figures. For verified totals use [observed] and [expected] as placeholders if available. Do not use names or identifiers.",
                 "messages": [{"role": "user", "content": json.dumps(safe_input)}],
                 "tools": [{"name": "explain_finding", "description": "Explain the finding and suggest an allowed resolution.",
                            "input_schema": ReviewSuggestion.model_json_schema()}],
@@ -100,14 +105,22 @@ async def suggest_review(conn, table, ref, rule, tier, touches_money):
             block = next(block for block in content if block.type == "tool_use" and block.name == "explain_finding")
             proposal = ReviewSuggestion.model_validate(block.input)
             provider.validate(proposal.model_dump())
-            if proposal.resolution in actions and numbers_grounded(proposal.explanation, []):
-                suggestion, source = proposal, "live"
+            grounded = proposal.explanation
+            if observed is not None and expected is not None:
+                grounded = grounded.replace("[observed]", str(observed)).replace("[expected]", str(expected))
+            generated_count = len(FIGURE.findall(grounded))
+            generated_grounded = numbers_grounded(grounded, [observed, expected]) if generated_count else None
+            if (proposal.resolution in actions and not any(marker in grounded for marker in ("[observed]", "[expected]"))
+                    and generated_grounded is not False):
+                suggestion = proposal.model_copy(update={"explanation": grounded})
+                source = "live"
         except Exception as exc:
             logger.warning("Reviewer advice unavailable (%s)", type(exc).__name__)
     return ReviewAssistance(**suggestion.model_dump(), source=source,
                             observed=str(observed) if observed is not None else None,
                             expected=str(expected) if expected is not None else None,
-                            numbers_grounded=numbers_grounded(suggestion.explanation, []))
+                            numbers_grounded=numbers_grounded(suggestion.explanation, [observed, expected]),
+                            generated_number_count=generated_count, generated_numbers_grounded=generated_grounded)
 
 
 def reconciliation_narrative(reconciliation):

@@ -1,4 +1,4 @@
-"""Pydantic contracts for Claude tool-use column mapping and quarantine proposals."""
+"""Pydantic contracts for provider tool-use column mapping and quarantine proposals."""
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal, List, Optional

@@ -7,16 +7,17 @@ services:
       - "127.0.0.1:8000:8000"
     env_file: .env
     environment:
-      - APP_ENV=production
+      - APP_ENV=${APP_ENV:-development}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5-5}
       - AI_MODE=${AI_MODE:-cached}
       - DEMO_MODE=${DEMO_MODE:-false}
       - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:?Set a private SESSION_SECRET_KEY in .env}
       - REPORT_SIGNING_KEY=${REPORT_SIGNING_KEY:?Set a private REPORT_SIGNING_KEY in .env}
+      - EXPORT_ENCRYPTION_KEY=${EXPORT_ENCRYPTION_KEY:?Set a private EXPORT_ENCRYPTION_KEY in .env}
       - EXPORT_DIR=/app/exports
       - TEMP_WORKSPACE_DIR=/app/tmp_workspaces
-      - FRONTEND_ORIGIN=http://localhost:5173
+      - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://127.0.0.1:5173}
       - MAX_AI_RETRIES=${MAX_AI_RETRIES:-2}
     volumes:
       - ./tmp_workspaces:/app/tmp_workspaces
@@ -27,7 +28,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://127.0.0.1:8000}
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:

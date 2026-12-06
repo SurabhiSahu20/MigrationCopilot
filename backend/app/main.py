@@ -1,11 +1,15 @@
 """FastAPI application entrypoint, CORS configuration, and router aggregation."""
 
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.formparsers import MultiPartParser
-from app.config import settings
+from app.config import configured_key, settings
+from app.services.export_crypto import export_cipher, signing_key
 from app.models.api import HealthResponse
-from app.services.ai_provider import model_name
+from app.services.upload_limits import RequestLimits
 from app.routers import (
     auth_router,
     upload_router,
@@ -27,26 +31,39 @@ if hasattr(MultiPartParser, "spool_max_size"):
 else:
     MultiPartParser.max_file_size = 0
 
+@asynccontextmanager
+async def lifespan(app):
+    if settings.secure_cookies:
+        origin = urlsplit(settings.FRONTEND_ORIGIN)
+        if settings.DEMO_MODE or origin.scheme != "https" or not origin.hostname or origin.path:
+            raise RuntimeError("Production requires DEMO_MODE=false and an exact HTTPS FRONTEND_ORIGIN.")
+        if not settings.AUTH_USERS_FILE:
+            raise RuntimeError("Production requires a private AUTH_USERS_FILE.")
+        configured_key("SESSION_SECRET_KEY")
+        signing_key(configured_key("REPORT_SIGNING_KEY"))
+        export_cipher(settings.EXPORT_ENCRYPTION_KEY)
+    yield
+
+
 app = FastAPI(
     title="Migration Copilot API",
     description="AI-Verified Dealership Data Migration: Safe Division of Work, Privacy Wall, and Deterministic Financial Proof.",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url=None if settings.secure_cookies else "/docs",
+    redoc_url=None if settings.secure_cookies else "/redoc",
+    openapi_url=None if settings.secure_cookies else "/openapi.json",
 )
 
-# CORS Configuration
-origins = [
-    settings.FRONTEND_ORIGIN,
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-]
+app.add_middleware(RequestLimits)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=[settings.FRONTEND_ORIGIN],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
+    expose_headers=["X-CSRF-Token"],
 )
 
 app.include_router(auth_router.router)
@@ -63,12 +80,4 @@ app.include_router(workspace_router.router)
 
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
-    return {
-        "status": "healthy",
-        "app_env": settings.APP_ENV,
-        "ai_mode": settings.AI_MODE,
-        "demo_mode": settings.DEMO_MODE,
-        "anthropic_model": settings.ANTHROPIC_MODEL,
-        "ai_provider": settings.AI_PROVIDER,
-        "ai_model": model_name()
-    }
+    return {"status": "healthy"}

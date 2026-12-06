@@ -8,6 +8,10 @@
 - Use `AI_MODE=cached` for the offline walkthrough. A live run that falls back labels its output as fallback.
 - There are 33 Tier 3 findings on the bundled fixture. For a manual five-minute slot, prepare a second synthetic migration with the other exceptions reviewed and documented, leaving the repair order shown on stage pending. Use a separate browser profile or the backup recording to avoid replacing the active migration during the live walkthrough.
 
+## Benchmark wording
+
+Use the weighted scorer’s dataset-specific results in presentations. Earlier seed-42 numbers describe a small fixture regression. The backup video predates the updated benchmark and account setup. [Current results](../PROGRESS.md)
+
 ## Walkthrough
 
 | Time | Action |

@@ -1,4 +1,4 @@
-"""Verify a downloaded Migration Copilot archive with REPORT_SIGNING_KEY."""
+"""Verify a downloaded Migration Copilot archive with a trusted Ed25519 public key."""
 
 import argparse
 import os
@@ -18,9 +18,9 @@ def main():
     parser.add_argument("--env-file", type=Path, default=Path.cwd() / ".env")
     options = parser.parse_args()
     load_dotenv(options.env_file)
-    key = os.environ.get("REPORT_SIGNING_KEY")
+    key = os.environ.get("REPORT_VERIFY_KEY")
     if not key:
-        parser.error("set REPORT_SIGNING_KEY or supply an environment file containing it")
+        parser.error("set REPORT_VERIFY_KEY or supply an environment file containing it")
     try:
         if verify_bundle(options.archive, key):
             print("Verified: STAR CSVs, reconciliation report, PDF, and sign-off.")

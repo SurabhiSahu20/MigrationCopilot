@@ -3,22 +3,24 @@
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
+from io import BytesIO
 from typing import Annotated, Literal
 from uuid import uuid4
 from zipfile import ZipFile
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, StringConstraints
 
-from app.auth import get_current_user, require_role
+from app.auth import RELEASE_ROLES, Session, check_csrf, current_session, get_current_user, require_role
 from app.config import configured_key
+from app.services.export_crypto import signing_key as load_signing_key
 from app.db.duckdb_manager import find_workspace_db
 from app.models.api import ReportPreview, ReportSignoff
 from app.models.auth import User
 from app.services.reconciliation import reconcile
 from app.services.report_generator import ATTESTATION, REPORT_JSON, REPORT_PDF, create_bundle, report_sections
-from app.services.workspace import active_workspace, package_path, publish_package
+from app.services.workspace import active_workspace, package_path, publish_package, read_package
 from app.synthetic.evaluator import EvaluationUnavailable, evaluate_migration
 
 router = APIRouter(tags=["Reconciliation Report"])
@@ -30,7 +32,7 @@ class SignoffRequest(BaseModel):
 
 
 def signed_report(path):
-    with ZipFile(path) as archive:
+    with ZipFile(BytesIO(read_package(path))) as archive:
         return json.loads(archive.read(REPORT_JSON))
 
 
@@ -50,10 +52,20 @@ async def preview(migration_id: str, user: User = Depends(get_current_user)):
         report = signed_report(path)
         conn = find_workspace_db(migration_id)
         downloaded = conn.execute("SELECT export_downloaded FROM migrations").fetchone()[0] if conn else True
-        return {**report, "signoff": stamp_response(report), "downloaded": downloaded, "wiped": conn is None}
-    conn = active_workspace(migration_id)
-    return {**report_sections(conn, migration_id, reconcile(conn, migration_id)),
-            "signoff": None, "downloaded": False, "wiped": False}
+        result = {**report, "signoff": stamp_response(report), "downloaded": downloaded, "wiped": conn is None}
+    else:
+        conn = active_workspace(migration_id)
+        reconciliation = reconcile(conn, migration_id)
+        result = (report_sections(conn, migration_id, reconciliation) if user.role != "viewer"
+                  else {"control_totals": reconciliation.summary()})
+        result.update(signoff=None, downloaded=False, wiped=False)
+    if user.role == "viewer":
+        return {"control_totals": {**result["control_totals"], "blockers": [
+                    {"code": row["code"]} for row in result["control_totals"]["blockers"]]},
+                "merge_lineage": [], "quarantined_fields_and_exceptions": {
+                    "quarantined_fields": [], "decisions": [], "financial_exclusions": [], "void_order_count": 0,
+                }, "signoff": None, "downloaded": False, "wiped": result["wiped"], "summary_only": True}
+    return result
 
 
 @router.post("/api/export/{migration_id}/signoff", response_model=ReportSignoff, response_model_exclude_unset=True)
@@ -72,6 +84,7 @@ async def signoff(
     try:
         configured_key("SESSION_SECRET_KEY")
         signing_key = configured_key("REPORT_SIGNING_KEY")
+        load_signing_key(signing_key)
     except ValueError as error:
         raise HTTPException(503, str(error)) from error
     if already_signed:
@@ -86,6 +99,7 @@ async def signoff(
         report["quarantined_fields_and_exceptions"]["evaluation"] = evaluation
     signed_at = datetime.now(timezone.utc)
     identity = {
+        "signature_algorithm": "ed25519",
         "signoff_id": str(uuid4()), "migration_id": migration_id, "controller_name": request.controller_name,
         "signed_by_user": user.username, "signed_by_role": user.role, "attestation_text": ATTESTATION,
         "signed_at_utc": signed_at.isoformat(),
@@ -118,22 +132,29 @@ async def signoff(
 @router.get("/api/export/{migration_id}/download")
 async def download(
     migration_id: str,
+    request: Request,
     artifact: Literal["bundle", "pdf", "json"] = "bundle",
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role(RELEASE_ROLES)),
+    session: Session = Depends(current_session),
 ):
+    check_csrf(request, session)
     path = package_path(migration_id)
     if not path.is_file():
         active_workspace(migration_id)
         raise HTTPException(409, "A controller must sign off before download.")
 
+    data = read_package(path)
     if artifact == "bundle":
-        conn = find_workspace_db(migration_id)
-        if conn:
-            conn.execute("UPDATE migrations SET export_downloaded = TRUE WHERE migration_id = ?", [migration_id])
-        return FileResponse(path, media_type="application/zip", filename=f"{migration_id}_migration_package.zip")
+        async def mark_downloaded():
+            conn = find_workspace_db(migration_id)
+            if conn:
+                conn.execute("UPDATE migrations SET export_downloaded = TRUE WHERE migration_id = ?", [migration_id])
+        return Response(data, media_type="application/zip", background=BackgroundTask(mark_downloaded),
+                        headers={"Content-Disposition": f'attachment; filename="{migration_id}_migration_package.zip"',
+                                 "Cache-Control": "no-store"})
 
     name = REPORT_PDF if artifact == "pdf" else REPORT_JSON
-    with ZipFile(path) as archive:
+    with ZipFile(BytesIO(data)) as archive:
         content = archive.read(name)
     return Response(content, media_type="application/pdf" if artifact == "pdf" else "application/json",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})

@@ -26,9 +26,10 @@ async def test_review_queue_rbac_and_decisions():
         # 1. Login as specialist
         spec_login = await client.post("/api/auth/login", json={
             "role": "specialist",
-            "password": "specialist123"
+            "password": "test-fixture-only-specialist"
         })
         spec_cookies = spec_login.cookies
+        client.headers["X-CSRF-Token"] = spec_login.headers["X-CSRF-Token"]
 
         # Fetch queue
         queue_res = await client.get(f"/api/review/{migration_id}/queue", cookies=spec_cookies)
@@ -74,9 +75,10 @@ async def test_review_queue_rbac_and_decisions():
         # 4. Login as Controller
         ctrl_login = await client.post("/api/auth/login", json={
             "role": "controller",
-            "password": "controller123"
+            "password": "test-fixture-only-controller"
         })
         ctrl_cookies = ctrl_login.cookies
+        client.headers["X-CSRF-Token"] = ctrl_login.headers["X-CSRF-Token"]
 
         decide_url = f"/api/review/{migration_id}/decide"
         missing_note = await client.post(decide_url, json={

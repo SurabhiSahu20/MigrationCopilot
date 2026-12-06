@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Login Config */
+        get: operations["login_config_api_auth_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -13,10 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Login
-         * @description Authenticate user with demo credentials and set HttpOnly signed session cookie.
-         */
+        /** Login */
         post: operations["login_api_auth_login_post"];
         delete?: never;
         options?: never;
@@ -33,10 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Logout
-         * @description Log out active session and clear cookie.
-         */
+        /** Logout */
         post: operations["logout_api_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -51,10 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Me
-         * @description Retrieve currently authenticated session user.
-         */
+        /** Get Me */
         get: operations["get_me_api_auth_me_get"];
         put?: never;
         post?: never;
@@ -266,7 +274,7 @@ export interface paths {
         put?: never;
         /**
          * Run Mapping
-         * @description Trigger Claude tool-use agent (or fallback) to map all staged legacy tables.
+         * @description Trigger provider tool-use agent (or fallback) to map all staged legacy tables.
          */
         post: operations["run_mapping_api_mapping__migration_id__run_post"];
         delete?: never;
@@ -418,10 +426,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Upload Files
-         * @description Ingest uploaded CSV/XLSX spreadsheets into in-memory DuckDB raw_* tables.
-         */
+        /** Upload Files */
         post: operations["upload_files_api_upload_files_post"];
         delete?: never;
         options?: never;
@@ -438,10 +443,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Load Synthetic
-         * @description Load the 680-row flaw-injected synthetic legacy DMS bundle into in-memory DuckDB.
-         */
+        /** Load Synthetic */
         post: operations["load_synthetic_api_upload_synthetic_post"];
         delete?: never;
         options?: never;
@@ -542,6 +544,11 @@ export interface components {
         };
         /** Body_upload_files_api_upload_files_post */
         Body_upload_files_api_upload_files_post: {
+            /**
+             * Assignments
+             * @default []
+             */
+            assignments: string[];
             /** Files */
             files: string[];
             /** Migration Id */
@@ -825,24 +832,6 @@ export interface components {
         };
         /** HealthResponse */
         HealthResponse: {
-            /**
-             * Ai Mode
-             * @enum {string}
-             */
-            ai_mode: "live" | "recorded" | "cached" | "fuzzy";
-            /** Ai Model */
-            ai_model: string;
-            /**
-             * Ai Provider
-             * @enum {string}
-             */
-            ai_provider: "anthropic" | "gemini";
-            /** Anthropic Model */
-            anthropic_model: string;
-            /** App Env */
-            app_env: string;
-            /** Demo Mode */
-            demo_mode: boolean;
             /** Status */
             status: string;
         } & {
@@ -852,11 +841,10 @@ export interface components {
         LoginRequest: {
             /** Password */
             password: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "admin" | "controller" | "specialist" | "viewer";
+            /** Role */
+            role?: ("admin" | "controller" | "specialist" | "viewer") | null;
+            /** Username */
+            username?: string | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -867,10 +855,10 @@ export interface components {
              * @enum {string}
              */
             role: "admin" | "controller" | "specialist" | "viewer";
-            /** Token */
-            token: string;
             /** User Id */
             user_id: string;
+            /** Username */
+            username: string;
         };
         /** MappingProposal */
         MappingProposal: {
@@ -1118,6 +1106,11 @@ export interface components {
             merge_lineage: components["schemas"]["ReportLineage"][];
             quarantined_fields_and_exceptions: components["schemas"]["ReportExceptions"];
             signoff: components["schemas"]["ReportSignoff"] | null;
+            /**
+             * Summary Only
+             * @default false
+             */
+            summary_only: boolean;
             /** Wiped */
             wiped: boolean;
         } & {
@@ -1148,6 +1141,11 @@ export interface components {
             };
             /** Manifest Sha256 */
             manifest_sha256: string;
+            /**
+             * Signature Algorithm
+             * @constant
+             */
+            signature_algorithm: "ed25519";
             /** Signature Hex */
             signature_hex: string;
             /** Signed At Utc */
@@ -1175,6 +1173,13 @@ export interface components {
             expected?: string | null;
             /** Explanation */
             explanation: string;
+            /**
+             * Generated Number Count
+             * @default 0
+             */
+            generated_number_count: number;
+            /** Generated Numbers Grounded */
+            generated_numbers_grounded?: boolean | null;
             /** Numbers Grounded */
             numbers_grounded: boolean;
             /** Observed */
@@ -1462,6 +1467,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    login_config_api_auth_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
     login_api_auth_login_post: {
         parameters: {
             query?: never;

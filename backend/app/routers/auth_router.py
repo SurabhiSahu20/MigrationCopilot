@@ -1,48 +1,45 @@
-"""Authentication endpoints supporting session cookies and Bearer tokens."""
+"""Sign in with a provisioned account and revoke sessions on logout."""
 
-from fastapi import APIRouter, HTTPException, Response, status, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
+from app.auth import (COOKIE, CSRF_HEADER, Session, authenticate, current_session, demo_request,
+                      issue_session, limit_login, origin_check, revoke_session)
 from app.config import settings
 from app.models.api import StatusResponse
 from app.models.auth import LoginRequest, LoginResponse, User
-from app.auth import authenticate_demo_user, create_session_token, get_current_user
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
+
+@router.get("/config")
+def login_config(request: Request) -> dict[str, bool]:
+    return {"demo_mode": demo_request(request)}
+
+
 @router.post("/login", response_model=LoginResponse)
-async def login(req: LoginRequest, response: Response):
-    """Authenticate user with demo credentials and set HttpOnly signed session cookie."""
-    if not settings.DEMO_MODE:
-        raise HTTPException(status_code=401, detail="Demo authentication is disabled.")
-    user = authenticate_demo_user(req.role, req.password)
+def login(req: LoginRequest, request: Request, response: Response):
+    origin_check(request)
+    limit_login(request)
+    user = authenticate(request, req)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
+        raise HTTPException(401, "Invalid credentials.")
+    token, csrf = issue_session(user, request.cookies.get(COOKIE))
+    response.set_cookie(COOKIE, token, httponly=True, samesite="strict",
+                        secure=settings.secure_cookies, max_age=settings.SESSION_TTL_SECONDS)
+    response.headers[CSRF_HEADER] = csrf
+    response.headers["Cache-Control"] = "no-store"
+    return user
 
-    token = create_session_token(user)
-    
-    # Set HttpOnly SameSite=Lax signed cookie
-    response.set_cookie(
-        key="session_token",
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=False, # Allows local development without HTTPS
-        max_age=86400 * 7
-    )
-    
-    return LoginResponse(
-        user_id=user.user_id,
-        display_name=user.display_name,
-        role=user.role,
-        token=token
-    )
 
-@router.post("/logout", response_model=StatusResponse, response_model_exclude_unset=True)
-async def logout(response: Response):
-    """Log out active session and clear cookie."""
-    response.delete_cookie(key="session_token")
-    return {"status": "logged_out", "message": "Session terminated successfully."}
+@router.post("/logout", response_model=StatusResponse, dependencies=[Depends(current_session)])
+def logout(request: Request, response: Response):
+    revoke_session(request)
+    response.delete_cookie(COOKIE, httponly=True, samesite="strict", secure=settings.secure_cookies)
+    return {"status": "logged_out"}
+
 
 @router.get("/me", response_model=User)
-async def get_me(current_user: User = Depends(get_current_user)):
-    """Retrieve currently authenticated session user."""
-    return current_user
+def get_me(response: Response, session: Session = Depends(current_session)):
+    response.headers[CSRF_HEADER] = session.csrf
+    response.headers["Cache-Control"] = "no-store"
+    return session.identity

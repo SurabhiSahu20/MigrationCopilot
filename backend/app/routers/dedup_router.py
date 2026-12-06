@@ -10,10 +10,9 @@ from app.config import settings
 from app.services.duplicate_adjudicator import adjudicate
 from app.services.masking import collect_raw_pii_set
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app.auth import get_current_user, require_role
+from app.auth import DATA_ROLES, require_role
 from app.models.api import DedupClustersResponse, DedupResponse
 from app.models.auth import User
-from app.db.duckdb_manager import get_workspace_db
 from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.dedup import run_customer_deduplication
 
@@ -42,7 +41,7 @@ async def run_dedup(
     if pairs:
         raw_tokens = collect_raw_pii_set(conn)
         selected = pairs[:max(0, settings.AI_ADJUDICATION_LIMIT)]
-        results = await asyncio.gather(*(adjudicate(evidence, raw_tokens) for _, evidence in selected))
+        results = await asyncio.gather(*(adjudicate(evidence, raw_tokens, workspace=(conn, migration_id)) for _, evidence in selected))
         current, generation = conn.execute("SELECT current_step, CAST(dedup_run_id AS VARCHAR) FROM migrations").fetchone()
         if current == 5 and generation == run_id:
             by_cluster = defaultdict(list)
@@ -58,10 +57,10 @@ async def run_dedup(
 async def get_clusters(
     migration_id: str,
     tier: Optional[int] = Query(None),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Retrieve deduplicated customer clusters with match score and survivorship details."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
     query = """
         SELECT 
             u.unified_customer_id,
@@ -131,10 +130,10 @@ async def get_clusters(
 @router.get("/{migration_id}/lineage")
 async def get_lineage(
     migration_id: str,
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_role(DATA_ROLES))
 ):
     """Retrieve full audit-proof merge lineage tracking old legacy IDs to unified IDs."""
-    conn = get_workspace_db(migration_id)
+    conn = active_workspace(migration_id)
     rows = conn.execute("""
         SELECT lineage_id, unified_customer_id, legacy_source_table, legacy_customer_id, match_score, match_method, status, approved_by
         FROM merge_lineage

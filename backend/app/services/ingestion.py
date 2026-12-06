@@ -11,6 +11,8 @@ import pandas as pd
 import duckdb
 from app.db.duckdb_manager import get_workspace_db
 from app.synthetic.generator import generate_synthetic_bundle
+from app.services.materializer import quote_identifier
+from fastapi import HTTPException
 
 def sanitize_identifier(name: str) -> str:
     """Sanitize table and column names to safe SQL identifiers."""
@@ -48,6 +50,8 @@ def ingest_dataframe_to_raw_table(
     """Ingest a pandas DataFrame into a DuckDB raw_* table as all VARCHAR columns with _raw_row_num."""
     # Ensure all columns are string/varchar to prevent parse drop at raw ingest time
     sanitized_cols = [sanitize_identifier(col) for col in df.columns]
+    if len({column.lower() for column in sanitized_cols}) != len(sanitized_cols):
+        raise HTTPException(422, "Column names collide after normalization.")
     df.columns = sanitized_cols
     
     # Fill NaN with empty string and cast everything to str
@@ -57,16 +61,15 @@ def ingest_dataframe_to_raw_table(
     if "_raw_row_num" not in df_str.columns:
         df_str.insert(0, "_raw_row_num", [str(i + 1) for i in range(len(df_str))])
     
-    # Drop and recreate table in DuckDB
-    col_defs = ", ".join([f'"{col}" VARCHAR' for col in df_str.columns])
-    conn.execute(f'DROP TABLE IF EXISTS "{table_name}"')
-    conn.execute(f'CREATE TABLE "{table_name}" ({col_defs})')
-    
-    # Register and insert DataFrame
+    table = quote_identifier(table_name)
     conn.register("df_temp", df_str)
-    conn.execute(f'INSERT INTO "{table_name}" SELECT * FROM df_temp')
-    conn.unregister("df_temp")
-    
+    try:
+        cols = ", ".join(f"CAST({quote_identifier(col)} AS VARCHAR) AS {quote_identifier(col)}"
+                         for col in df_str.columns)
+        conn.execute(f"CREATE TABLE {table} AS SELECT {cols} FROM df_temp")
+    finally:
+        conn.unregister("df_temp")
+
     row_count = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0]
     return {
         "table_name": table_name,

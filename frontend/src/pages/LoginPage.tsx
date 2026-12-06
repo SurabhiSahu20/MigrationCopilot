@@ -9,6 +9,7 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [selectedRole, setSelectedRole] = useState<RoleType>('specialist');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [demoMode, setDemoMode] = useState<boolean | null>(null);
   const [healthError, setHealthError] = useState(false);
@@ -59,8 +60,8 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      await login(selectedRole, password);
-      if (selectedRole === 'viewer') {
+      const identity = await login(demoMode ? selectedRole : undefined, password, username);
+      if (identity.role === 'viewer') {
         navigate('/report');
       } else {
         navigate('/upload');
@@ -88,12 +89,10 @@ export const LoginPage: React.FC = () => {
         <div className="bg-[#111C33] py-8 px-6 shadow-2xl rounded-xl border border-[#243554] sm:px-10">
           {healthError ? (
             <p role="alert" className="text-sm text-[#F87171]">The Migration Copilot API is unreachable.</p>
-          ) : demoMode === false ? (
-            <p role="status" className="text-sm text-[#94A3B8]">Demo authentication is disabled.</p>
           ) : demoMode === null ? (
             <p role="status" className="text-sm text-[#94A3B8]">Checking API status…</p>
           ) : <>
-          <div className="mb-6">
+          {demoMode && <div className="mb-6">
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-3">
               Select Demo Role Profile
             </label>
@@ -120,7 +119,7 @@ export const LoginPage: React.FC = () => {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
@@ -129,9 +128,13 @@ export const LoginPage: React.FC = () => {
               </div>
             )}
 
+            {!demoMode && <label className="block text-sm">Username
+              <input required autoComplete="username" value={username} onChange={event => setUsername(event.target.value)}
+                className="mt-1 block w-full rounded border border-[#243554] bg-[#192744] px-3 py-2" />
+            </label>}
             <div>
               <label htmlFor="demo-password" className="block text-xs font-medium text-[#94A3B8] mb-1">
-                Demo Password
+                Password
               </label>
               <div className="relative rounded-md">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#94A3B8]">
@@ -144,7 +147,7 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="block w-full pl-9 pr-3 py-2 bg-[#192744] border border-[#243554] rounded text-sm text-[#F1F5F9] placeholder-[#94A3B8] focus:border-[#14B8A6] focus:outline-none"
-                  placeholder="Enter demo password"
+                  placeholder="Enter password"
                   required
                 />
               </div>
@@ -155,7 +158,7 @@ export const LoginPage: React.FC = () => {
               disabled={loading}
               className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-sm transition disabled:opacity-50"
             >
-              <span>{loading ? 'Authenticating...' : `Enter as ${selectedRole.toUpperCase()}`}</span>
+              <span>{loading ? 'Authenticating...' : demoMode ? `Enter as ${selectedRole.toUpperCase()}` : 'Sign in'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

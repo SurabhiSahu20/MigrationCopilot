@@ -13,7 +13,9 @@ def synthetic_migration(monkeypatch):
     monkeypatch.setattr(settings, "AI_MODE", "cached")
     with TestClient(app) as client:
         request = {"role": "specialist", "password": settings.DEMO_SPECIALIST_PASSWORD}
-        assert client.post("/api/auth/login", json=request).status_code == 200
+        signed_in = client.post("/api/auth/login", json=request)
+        assert signed_in.status_code == 200
+        client.headers["X-CSRF-Token"] = signed_in.headers["X-CSRF-Token"]
         migration_id = client.post("/api/upload/synthetic").json()["migration_id"]
         try:
             yield client, migration_id
@@ -48,10 +50,10 @@ def test_synthetic_benchmark_matches_ground_truth(synthetic_migration):
 
     overwritten = client.post(
         "/api/upload/files", data={"migration_id": mid},
-        files={"files": ("legacy_vehicles.csv", b"VH_ID_17\nTEST\n", "text/csv")},
+        files={"files": ("legacy_vehicles.csv", b"VH_ID_17,MOD_YR\nTEST,2020\n", "text/csv")},
     )
-    assert overwritten.status_code == 200
-    assert "built-in synthetic bundle" in client.get(endpoint).json()["detail"]
+    assert overwritten.status_code == 409
+    assert client.get(endpoint).status_code == 200
     client.cookies.clear()
     assert client.get(endpoint).status_code == 401
 

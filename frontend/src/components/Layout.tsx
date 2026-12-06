@@ -156,7 +156,7 @@ export const Layout: React.FC = () => {
             <div className="hidden px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8] md:block">
               Pipeline Steps
             </div>
-            {steps.map((step) => {
+            {steps.filter(step => user?.role !== 'viewer' || step.num === 7).map((step) => {
               const locked = step.num !== 7 && step.num > availableStep;
               const blocked = step.num === 6 && tier3Count > 0;
               const passed = step.num <= currentStep && !blocked && !locked;
@@ -246,7 +246,7 @@ export const Layout: React.FC = () => {
 
             <button
               onClick={() => navigate('/profile')}
-              disabled={!migrationId}
+              disabled={!migrationId || user?.role === 'viewer'}
               className="flex items-center space-x-1.5 bg-[#14B8A6]/10 border border-[#14B8A6]/30 px-2.5 py-1 rounded text-xs text-[#14B8A6] hover:bg-[#14B8A6]/20 transition"
               title="Click to inspect outbound metadata payload"
             >
@@ -262,7 +262,7 @@ export const Layout: React.FC = () => {
               type="button"
               aria-live="polite"
               aria-atomic="true"
-              disabled={availableStep < 6}
+              disabled={availableStep < 6 || user?.role === 'viewer'}
               onClick={() => navigate('/review-queue?tier=3')}
               className={`flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-xs font-semibold ${
                 unexplainedDollars === undefined || currentStep < 6
@@ -305,7 +305,7 @@ export const Layout: React.FC = () => {
               <h1 className="text-xl font-semibold">No active migration</h1>
               <p className="mt-2 text-sm text-[#94A3B8]">A migration specialist can start a migration. Signed reports will appear on the Report &amp; Sign-Off page.</p>
             </div>
-          ) : user?.role === 'viewer' && location.pathname === '/upload' ? <Navigate to="/report" replace /> :
+          ) : user?.role === 'viewer' && location.pathname !== '/report' ? <Navigate to="/report" replace /> :
             !migrationId && activeStep && activeStep.num > 1 && activeStep.num < 7 ? <Navigate to="/upload" replace /> :
               activeStep && activeStep.num > 1 && activeStep.num < 7 && !status ? (
                 statusError ? <div role="alert" className="flex items-center gap-3 text-sm text-[#F87171]">

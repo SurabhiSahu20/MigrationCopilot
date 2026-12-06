@@ -5,7 +5,7 @@ import { authApi } from '../api/client';
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (role: RoleType, password: string) => Promise<void>;
+  login: (role: RoleType | undefined, password: string, username?: string) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -30,9 +30,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     checkUser();
   }, []);
 
-  const login = async (role: RoleType, password: string) => {
-    await authApi.login(role, password);
-    setUser(await authApi.me());
+  const login = async (role: RoleType | undefined, password: string, username?: string) => {
+    const identity = await authApi.login(role, password, username);
+    setUser(identity);
+    return identity;
   };
 
   const logout = async () => {

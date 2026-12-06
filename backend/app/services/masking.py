@@ -209,7 +209,7 @@ def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
         ).fetchall()]
         
         pii_col_names = [c for c in cols if any(
-            sub in c.lower() for sub in ["name", "fname", "lname", "full_nm", "mail", "phone", "ph_", "mobile", "addr", "street"]
+            sub in c.lower() for sub in ["name", "fname", "lname", "full_nm", "custnm", "mail", "phone", "ph_", "mobile", "addr", "street"]
         )]
         
         for pcol in pii_col_names:
@@ -222,7 +222,8 @@ def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
                 words = re.findall(r'[A-Za-z0-9_.-]+', val_str)
                 for w in words:
                     # Ignore short words or standard stop words to prevent false positives
-                    if len(w) >= 4 and w.lower() not in {"street", "avenue", "austin", "texas", "example", "road", "drive"}:
+                    name_field = any(hint in pcol.lower() for hint in ("name", "fname", "lname", "full_nm", "custnm"))
+                    if (len(w) >= 4 or (name_field and len(w) >= 2 and w.isalpha())) and w.lower() not in {"street", "avenue", "austin", "texas", "example", "road", "drive"}:
                         pii_tokens.add(w.lower())
     
     for table, column in conn.execute("""

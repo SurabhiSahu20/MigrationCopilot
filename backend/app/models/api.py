@@ -17,13 +17,7 @@ class StatusResponse(APIResponse):
 
 
 class HealthResponse(StatusResponse):
-    demo_mode: bool
-    ai_mode: Literal["live", "recorded", "cached", "fuzzy"]
-    app_env: str
-    anthropic_model: str
-    ai_provider: Literal["anthropic", "gemini"]
-    ai_model: str
-
+    pass
 
 class MigrationStatus(StatusResponse):
     migration_id: str
@@ -257,6 +251,7 @@ class ReconciliationSummary(APIResponse):
 
 
 class ReportSignoff(APIResponse):
+    signature_algorithm: Literal["ed25519"]
     controller_name: str
     signed_by_role: str
     signed_at_utc: str
@@ -306,6 +301,7 @@ class ReportExceptions(APIResponse):
 
 
 class ReportPreview(APIResponse):
+    summary_only: bool = False
     control_totals: ReconciliationSummary
     merge_lineage: list[ReportLineage]
     quarantined_fields_and_exceptions: ReportExceptions

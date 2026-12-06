@@ -1,6 +1,8 @@
 """Per-workspace in-memory DuckDB connection manager & schema initializer."""
 
 import duckdb
+from fastapi import HTTPException
+from app.config import settings
 from typing import Dict, Optional
 import threading
 
@@ -19,7 +21,10 @@ CREATE TABLE IF NOT EXISTS migrations (
     synthetic_manifest JSON,
     mapping_mode VARCHAR,
     mapping_benchmark JSON,
-    dedup_run_id UUID
+    dedup_run_id UUID,
+    ai_calls INT NOT NULL DEFAULT 0,
+    ai_reserved_tokens BIGINT NOT NULL DEFAULT 0,
+    ai_reserved_usd DECIMAL(24, 12) NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS mapping_proposals (
@@ -68,6 +73,7 @@ CREATE TABLE IF NOT EXISTS review_assistance_runs (
     resolution VARCHAR NOT NULL,
     source VARCHAR NOT NULL,
     numbers_grounded BOOLEAN NOT NULL,
+    advice_json JSON,
     shown_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -267,8 +273,10 @@ def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
     """Get or initialize in-memory DuckDB connection for a given migration."""
     with _lock:
         if migration_id not in _active_workspaces:
+            if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
+                raise HTTPException(429, "Workspace capacity reached.")
             # Ephemeral in-memory database to prevent customer PII at rest
-            conn = duckdb.connect(":memory:", config={"temp_directory": ""})
+            conn = duckdb.connect(":memory:", config={"temp_directory": "", "memory_limit": "128MB", "threads": "2"})
             conn.execute(SCHEMA_DDL)
             conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
             _active_workspaces[migration_id] = conn

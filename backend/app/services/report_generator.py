@@ -2,7 +2,6 @@
 
 import csv
 import hashlib
-import hmac
 import json
 from io import BytesIO, StringIO
 from xml.sax.saxutils import escape
@@ -14,6 +13,9 @@ from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
+from cryptography.exceptions import InvalidSignature
+from app.services.export_crypto import signing_key, verification_key
+from app.services.materializer import MONEY_FIELDS
 from app.services.reconciliation import EXPORT_COLUMNS, records
 from app.services.reviewer_assist import reconciliation_narrative
 from app.services.operational_metrics import workflow_metrics
@@ -37,11 +39,7 @@ def manifest_hash(csv_files, report):
     return digest.hexdigest()
 
 
-def signature(message, key):
-    return hmac.digest(key.encode("utf-8"), message.encode("ascii"), "sha256").hex()
-
-
-def verify_bundle(archive, key):
+def verify_bundle(archive, public_key):
     expected = {f"star_package/{table}.csv" for table in EXPORT_COLUMNS}
     with ZipFile(archive) as bundle:
         names = bundle.namelist()
@@ -53,13 +51,28 @@ def verify_bundle(archive, key):
         digest = manifest_hash(csv_files, report)
         pdf_hash = hashlib.sha256(bundle.read(REPORT_PDF)).hexdigest()
         identity = report["quarantined_fields_and_exceptions"]["release_attestation"]
-        return (
-            all(stamp[key] == value for key, value in identity.items())
-            and hmac.compare_digest(digest, stamp["manifest_sha256"])
-            and hmac.compare_digest(signature(digest, key), stamp["signature_hex"])
-            and hmac.compare_digest(pdf_hash, stamp["pdf_sha256"])
-            and hmac.compare_digest(signature(f"pdf:{digest}:{pdf_hash}", key), stamp["pdf_signature_hex"])
-        )
+        if (stamp.get("signature_algorithm") != "ed25519"
+                or not all(stamp.get(key) == value for key, value in identity.items())
+                or digest != stamp["manifest_sha256"] or pdf_hash != stamp["pdf_sha256"]):
+            return False
+        try:
+            key = verification_key(public_key)
+            key.verify(bytes.fromhex(stamp["signature_hex"]), digest.encode("ascii"))
+            key.verify(bytes.fromhex(stamp["pdf_signature_hex"]), f"pdf:{digest}:{pdf_hash}".encode("ascii"))
+            return True
+        except (InvalidSignature, ValueError):
+            return False
+
+
+UNESCAPED_COLUMNS = MONEY_FIELDS | {"calculated_line_sum", "total_debits", "total_credits"}
+
+
+def spreadsheet_safe(column, value):
+    if column in UNESCAPED_COLUMNS or not isinstance(value, str):
+        return value
+    if value.startswith(("\t", "\n", "\r")) or value.lstrip("\ufeff \t\r\n\f\v").startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def report_sections(conn, migration_id, reconciliation):
@@ -102,22 +115,24 @@ def report_sections(conn, migration_id, reconciliation):
     }
 
 
-def create_bundle(report, package, signing_key):
+def create_bundle(report, package, private_seed):
+    key = signing_key(private_seed)
     csv_files = {}
     for table, (columns, rows) in package.items():
         output = StringIO(newline="")
         writer = csv.DictWriter(output, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(rows.values())
+        writer.writerows({col: spreadsheet_safe(col, value) for col, value in row.items()} for row in rows.values())
         csv_files[f"{table}.csv"] = output.getvalue().encode("utf-8")
 
     stamp = report["signoff"]
     digest = manifest_hash(csv_files, report)
     stamp["manifest_sha256"] = digest
-    stamp["signature_hex"] = signature(digest, signing_key)
+    stamp["signature_hex"] = key.sign(digest.encode("ascii")).hex()
     pdf = render_pdf(report)
-    stamp["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
-    stamp["pdf_signature_hex"] = signature(f'pdf:{digest}:{stamp["pdf_sha256"]}', signing_key)
+    pdf_digest = hashlib.sha256(pdf).hexdigest()
+    stamp["pdf_sha256"] = pdf_digest
+    stamp["pdf_signature_hex"] = key.sign(f"pdf:{digest}:{pdf_digest}".encode("ascii")).hex()
 
     archive = BytesIO()
     with ZipFile(archive, "w", ZIP_DEFLATED) as bundle:
@@ -190,7 +205,7 @@ def render_pdf(report):
         ["Signed at (UTC)", stamp["signed_at_utc"]],
         ["Attestation", stamp["attestation_text"]],
         ["Manifest SHA-256", stamp["manifest_sha256"]],
-        ["HMAC-SHA256 signature", stamp["signature_hex"]],
+        ["Ed25519 signature", stamp["signature_hex"]],
     ], [140, 396])
 
     def page_number(canvas, document):
