@@ -7,6 +7,7 @@ from app.models.api import ValidationResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.rule_engine import run_deterministic_rules, validation_summary
+from app.services.materializer import approved_projection
 
 router = APIRouter(prefix="/api/validation", tags=["Validation Engine"])
 
@@ -25,6 +26,9 @@ async def run_validation(
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged legacy tables found. Please ingest files first.")
     
+    _, bindings, _ = approved_projection(conn, migration_id)
+    if not bindings:
+        raise HTTPException(409, "Confirm column mappings before running the Rule Engine.")
     invalidate_downstream(conn, migration_id)
     return run_deterministic_rules(conn, migration_id)
 
@@ -37,8 +41,11 @@ async def get_findings(
 ):
     """Retrieve deterministic rule findings with optional tier and rule filtering."""
     conn = active_workspace(migration_id)
-    if conn.execute("SELECT stale_from_step FROM migrations").fetchone()[0] == 4:
+    step, stale = conn.execute("SELECT current_step, stale_from_step FROM migrations").fetchone()
+    if stale == 4:
         raise HTTPException(409, "Re-run validation to view current findings.")
+    if step < 4:
+        raise HTTPException(409, "Run the Rule Engine to see tier counts.")
     query = "SELECT finding_id, migration_id, rule_id, severity, tier, touches_money, entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at FROM validation_findings WHERE migration_id = ?"
     params = [migration_id]
     

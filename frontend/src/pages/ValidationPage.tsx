@@ -1,8 +1,8 @@
 import { formatDollars } from '../components/ControlTotalsTable';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
-import { useNavigate } from 'react-router-dom';
-import { validationApi } from '../api/client';
+import { Link, useNavigate } from 'react-router-dom';
+import { mappingApi, validationApi } from '../api/client';
 import { ValidationFinding, ValidationSummary } from '../api/types';
 import { TierBadge } from '../components/TierBadge';
 import {
@@ -15,7 +15,8 @@ import {
 
 export const ValidationPage: React.FC = () => {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [mappingsConfirmed, setMappingsConfirmed] = useState(false);
   const [running, setRunning] = useState(false);
   const [summary, setSummary] = useState<ValidationSummary | null>(null);
   const [findings, setFindings] = useState<ValidationFinding[]>([]);
@@ -26,22 +27,39 @@ export const ValidationPage: React.FC = () => {
   const { migrationId, refreshStatus } = useMigration();
   const activeMigrationId = migrationId ?? '';
 
-  const loadFindings = async () => {
-    setLoading(true);
-    try {
-      const res = await validationApi.getFindings(activeMigrationId);
-      setFindings(res.findings || []);
-      setSummary(res.summary);
-    } catch {
-      // Not executed yet
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadFindings();
-  }, []);
+    if (!activeMigrationId) return;
+    let current = true;
+    setLoading(true);
+    setSummary(null);
+    setFindings([]);
+    setError(null);
+    setMappingsConfirmed(false);
+
+    async function loadFindings() {
+      try {
+        const mapping = await mappingApi.getMappings(activeMigrationId);
+        if (!current) return;
+        const confirmed = mapping.proposals.some(proposal => proposal.status === 'confirmed')
+          || mapping.quarantined.some(column => column.resolution_status === 'MAPPED_MANUALLY');
+        setMappingsConfirmed(confirmed);
+        if (!confirmed) return;
+        const result = await validationApi.getFindings(activeMigrationId);
+        if (current) {
+          setFindings(result.findings);
+          setSummary(result.summary);
+        }
+      } catch (reason) {
+        if (current && (reason as { status?: number }).status !== 409) {
+          setError(reason instanceof Error ? reason.message : 'Could not load validation results.');
+        }
+      } finally {
+        if (current) setLoading(false);
+      }
+    }
+    void loadFindings();
+    return () => { current = false; };
+  }, [activeMigrationId]);
 
   const handleRunValidation = async () => {
     setRunning(true);
@@ -102,14 +120,14 @@ export const ValidationPage: React.FC = () => {
         <div className="flex items-center space-x-3">
           <button
             onClick={handleRunValidation}
-            disabled={running}
+            disabled={running || !mappingsConfirmed}
             className="flex items-center space-x-1.5 px-4 py-2 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition disabled:opacity-50"
           >
             {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             <span>{running ? 'Scanning Rows...' : 'Run Rule Engine'}</span>
           </button>
 
-          {findings.length > 0 && (
+          {summary && (
             <button
               onClick={() => navigate('/dedup')}
               className="flex items-center space-x-1.5 px-4 py-2 bg-[#192744] hover:bg-[#243554] border border-[#14B8A6]/40 text-[#14B8A6] font-semibold text-xs rounded transition"
@@ -127,16 +145,21 @@ export const ValidationPage: React.FC = () => {
         </div>
       )}
 
+      {!error && !summary && (
+        <p role="status" className="rounded border border-[#243554] bg-[#111C33] p-4 text-sm text-[#94A3B8]">
+          {mappingsConfirmed ? 'Run the Rule Engine to see the tier counts.' : (
+            <>Confirm your column mappings in <Link to="/mapping" className="text-[#14B8A6] underline">AI Mapping</Link> before running validation.</>
+          )}
+        </p>
+      )}
+
       {/* Metric KPI Cards */}
       {summary && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[#111C33] border border-[#243554] p-4 rounded-xl shadow-lg">
-            <span className="text-[11px] font-semibold text-[#94A3B8] uppercase block">Tier 1 · Auto-Applied</span>
+            <span className="text-[11px] font-semibold text-[#94A3B8] uppercase block">Tier 1 · Clean Records</span>
             <div className="flex items-baseline justify-between mt-2">
               <span className="text-2xl font-bold font-mono text-[#4ADE80]">{summary.tier1_clean_records}</span>
-              <span className="text-[10px] text-[#4ADE80] bg-[#22C55E]/15 px-2 py-0.5 rounded border border-[#22C55E]/30">
-                100% Clean
-              </span>
             </div>
             <p className="text-[10px] text-[#94A3B8] mt-1">Passed all rules with no manual review needed.</p>
           </div>

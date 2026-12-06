@@ -9,6 +9,7 @@
 - The abbreviation-aware S0 baseline produced 80.00%, 96.36%, 80.00%, and 10.34% exact mapping accuracy on original, A, B, and C headers across seeds 42–44. Money correctness was 100%, 100%, 100%, and 9.09%. Validator recall was 70.73%, 90.24%, 56.10%, and 0% respectively. It quarantined the instruction-like header in C. These are synthetic benchmark results.
 - Gemini Dialect A S1 and S2 each accepted five of seven tables and fell back on two. S3 received HTTP 429 for all tables. No complete live accuracy scores were produced, and B/C live runs were deferred. Weighted duplicate F1 was 70.69% on 720 graded pairs and 98.16% on 10,000 Febrl pairs, with false-merge rates of 1.11% and 1.64%. The logistic scorer is retired. Earlier seed-42 claims are retained below as historical fixture results.
 - Verification passed for the backend suite, TypeScript, the Vite build, dependency consistency, and shell syntax. The deck source and human-rater measurements are still needed. This work did not deploy or restart the existing local instance.
+- Validation requires confirmed column mappings and hides tier counts until a scan completes. The regression test checks both API guards. All 45 backend tests, TypeScript, and the Vite build passed. The running frontend showed the confirmation prompt for the staged seed-73 migration.
 
 ## AI improvement and evaluation · 2026-12-06
 
