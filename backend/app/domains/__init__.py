@@ -28,14 +28,16 @@ from app.domains.registry import (
 )
 from app.domains.accounting import ACCOUNTING_PACK
 from app.domains.core import CORE_PACK
+from app.domains.inventory import INVENTORY_PACK
 from app.domains.service import SERVICE_PACK
 
-for _default_pack in (CORE_PACK, SERVICE_PACK, ACCOUNTING_PACK):
+for _default_pack in (CORE_PACK, SERVICE_PACK, ACCOUNTING_PACK, INVENTORY_PACK):
     register(_default_pack)
 
 __all__ = [
     "ACCOUNTING_PACK",
     "CORE_PACK",
+    "INVENTORY_PACK",
     "SERVICE_PACK",
     "ControlTotal",
     "CyclicDependencyError",

@@ -1,0 +1,28 @@
+sources:
+  raw_inventory:
+    id_headers: [STKNO, STOCKNO, STOCKNUMBER, STOCKNUM, STKNUM]
+    required_any: [VIN, VIN17, VINNUMBER, VHID17, COSTAMT, VEHICLECOST, ACQDT, ACQUIREDDATE, STATCD, FPBAL]
+
+aliases:
+  stock_number: [stk no, stock no, stock num, stk num]
+  vin: [vehicle identification, vin number, vin ref]
+  new_used: [n u, new used, condition, nu]
+  status: [stat cd, status code, inv status, stock status]
+  acquired_date: [acq dt, acquired dt, date acquired, purchase date]
+  sold_date: [sold dt, sale date]
+  mileage: [odom, odometer, miles]
+  vehicle_cost: [cost amt, cost, unit cost, inv cost]
+  asking_price: [list pr, list price, asking amt, retail price]
+  floor_plan_lender: [fp lndr, floor plan lender, lender]
+  floor_plan_balance: [fp bal, floor plan bal, floorplan balance]
+
+pii_headers:
+  vin: [vin, vin_17, vh_id_17, vin_number]
+
+expansions:
+  acq: acquired
+  fp: floor plan
+  lndr: lender
+  pr: price
+  stat: status
+  stk: stock
