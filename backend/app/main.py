@@ -21,6 +21,7 @@ from app.routers import (
     evaluate_router,
     review_router,
     report_router,
+    domains_router,
     workspace_router,
 )
 
@@ -75,6 +76,7 @@ app.include_router(validation_router.router)
 app.include_router(dedup_router.router)
 app.include_router(evaluate_router.router)
 app.include_router(review_router.router)
+app.include_router(domains_router.router)
 app.include_router(report_router.router)
 app.include_router(workspace_router.router)
 

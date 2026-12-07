@@ -110,6 +110,8 @@ class ValidationFinding(APIResponse):
     finding_id: str
     migration_id: str
     rule_id: str
+    domain: str = "core"
+    related_domains: list[str] = []
     severity: str
     tier: int
     touches_money: bool
@@ -200,6 +202,8 @@ class ReviewItem(APIResponse):
     migration_id: str
     tier: Literal[1, 2, 3]
     item_type: str
+    domain: str = "core"
+    related_domains: list[str] = []
     entity_table: str
     record_ref: str
     rule_id: str | None
@@ -247,6 +251,7 @@ class ReconciliationSummary(APIResponse):
     unexplained_dollars: str
     tier3_pending_count: int
     blockers: list[ControlBlocker]
+    unsigned_domains: list[str] = []
     can_release: bool
 
 
@@ -300,11 +305,123 @@ class ReportExceptions(APIResponse):
     void_order_count: int
 
 
+class DomainRecordCounts(APIResponse):
+    sources: dict[str, int]
+    targets: dict[str, int]
+    total_source_rows: int
+    total_target_rows: int
+
+
+class DomainFindingsSummary(APIResponse):
+    tier1: int
+    tier2: int
+    tier3: int
+    info: int = 0
+    total: int
+
+
+class DomainSignoffStamp(APIResponse):
+    domain: str
+    signed_by_user: str
+    signed_by_role: str
+    domain_manifest_sha256: str
+    signed_at_utc: str
+
+
+class DomainStatusCard(APIResponse):
+    name: str
+    display_name: str
+    depth: str
+    depends_on: list[str]
+    active: bool
+    signoff_roles: list[str]
+    can_user_sign: bool
+    rows_loaded: int
+    record_counts: DomainRecordCounts
+    findings_by_tier: DomainFindingsSummary
+    pending_tier3: int
+    control_totals: list[ControlTotal]
+    unexplained_dollars: str
+    blockers: list[ControlBlocker]
+    can_sign: bool
+    signed: bool
+    signoff: DomainSignoffStamp | None = None
+
+
+class CrossDomainCounts(APIResponse):
+    tier2: int
+    tier3: int
+    info: int
+
+
+class CrossDomainOverview(APIResponse):
+    findings_by_tier: CrossDomainCounts
+    findings_count: int
+    skipped_count: int
+    pending_tier3: int
+    can_release: bool
+
+
+class DomainsOverviewResponse(APIResponse):
+    migration_id: str
+    domains: list[DomainStatusCard]
+    cross_domain: CrossDomainOverview
+    all_active_domains_signed: bool
+
+
+class DomainSignoffResponse(DomainSignoffStamp):
+    migration_id: str
+    display_name: str
+    superseded: bool = False
+
+
+class DomainReportSection(APIResponse):
+    control_totals: list[ControlTotal]
+    unexplained_dollars: str
+    record_counts: DomainRecordCounts
+    findings_summary: DomainFindingsSummary
+    decisions: list[ReportDecision]
+    signoff: DomainSignoffStamp | None = None
+
+
+class CrossDomainFinding(APIResponse):
+    rule_id: str
+    related_domains: list[str] = []
+    severity: str
+    tier: int
+    touches_money: bool
+    entity_table: str
+    record_ref: str
+    legacy_value: str | None = None
+    expected_value: str | None = None
+    delta_amount: str
+    message: str
+
+
+class CrossDomainDecision(APIResponse):
+    record_ref: str
+    entity_table: str
+    rule_id: str | None = None
+    related_domains: list[str] = []
+    tier: int
+    status: str
+    decision_note: str | None = None
+    reviewer_role: str | None = None
+    decided_at: str | None = None
+
+
+class CrossDomainReportSection(APIResponse):
+    findings: list[CrossDomainFinding]
+    decisions: list[CrossDomainDecision]
+
+
 class ReportPreview(APIResponse):
     summary_only: bool = False
     control_totals: ReconciliationSummary
     merge_lineage: list[ReportLineage]
     quarantined_fields_and_exceptions: ReportExceptions
+    domains: dict[str, DomainReportSection] = {}
+    cross_domain: CrossDomainReportSection | None = None
     signoff: ReportSignoff | None
     downloaded: bool
     wiped: bool

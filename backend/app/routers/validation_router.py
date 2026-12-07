@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import ValidationResponse
 from app.models.auth import User
+from app.services.domain_signoff import parse_related_domains
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.rule_engine import run_deterministic_rules, validation_summary
 from app.services.materializer import approved_projection
@@ -37,16 +38,21 @@ async def get_findings(
     migration_id: str,
     tier: Optional[int] = Query(None, description="Filter by tier (2 or 3)"),
     rule_id: Optional[str] = Query(None, description="Filter by rule ID"),
+    domain: Optional[str] = Query(None, description="Filter by domain pack name"),
     user: User = Depends(require_role(DATA_ROLES))
 ):
-    """Retrieve deterministic rule findings with optional tier and rule filtering."""
+    """Retrieve deterministic rule findings with optional tier, rule, and domain filtering."""
     conn = active_workspace(migration_id)
     step, stale = conn.execute("SELECT current_step, stale_from_step FROM migrations").fetchone()
     if stale == 4:
         raise HTTPException(409, "Re-run validation to view current findings.")
     if step < 4:
         raise HTTPException(409, "Run the Rule Engine to see tier counts.")
-    query = "SELECT finding_id, migration_id, rule_id, severity, tier, touches_money, entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at FROM validation_findings WHERE migration_id = ?"
+    query = """
+        SELECT finding_id, migration_id, rule_id, domain, related_domains, severity, tier, touches_money,
+               entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at
+        FROM validation_findings WHERE migration_id = ?
+    """
     params = [migration_id]
     
     if tier is not None:
@@ -55,6 +61,9 @@ async def get_findings(
     if rule_id is not None:
         query += " AND rule_id = ?"
         params.append(rule_id)
+    if domain is not None:
+        query += " AND (domain = ? OR related_domains LIKE ?)"
+        params.extend([domain, f'%"{domain}"%'])
         
     query += " ORDER BY tier DESC, touches_money DESC, created_at ASC"
     
@@ -65,16 +74,18 @@ async def get_findings(
             "finding_id": r[0],
             "migration_id": r[1],
             "rule_id": r[2],
-            "severity": r[3],
-            "tier": r[4],
-            "touches_money": r[5],
-            "entity_table": r[6],
-            "record_ref": r[7],
-            "legacy_value": r[8],
-            "expected_value": r[9],
-            "delta_amount": str(r[10]) if r[10] is not None else "0.00",
-            "message": r[11],
-            "created_at": str(r[12])
+            "domain": r[3] or "core",
+            "related_domains": parse_related_domains(r[4]),
+            "severity": r[5],
+            "tier": r[6],
+            "touches_money": r[7],
+            "entity_table": r[8],
+            "record_ref": r[9],
+            "legacy_value": r[10],
+            "expected_value": r[11],
+            "delta_amount": str(r[12]) if r[12] is not None else "0.00",
+            "message": r[13],
+            "created_at": str(r[14])
         })
     
     return {

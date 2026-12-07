@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -53,7 +53,7 @@ def get_export_columns(packs=None) -> dict[str, str]:
     }
 
 
-def _active_packs(conn: Any):
+def active_packs(conn: Any):
     """Return packs with staged raw_* sources or populated canonical tables in this workspace."""
     staged = {
         row[0]
@@ -72,12 +72,33 @@ def _active_packs(conn: Any):
     return active or all_registered
 
 
+_active_packs = active_packs
+
+
 FIELDS = get_fields()
 EXPORT_COLUMNS = get_export_columns()
 
 
 def _source_domains() -> dict[str, str]:
     return {spec.raw_table: pack.name for pack in ordered_packs() for spec in pack.sources}
+
+
+def _table_domains() -> dict[str, str]:
+    return {target.name: pack.name for pack in ordered_packs() for target in pack.targets}
+
+
+def _blocker_domain(blocker: dict[str, Any], raw_domains: dict[str, str], table_domains: dict[str, str]) -> str | None:
+    code = blocker.get("code")
+    if code == "REVIEW_REQUIRED":
+        return None
+    if code in {"ORPHAN_RO_LINE", "RULE_RO_003"}:
+        return "service"
+    if code == "RULE_GL_004":
+        return "accounting"
+    table = blocker.get("table")
+    if not table:
+        return None
+    return raw_domains.get(table) or table_domains.get(table)
 
 
 def records(conn: Any, query: str, parameters: Any = ()) -> list[dict[str, Any]]:
@@ -178,8 +199,8 @@ def source_money(conn: Any, migration_id: str):
     return facts, blockers, void_orders
 
 
-def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_packs=None):
-    """Collect verified, excluded, held, and orphan rows across active canonical tables."""
+def _verified_rows_with_upstream(conn: Any, migration_id: str, void_orders: set[str], active_packs_list=None):
+    """Collect verified, excluded, held, orphan, and upstream-held candidate rows."""
     excluded: dict[str, set[str]] = defaultdict(set)
     held: dict[str, set[str]] = defaultdict(set)
     for table, ref in conn.execute(
@@ -199,9 +220,12 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_pa
     ).fetchall():
         held[table].add(ref)
 
+    direct_held: dict[str, set[str]] = defaultdict(set, {t: set(refs) for t, refs in held.items()})
+    upstream_held: dict[str, set[str]] = defaultdict(set)
+    upstream_held_rows: dict[str, dict[str, dict]] = defaultdict(dict)
     package = {}
     orphan_lines = []
-    for table, column_list in get_export_columns(active_packs).items():
+    for table, column_list in get_export_columns(active_packs_list).items():
         columns = column_list.split()
         rows = records(conn, f"SELECT {', '.join(columns)} FROM {table} ORDER BY {columns[0]}")
         retained = []
@@ -214,6 +238,8 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_pa
                 if row["vin"] in excluded["vehicles"] or row["unified_customer_id"] in excluded["customers_unified"]:
                     excluded[table].add(ref)
                 elif row["vin"] in held["vehicles"] or row["unified_customer_id"] in held["customers_unified"]:
+                    if ref not in direct_held["repair_orders"] and ref not in excluded["repair_orders"]:
+                        upstream_held["repair_orders"].add(ref)
                     held[table].add(ref)
             if table == "ro_lines":
                 if ref in excluded[table] or ref in held[table]:
@@ -224,6 +250,12 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_pa
                 if parent in excluded["repair_orders"]:
                     excluded[table].add(ref)
                 elif parent in held["repair_orders"]:
+                    if (
+                        parent in upstream_held["repair_orders"]
+                        and ref not in direct_held["ro_lines"]
+                        and ref not in excluded["ro_lines"]
+                    ):
+                        upstream_held["ro_lines"].add(ref)
                     held[table].add(ref)
                 elif "repair_orders" not in package or parent not in package["repair_orders"][1]:
                     orphan_lines.append(ref)
@@ -233,6 +265,8 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_pa
                     continue
             if ref not in excluded[table] and ref not in held[table]:
                 retained.append(row)
+            elif ref in upstream_held[table]:
+                upstream_held_rows[table][ref] = row
         package[table] = (columns, {row[columns[0]]: row for row in retained})
 
     if "customers_unified" in package and "vehicles" in package:
@@ -249,6 +283,14 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_pa
                 line_sums[line["ro_id"]] += line["line_total"]
         for ref, order in package["repair_orders"][1].items():
             order["calculated_line_sum"] = line_sums[ref]
+    return package, excluded, orphan_lines, upstream_held_rows
+
+
+def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_packs=None):
+    """Collect verified, excluded, held, and orphan rows across active canonical tables."""
+    package, excluded, orphan_lines, _ = _verified_rows_with_upstream(
+        conn, migration_id, void_orders, active_packs_list=active_packs
+    )
     return package, excluded, orphan_lines
 
 
@@ -299,6 +341,16 @@ def log_void_orders(conn: Any, migration_id: str) -> None:
     )
 
 
+TOTAL_COLUMNS = (
+    "legacy_total",
+    "verified_total",
+    "approved_adjustments",
+    "explicitly_excluded_dollars",
+    "unexplained_dollars",
+    "unexplained_absolute",
+)
+
+
 @dataclass
 class Reconciliation:
     control_totals: list
@@ -307,6 +359,12 @@ class Reconciliation:
     blockers: list
     package: dict
     exclusions: list
+    active_domains: list[str] = field(default_factory=list)
+    domain_control_totals: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    domain_unexplained: dict[str, Decimal] = field(default_factory=dict)
+    domain_blockers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    domain_pending_tier3: dict[str, int] = field(default_factory=dict)
+    unsigned_domains: list[str] = field(default_factory=list)
 
     def summary(self):
         return {
@@ -314,53 +372,55 @@ class Reconciliation:
             "unexplained_dollars": str(self.unexplained_dollars),
             "tier3_pending_count": self.tier3_pending_count,
             "blockers": self.blockers,
-            "can_release": not self.blockers and self.tier3_pending_count == 0 and self.unexplained_dollars == ZERO,
+            "unsigned_domains": self.unsigned_domains,
+            "can_release": (
+                not self.blockers
+                and self.tier3_pending_count == 0
+                and self.unexplained_dollars == ZERO
+                and not self.unsigned_domains
+            ),
         }
 
 
-def reconcile(conn: Any, migration_id: str) -> Reconciliation:
-    """Reconcile source totals, verified package totals, approved adjustments, and exclusions."""
-    active_packs = _active_packs(conn)
-    legacy, blockers, void_orders = source_money(conn, migration_id)
-    package, excluded, orphans = verified_rows(conn, migration_id, void_orders, active_packs=active_packs)
-    for ref in orphans:
-        blockers.append({"code": "ORPHAN_RO_LINE", "record_ref": ref})
-    current_step, stale = conn.execute(
-        "SELECT current_step, stale_from_step FROM migrations WHERE migration_id = ?",
-        [migration_id],
-    ).fetchone()
-    if current_step < 6 or stale is not None:
-        blockers.append({"code": "REVIEW_REQUIRED"})
-
-    pending = conn.execute(
-        "SELECT COUNT(*) FROM review_queue WHERE migration_id = ? AND tier = 3 AND status = 'PENDING'",
-        [migration_id],
-    ).fetchone()[0]
-
-    control_totals_spec = get_control_totals(active_packs)
-    fields = get_fields(active_packs)
+def _verified_amounts(
+    package: dict,
+    void_orders: set[str],
+    control_totals_spec: list[ControlTotal],
+    blockers: list[dict[str, Any]],
+    service_pending: int,
+    extra_rows: dict[str, dict[str, dict]] | None = None,
+) -> dict[tuple[str, str, str], Decimal]:
+    """Sum verified control-total amounts from package rows (and optional extra_rows)."""
     verified: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
-
     cts_by_entity: dict[str, list[ControlTotal]] = defaultdict(list)
     for ct in control_totals_spec:
         if ct.entity_table != "gl_journals":
             cts_by_entity[ct.entity_table].append(ct)
 
     for table, cts in cts_by_entity.items():
-        if table not in package:
-            continue
-        for ref, row in package[table][1].items():
-            if table == "repair_orders" and ref in void_orders:
-                continue
-            if table == "repair_orders" and not pending and row["ro_total"] != row["calculated_line_sum"]:
-                blockers.append({"code": "RULE_RO_003", "record_ref": ref})
-            for ct in cts:
-                if ct.exclude_when is not None and ct.exclude_when(row):
+        sources = []
+        if table in package:
+            sources.append(package[table][1].items())
+        if extra_rows and table in extra_rows:
+            sources.append(extra_rows[table].items())
+        for items in sources:
+            for ref, row in items:
+                if table == "repair_orders" and ref in void_orders:
                     continue
-                val = row.get(ct.source_field)
-                verified[table, ref, ct.metric] += val if val is not None else ZERO
+                if (
+                    extra_rows is None
+                    and table == "repair_orders"
+                    and not service_pending
+                    and row["ro_total"] != row["calculated_line_sum"]
+                ):
+                    blockers.append({"code": "RULE_RO_003", "record_ref": ref})
+                for ct in cts:
+                    if ct.exclude_when is not None and ct.exclude_when(row):
+                        continue
+                    val = row.get(ct.source_field)
+                    verified[table, ref, ct.metric] += val if val is not None else ZERO
 
-    if "gl_journal_lines" in package and "gl_journals" in package:
+    if extra_rows is None and "gl_journal_lines" in package and "gl_journals" in package:
         gl_cts = [ct for ct in control_totals_spec if ct.entity_table == "gl_journals"]
         for line in package["gl_journal_lines"][1].values():
             journal = line["journal_entry_id"]
@@ -373,9 +433,87 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
             row["is_balanced"] = row["total_debits"] == row["total_credits"]
             if not row["is_balanced"]:
                 blockers.append({"code": "RULE_GL_004", "record_ref": ref})
+    return verified
+
+
+def _summarize_domain_totals(
+    active: list,
+    legacy: dict[tuple[str, str, str], Decimal],
+    verified: dict[tuple[str, str, str], Decimal],
+    upstream_verified: dict[tuple[str, str, str], Decimal],
+    adjustments: dict[tuple[str, str, str], Decimal],
+    excluded: dict[str, set[str]],
+) -> tuple[dict[str, list[dict[str, str]]], dict[str, Decimal]]:
+    """Compute isolated control totals and unexplained dollars per active domain pack."""
+    domain_totals: dict[str, list[dict[str, str]]] = {}
+    domain_unexplained: dict[str, Decimal] = {}
+    all_keys = sorted(legacy.keys() | verified.keys() | upstream_verified.keys() | adjustments.keys())
+    for pack in active:
+        pack_tables = {t.name for t in pack.targets}
+        pack_fields = get_fields([pack])
+        totals = {field: [ZERO] * 6 for field in pack_fields}
+        for key in all_keys:
+            table, ref, field = key
+            if table not in pack_tables or field not in totals:
+                continue
+            original = legacy.get(key, ZERO)
+            output = verified.get(key, ZERO) + upstream_verified.get(key, ZERO)
+            approved = adjustments.get(key, ZERO)
+            exclusion = original if ref in excluded[table] else ZERO
+            residual = original - output - approved - exclusion
+            for index, value in enumerate((original, output, approved, exclusion, residual, abs(residual))):
+                totals[field][index] += value
+        domain_totals[pack.name] = [
+            {"field": field, **dict(zip(TOTAL_COLUMNS, map(str, amounts)))}
+            for field, amounts in totals.items()
+        ]
+        domain_unexplained[pack.name] = sum((amounts[-1] for amounts in totals.values()), ZERO)
+    return domain_totals, domain_unexplained
+
+
+def reconcile(conn: Any, migration_id: str) -> Reconciliation:
+    """Reconcile source totals, verified package totals, approved adjustments, and exclusions."""
+    active = active_packs(conn)
+    legacy, blockers, void_orders = source_money(conn, migration_id)
+    package, excluded, orphans, upstream_held_rows = _verified_rows_with_upstream(
+        conn, migration_id, void_orders, active_packs_list=active
+    )
+    for ref in orphans:
+        blockers.append({"code": "ORPHAN_RO_LINE", "record_ref": ref})
+    current_step, stale = conn.execute(
+        "SELECT current_step, stale_from_step FROM migrations WHERE migration_id = ?",
+        [migration_id],
+    ).fetchone()
+    if current_step < 6 or stale is not None:
+        blockers.append({"code": "REVIEW_REQUIRED"})
+
+    domain_pending_tier3 = {
+        domain: count
+        for domain, count in conn.execute(
+            """
+            SELECT domain, COUNT(*) FROM review_queue
+            WHERE migration_id = ? AND tier = 3 AND status = 'PENDING'
+            GROUP BY domain
+            """,
+            [migration_id],
+        ).fetchall()
+    }
+    pending = sum(domain_pending_tier3.values())
+
+    control_totals_spec = get_control_totals(active)
+    fields = get_fields(active)
+    verified = _verified_amounts(
+        package, void_orders, control_totals_spec, blockers, domain_pending_tier3.get("service", 0)
+    )
+    upstream_verified = (
+        _verified_amounts({}, void_orders, control_totals_spec, [], 0, extra_rows=upstream_held_rows)
+        if upstream_held_rows
+        else {}
+    )
 
     adjustments: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
-    for table, ref, field, amount in conn.execute(
+    all_verified_keys = verified.keys() | upstream_verified.keys()
+    for table, ref, field_name, amount in conn.execute(
         """
         SELECT l.entity_table, l.record_ref, a.money_field, SUM(a.amount)
         FROM reconciliation_adjustments a JOIN reconciliation_ledger l USING (ledger_id)
@@ -383,13 +521,13 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
         """,
         [migration_id],
     ).fetchall():
-        if (table, ref, field) in verified:
-            adjustments[table, ref, field] = amount
+        if (table, ref, field_name) in all_verified_keys:
+            adjustments[table, ref, field_name] = amount
 
-    totals = {field: [ZERO] * 6 for field in fields}
+    totals = {field_name: [ZERO] * 6 for field_name in fields}
     exclusions = []
     for key in sorted(legacy.keys() | verified.keys() | adjustments.keys()):
-        table, ref, field = key
+        table, ref, field_name = key
         original = legacy.get(key, ZERO)
         output = verified.get(key, ZERO)
         approved = adjustments.get(key, ZERO)
@@ -399,7 +537,7 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
                 {
                     "entity_table": table,
                     "record_ref": ref,
-                    "field": field,
+                    "field": field_name,
                     "amount": str(exclusion),
                     "disposition": "VOID_EXCLUDED_FROM_REVENUE"
                     if table == "repair_orders" and ref in void_orders
@@ -408,19 +546,48 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
             )
         residual = original - output - approved - exclusion
         for index, value in enumerate((original, output, approved, exclusion, residual, abs(residual))):
-            totals[field][index] += value
+            totals[field_name][index] += value
 
-    columns = (
-        "legacy_total",
-        "verified_total",
-        "approved_adjustments",
-        "explicitly_excluded_dollars",
-        "unexplained_dollars",
-        "unexplained_absolute",
-    )
-    control_totals = [{"field": field, **dict(zip(columns, map(str, amounts)))} for field, amounts in totals.items()]
+    control_totals = [
+        {"field": field_name, **dict(zip(TOTAL_COLUMNS, map(str, amounts)))}
+        for field_name, amounts in totals.items()
+    ]
     unexplained = sum((amounts[-1] for amounts in totals.values()), ZERO)
-    return Reconciliation(control_totals, unexplained, pending, blockers, package, exclusions)
+    domain_totals, domain_unexplained = _summarize_domain_totals(
+        active, legacy, verified, upstream_verified, adjustments, excluded
+    )
+    raw_domains, table_domains = _source_domains(), _table_domains()
+    domain_blockers = {p.name: [] for p in active}
+    for blocker in blockers:
+        owner = _blocker_domain(blocker, raw_domains, table_domains)
+        if owner is None:
+            for dom in domain_blockers:
+                domain_blockers[dom].append(blocker)
+        elif owner in domain_blockers:
+            domain_blockers[owner].append(blocker)
+
+    signed = {
+        row[0]
+        for row in conn.execute(
+            "SELECT DISTINCT domain FROM domain_signoffs WHERE migration_id = ? AND NOT superseded",
+            [migration_id],
+        ).fetchall()
+    }
+    unsigned_domains = [p.name for p in active if p.name not in signed]
+    return Reconciliation(
+        control_totals=control_totals,
+        unexplained_dollars=unexplained,
+        tier3_pending_count=pending,
+        blockers=blockers,
+        package=package,
+        exclusions=exclusions,
+        active_domains=[p.name for p in active],
+        domain_control_totals=domain_totals,
+        domain_unexplained=domain_unexplained,
+        domain_blockers=domain_blockers,
+        domain_pending_tier3=domain_pending_tier3,
+        unsigned_domains=unsigned_domains,
+    )
 
 
 def financial_source_findings(conn: Any, migration_id: str):

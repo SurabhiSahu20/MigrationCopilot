@@ -10,12 +10,14 @@ import duckdb
 
 from app.domains import ordered_packs
 from app.domains.cross_domain import enrich_cross_domain_review
+from app.services.domain_signoff import parse_related_domains, supersede_dependent_domain_signoffs
 from app.services.reconciliation import log_void_orders, reconcile
 
 
 def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
     """Route all records into Tier 1 (Auto-Apply), Tier 2 (One-Click), and Tier 3 (Blocked Human Queue)."""
     packs = ordered_packs()
+    newly_routed_domains: set[str] = set()
 
     # Keep reviewed decisions and skip already-routed findings on retries.
     routed = set(
@@ -99,6 +101,11 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
                 "PENDING",
             ],
         )
+        item_domain = domain or "core"
+        if item_domain == "cross_domain":
+            newly_routed_domains.update(parse_related_domains(related_domains))
+        else:
+            newly_routed_domains.add(item_domain)
 
     # 2. ROUTE CUSTOMER DEDUPLICATION MERGES
     clusters = conn.execute(
@@ -202,6 +209,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
                 "PENDING",
             ],
         )
+        newly_routed_domains.add("core")
 
     # 3. LOG TIER 1 AUTO-APPLIED CLEAN ROWS
     clean_ro_rows = conn.execute(
@@ -230,6 +238,8 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         )
 
     log_void_orders(conn, migration_id)
+    for routed_domain in sorted(newly_routed_domains):
+        supersede_dependent_domain_signoffs(conn, migration_id, routed_domain, include_dependents=True)
 
     conn.execute(
         "UPDATE migrations SET current_step = 6, stale_from_step = NULL WHERE migration_id = ?",

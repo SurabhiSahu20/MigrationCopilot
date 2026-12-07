@@ -18,7 +18,12 @@ from app.services.export_crypto import signing_key as load_signing_key
 from app.db.duckdb_manager import find_workspace_db
 from app.models.api import ReportPreview, ReportSignoff
 from app.models.auth import User
-from app.services.reconciliation import reconcile
+from app.services.reconciliation import active_packs, reconcile
+from app.services.domain_signoff import (
+    domain_findings_summary,
+    domain_record_counts,
+    verify_domain_signoffs_for_release,
+)
 from app.services.report_generator import ATTESTATION, REPORT_JSON, REPORT_PDF, create_bundle, report_sections
 from app.services.workspace import active_workspace, package_path, publish_package, read_package
 from app.synthetic.evaluator import EvaluationUnavailable, evaluate_migration
@@ -45,9 +50,39 @@ def stamp_response(report):
     }
 
 
+def _viewer_domains(conn, migration_id: str, reconciliation, raw_domains: dict | None) -> dict:
+    if raw_domains:
+        return {
+            name: {
+                "control_totals": section.get("control_totals", []),
+                "unexplained_dollars": section.get("unexplained_dollars", "0.00"),
+                "record_counts": section.get("record_counts", {"sources": {}, "targets": {}, "total_source_rows": 0, "total_target_rows": 0}),
+                "findings_summary": section.get("findings_summary", {"tier1": 0, "tier2": 0, "tier3": 0, "info": 0, "total": 0}),
+                "decisions": [],
+                "signoff": None,
+            }
+            for name, section in raw_domains.items()
+        }
+    if conn is None or reconciliation is None:
+        return {}
+    return {
+        pack.name: {
+            "control_totals": reconciliation.domain_control_totals.get(pack.name, []),
+            "unexplained_dollars": str(reconciliation.domain_unexplained.get(pack.name, Decimal("0.00"))),
+            "record_counts": domain_record_counts(conn, pack),
+            "findings_summary": domain_findings_summary(conn, migration_id, pack),
+            "decisions": [],
+            "signoff": None,
+        }
+        for pack in active_packs(conn)
+    }
+
+
 @router.get("/api/report/{migration_id}/preview", response_model=ReportPreview, response_model_exclude_unset=True)
 async def preview(migration_id: str, user: User = Depends(get_current_user)):
     path = package_path(migration_id)
+    reconciliation = None
+    conn = None
     if path.is_file():
         report = signed_report(path)
         conn = find_workspace_db(migration_id)
@@ -64,7 +99,10 @@ async def preview(migration_id: str, user: User = Depends(get_current_user)):
                     {"code": row["code"]} for row in result["control_totals"]["blockers"]]},
                 "merge_lineage": [], "quarantined_fields_and_exceptions": {
                     "quarantined_fields": [], "decisions": [], "financial_exclusions": [], "void_order_count": 0,
-                }, "signoff": None, "downloaded": False, "wiped": result["wiped"], "summary_only": True}
+                },
+                "domains": _viewer_domains(conn, migration_id, reconciliation, result.get("domains")),
+                "cross_domain": {"findings": [], "decisions": []},
+                "signoff": None, "downloaded": False, "wiped": result["wiped"], "summary_only": True}
     return result
 
 
@@ -80,7 +118,17 @@ async def signoff(
         conn = active_workspace(migration_id)
         reconciliation = reconcile(conn, migration_id)
         if not reconciliation.summary()["can_release"]:
+            if (reconciliation.domain_pending_tier3.get("cross_domain", 0) == 0
+                    and not reconciliation.blockers
+                    and reconciliation.tier3_pending_count == 0
+                    and reconciliation.unexplained_dollars == Decimal("0.00")
+                    and reconciliation.unsigned_domains):
+                raise HTTPException(
+                    409,
+                    f"Sign off all active domains before final release ({', '.join(reconciliation.unsigned_domains)}).",
+                )
             raise HTTPException(409, "Resolve all reconciliation differences and Tier 3 blockers before sign-off.")
+        verify_domain_signoffs_for_release(conn, migration_id, reconciliation)
     try:
         configured_key("SESSION_SECRET_KEY")
         signing_key = configured_key("REPORT_SIGNING_KEY")

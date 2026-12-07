@@ -10,6 +10,7 @@ from app.auth import DATA_ROLES, require_role
 from app.models.api import ReviewDecisionResponse, ReviewQueueResponse, RoutingResponse
 from app.models.auth import User
 from app.db.duckdb_manager import find_workspace_db, list_workspaces
+from app.services.domain_signoff import parse_related_domains, supersede_dependent_domain_signoffs
 from app.services.reconciliation import reconcile, record_amounts
 from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
@@ -61,9 +62,10 @@ async def get_review_queue(
     migration_id: str,
     tier: Optional[int] = Query(None),
     status_filter: Optional[str] = Query(None, alias="status"),
+    domain: Optional[str] = Query(None),
     user: User = Depends(require_role(DATA_ROLES))
 ):
-    """Retrieve items in the review queue with optional tier and status filters."""
+    """Retrieve items in the review queue with optional tier, status, and domain filters."""
     conn = active_workspace(migration_id)
 
     auto_applied = conn.execute("""
@@ -75,7 +77,7 @@ async def get_review_queue(
 
     query = """
         SELECT 
-            review_id, migration_id, tier, item_type, entity_table,
+            review_id, migration_id, tier, item_type, domain, related_domains, entity_table,
             record_ref, rule_id, touches_money, legacy_payload_json,
             proposed_payload_json, dollar_delta, status, reviewer_id,
             reviewer_role, decision, decision_note, decided_at
@@ -91,6 +93,9 @@ async def get_review_queue(
         params.append(status_filter)
     else:
         query += " AND status <> 'SUPERSEDED'"
+    if domain:
+        query += " AND (domain = ? OR related_domains LIKE ?)"
+        params.extend([domain, f'%"{domain}"%'])
         
     query += " ORDER BY tier DESC, touches_money DESC, dollar_delta DESC"
     
@@ -102,19 +107,21 @@ async def get_review_queue(
             "migration_id": r[1],
             "tier": r[2],
             "item_type": r[3],
-            "entity_table": r[4],
-            "record_ref": r[5],
-            "rule_id": r[6],
-            "touches_money": r[7],
-            "legacy_payload": json.loads(r[8]),
-            "proposed_payload": json.loads(r[9]),
-            "dollar_delta": str(r[10]) if r[10] is not None else "0.00",
-            "status": r[11],
-            "reviewer_id": r[12],
-            "reviewer_role": r[13],
-            "decision": r[14],
-            "decision_note": r[15],
-            "decided_at": str(r[16]) if r[16] else None
+            "domain": r[4] or "core",
+            "related_domains": parse_related_domains(r[5]),
+            "entity_table": r[6],
+            "record_ref": r[7],
+            "rule_id": r[8],
+            "touches_money": r[9],
+            "legacy_payload": json.loads(r[10]),
+            "proposed_payload": json.loads(r[11]),
+            "dollar_delta": str(r[12]) if r[12] is not None else "0.00",
+            "status": r[13],
+            "reviewer_id": r[14],
+            "reviewer_role": r[15],
+            "decision": r[16],
+            "decision_note": r[17],
+            "decided_at": str(r[18]) if r[18] else None
         })
         
     reconciliation = reconcile(conn, migration_id)
@@ -187,14 +194,14 @@ async def decide_review_item(
 def apply_review(conn, migration_id, review_id, req, user):
     require_writable_workspace(conn, migration_id)
     item = conn.execute("""
-        SELECT tier, item_type, entity_table, record_ref, rule_id, touches_money,
+        SELECT tier, item_type, domain, related_domains, entity_table, record_ref, rule_id, touches_money,
                dollar_delta, status, proposed_payload_json
         FROM review_queue WHERE review_id = ? AND migration_id = ?
     """, [review_id, migration_id]).fetchone()
     if not item:
         raise HTTPException(404, "Review item not found.")
 
-    tier, item_type, table, ref, rule, touches_money, _, state, proposal = item
+    tier, item_type, item_domain, related_domains, table, ref, rule, touches_money, _, state, proposal = item
     if (touches_money or tier == 3) and user.role not in ("controller", "admin"):
         raise HTTPException(403, "Requires Dealership Controller approval (RULE_MONEY_007).")
     if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 6:
@@ -238,6 +245,13 @@ def apply_review(conn, migration_id, review_id, req, user):
                 decision_note = ?, decided_at = CURRENT_TIMESTAMP
             WHERE review_id = ? AND migration_id = ?
         """, [req.decision, user.user_id, user.role, req.decision, note, review_id, migration_id])
+        supersede_dependent_domain_signoffs(
+            conn,
+            migration_id,
+            item_domain or "core",
+            include_dependents=(req.decision == "REJECTED" or action == "APPROVED_WITH_ADJUSTMENT"),
+            related_domains=parse_related_domains(related_domains),
+        )
         conn.commit()
     except Exception:
         conn.rollback()

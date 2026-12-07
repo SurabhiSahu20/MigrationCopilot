@@ -14,20 +14,29 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 from cryptography.exceptions import InvalidSignature
+from app.services.domain_signoff import (
+    active_domain_signoffs,
+    canonical_json,
+    compute_domain_manifest_sha256,
+    cross_domain_report_section,
+    domain_report_section,
+)
 from app.services.export_crypto import signing_key, verification_key
 from app.services.materializer import get_decimal_fields, get_money_fields
-from app.services.reconciliation import get_export_columns, records
+from app.services.reconciliation import active_packs, get_export_columns, records
 from app.services.reviewer_assist import reconciliation_narrative
 from app.services.operational_metrics import workflow_metrics
 
 REPORT_JSON = "reconciliation_report.json"
 REPORT_PDF = "reconciliation_report.pdf"
-SIGNED_SECTIONS = ("control_totals", "merge_lineage", "quarantined_fields_and_exceptions")
+SIGNED_SECTIONS = (
+    "control_totals",
+    "merge_lineage",
+    "quarantined_fields_and_exceptions",
+    "domains",
+    "cross_domain",
+)
 ATTESTATION = "I certify all financial exceptions have been reviewed."
-
-
-def canonical_json(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
 
 
 def manifest_hash(csv_files, report):
@@ -37,6 +46,28 @@ def manifest_hash(csv_files, report):
         digest.update(csv_files[name])
     digest.update(canonical_json({key: report[key] for key in SIGNED_SECTIONS}))
     return digest.hexdigest()
+
+
+def _valid_domain_sections(report: dict) -> bool:
+    domains = report.get("domains")
+    cross_domain = report.get("cross_domain")
+    if not isinstance(domains, dict) or not isinstance(cross_domain, dict):
+        return False
+    if not {"findings", "decisions"} <= set(cross_domain):
+        return False
+    for section in domains.values():
+        if not isinstance(section, dict):
+            return False
+        if not {"control_totals", "record_counts", "findings_summary", "decisions", "signoff"} <= set(section):
+            return False
+        stamp = section.get("signoff")
+        if not isinstance(stamp, dict):
+            return False
+        if not {"domain_manifest_sha256", "signed_by_user", "signed_by_role", "signed_at_utc"} <= set(stamp):
+            return False
+        if compute_domain_manifest_sha256(section) != stamp["domain_manifest_sha256"]:
+            return False
+    return True
 
 
 def verify_bundle(archive, public_key):
@@ -53,6 +84,8 @@ def verify_bundle(archive, public_key):
             return False
         csv_files = {name.rsplit("/", 1)[-1]: bundle.read(name) for name in csv_members}
         report = json.loads(bundle.read(REPORT_JSON))
+        if not all(key in report for key in SIGNED_SECTIONS) or not _valid_domain_sections(report):
+            return False
         stamp = report["signoff"]
         digest = manifest_hash(csv_files, report)
         pdf_hash = hashlib.sha256(bundle.read(REPORT_PDF)).hexdigest()
@@ -89,6 +122,11 @@ def report_sections(conn, migration_id, reconciliation):
     """, [migration_id])
     for column in quarantine:
         column["fill_rate"] = round(1 - column.pop("null_rate"), 4)
+    signoffs = active_domain_signoffs(conn, migration_id)
+    domains_payload = {
+        pack.name: domain_report_section(conn, migration_id, pack, reconciliation, signoff=signoffs.get(pack.name))
+        for pack in active_packs(conn)
+    }
     return {
         "control_totals": reconciliation.summary(),
         "merge_lineage": records(conn, """
@@ -119,6 +157,8 @@ def report_sections(conn, migration_id, reconciliation):
                 WHERE migration_id = ? AND NOT superseded AND action = 'VOID_EXCLUDED_FROM_REVENUE'
             """, [migration_id]).fetchone()[0],
         },
+        "domains": domains_payload,
+        "cross_domain": cross_domain_report_section(conn, migration_id),
     }
 
 
@@ -207,6 +247,25 @@ def render_pdf(report):
     section("Controller review", ["Record", "Rule", "State", "Decision note"],
             [[r[k] for k in ("record_ref", "rule_id", "status", "decision_note")] for r in exceptions["decisions"]],
             [125, 105, 79, 227])
+    domain_rows = [
+        [
+            dom,
+            sec.get("record_counts", {}).get("total_source_rows", 0),
+            sec.get("record_counts", {}).get("total_target_rows", 0),
+            sec.get("unexplained_dollars", "0.00"),
+            f'{(sec.get("signoff") or {}).get("signed_by_user", "UNSIGNED")} ({(sec.get("signoff") or {}).get("signed_by_role", "-")})',
+            (sec.get("signoff") or {}).get("signed_at_utc", "-"),
+        ]
+        for dom, sec in report.get("domains", {}).items()
+    ]
+    section("Domain sign-offs", ["Domain", "Source rows", "Target rows", "Unexplained", "Signed by", "Signed at"],
+            domain_rows, [90, 62, 62, 74, 118, 130], numeric_columns=(1, 2, 3))
+    cross_rows = [
+        [r[k] for k in ("rule_id", "severity", "tier", "entity_table", "record_ref", "delta_amount")]
+        for r in report.get("cross_domain", {}).get("findings", [])
+    ]
+    section("Cross-domain checks", ["Rule", "Severity", "Tier", "Entity", "Record", "Delta"],
+            cross_rows, [86, 66, 36, 102, 166, 80], numeric_columns=(2, 5))
     section("4. Controller signed and verified", ["Attestation", "Value"], [
         ["Signed by", f'{stamp["controller_name"]} ({stamp["signed_by_user"]}, {stamp["signed_by_role"]})'],
         ["Signed at (UTC)", stamp["signed_at_utc"]],

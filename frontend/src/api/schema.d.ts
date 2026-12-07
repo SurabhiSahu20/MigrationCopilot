@@ -132,6 +132,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/domains/{migration_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Domains
+         * @description Return per-pack row counts, findings by tier, control totals, and sign-off status.
+         */
+        get: operations["list_domains_api_domains__migration_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/domains/{migration_id}/{domain}/signoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signoff Domain
+         * @description Sign off one domain pack if the user role is authorized and the domain has no blockers.
+         */
+        post: operations["signoff_domain_api_domains__migration_id___domain__signoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/evaluate/{migration_id}": {
         parameters: {
             query?: never;
@@ -349,7 +389,7 @@ export interface paths {
         };
         /**
          * Get Review Queue
-         * @description Retrieve items in the review queue with optional tier and status filters.
+         * @description Retrieve items in the review queue with optional tier, status, and domain filters.
          */
         get: operations["get_review_queue_api_review__migration_id__queue_get"];
         put?: never;
@@ -460,7 +500,7 @@ export interface paths {
         };
         /**
          * Get Findings
-         * @description Retrieve deterministic rule findings with optional tier and rule filtering.
+         * @description Retrieve deterministic rule findings with optional tier, rule, and domain filtering.
          */
         get: operations["get_findings_api_validation__migration_id__findings_get"];
         put?: never;
@@ -588,6 +628,96 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CrossDomainCounts */
+        CrossDomainCounts: {
+            /** Info */
+            info: number;
+            /** Tier2 */
+            tier2: number;
+            /** Tier3 */
+            tier3: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CrossDomainDecision */
+        CrossDomainDecision: {
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decision Note */
+            decision_note?: string | null;
+            /** Entity Table */
+            entity_table: string;
+            /** Record Ref */
+            record_ref: string;
+            /**
+             * Related Domains
+             * @default []
+             */
+            related_domains: string[];
+            /** Reviewer Role */
+            reviewer_role?: string | null;
+            /** Rule Id */
+            rule_id?: string | null;
+            /** Status */
+            status: string;
+            /** Tier */
+            tier: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CrossDomainFinding */
+        CrossDomainFinding: {
+            /** Delta Amount */
+            delta_amount: string;
+            /** Entity Table */
+            entity_table: string;
+            /** Expected Value */
+            expected_value?: string | null;
+            /** Legacy Value */
+            legacy_value?: string | null;
+            /** Message */
+            message: string;
+            /** Record Ref */
+            record_ref: string;
+            /**
+             * Related Domains
+             * @default []
+             */
+            related_domains: string[];
+            /** Rule Id */
+            rule_id: string;
+            /** Severity */
+            severity: string;
+            /** Tier */
+            tier: number;
+            /** Touches Money */
+            touches_money: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CrossDomainOverview */
+        CrossDomainOverview: {
+            /** Can Release */
+            can_release: boolean;
+            findings_by_tier: components["schemas"]["CrossDomainCounts"];
+            /** Findings Count */
+            findings_count: number;
+            /** Pending Tier3 */
+            pending_tier3: number;
+            /** Skipped Count */
+            skipped_count: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CrossDomainReportSection */
+        CrossDomainReportSection: {
+            /** Decisions */
+            decisions: components["schemas"]["CrossDomainDecision"][];
+            /** Findings */
+            findings: components["schemas"]["CrossDomainFinding"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** DecideRequest */
         DecideRequest: {
             /** Account Code */
@@ -680,6 +810,153 @@ export interface components {
             total_source_records: number;
             /** Total Unified Customers */
             total_unified_customers: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainFindingsSummary */
+        DomainFindingsSummary: {
+            /**
+             * Info
+             * @default 0
+             */
+            info: number;
+            /** Tier1 */
+            tier1: number;
+            /** Tier2 */
+            tier2: number;
+            /** Tier3 */
+            tier3: number;
+            /** Total */
+            total: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainRecordCounts */
+        DomainRecordCounts: {
+            /** Sources */
+            sources: {
+                [key: string]: number;
+            };
+            /** Targets */
+            targets: {
+                [key: string]: number;
+            };
+            /** Total Source Rows */
+            total_source_rows: number;
+            /** Total Target Rows */
+            total_target_rows: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainReportSection */
+        DomainReportSection: {
+            /** Control Totals */
+            control_totals: components["schemas"]["ControlTotal"][];
+            /** Decisions */
+            decisions: components["schemas"]["ReportDecision"][];
+            findings_summary: components["schemas"]["DomainFindingsSummary"];
+            record_counts: components["schemas"]["DomainRecordCounts"];
+            signoff?: components["schemas"]["DomainSignoffStamp"] | null;
+            /** Unexplained Dollars */
+            unexplained_dollars: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainSignoffRequest */
+        DomainSignoffRequest: {
+            /**
+             * Attested
+             * @default true
+             * @constant
+             */
+            attested: true;
+            /** Signer Name */
+            signer_name?: string | null;
+        };
+        /** DomainSignoffResponse */
+        DomainSignoffResponse: {
+            /** Display Name */
+            display_name: string;
+            /** Domain */
+            domain: string;
+            /** Domain Manifest Sha256 */
+            domain_manifest_sha256: string;
+            /** Migration Id */
+            migration_id: string;
+            /** Signed At Utc */
+            signed_at_utc: string;
+            /** Signed By Role */
+            signed_by_role: string;
+            /** Signed By User */
+            signed_by_user: string;
+            /**
+             * Superseded
+             * @default false
+             */
+            superseded: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainSignoffStamp */
+        DomainSignoffStamp: {
+            /** Domain */
+            domain: string;
+            /** Domain Manifest Sha256 */
+            domain_manifest_sha256: string;
+            /** Signed At Utc */
+            signed_at_utc: string;
+            /** Signed By Role */
+            signed_by_role: string;
+            /** Signed By User */
+            signed_by_user: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainStatusCard */
+        DomainStatusCard: {
+            /** Active */
+            active: boolean;
+            /** Blockers */
+            blockers: components["schemas"]["ControlBlocker"][];
+            /** Can Sign */
+            can_sign: boolean;
+            /** Can User Sign */
+            can_user_sign: boolean;
+            /** Control Totals */
+            control_totals: components["schemas"]["ControlTotal"][];
+            /** Depends On */
+            depends_on: string[];
+            /** Depth */
+            depth: string;
+            /** Display Name */
+            display_name: string;
+            findings_by_tier: components["schemas"]["DomainFindingsSummary"];
+            /** Name */
+            name: string;
+            /** Pending Tier3 */
+            pending_tier3: number;
+            record_counts: components["schemas"]["DomainRecordCounts"];
+            /** Rows Loaded */
+            rows_loaded: number;
+            /** Signed */
+            signed: boolean;
+            signoff?: components["schemas"]["DomainSignoffStamp"] | null;
+            /** Signoff Roles */
+            signoff_roles: string[];
+            /** Unexplained Dollars */
+            unexplained_dollars: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainsOverviewResponse */
+        DomainsOverviewResponse: {
+            /** All Active Domains Signed */
+            all_active_domains_signed: boolean;
+            cross_domain: components["schemas"]["CrossDomainOverview"];
+            /** Domains */
+            domains: components["schemas"]["DomainStatusCard"][];
+            /** Migration Id */
+            migration_id: string;
         } & {
             [key: string]: unknown;
         };
@@ -1047,6 +1324,11 @@ export interface components {
             tier3_pending_count: number;
             /** Unexplained Dollars */
             unexplained_dollars: string;
+            /**
+             * Unsigned Domains
+             * @default []
+             */
+            unsigned_domains: string[];
         } & {
             [key: string]: unknown;
         };
@@ -1100,6 +1382,14 @@ export interface components {
         /** ReportPreview */
         ReportPreview: {
             control_totals: components["schemas"]["ReconciliationSummary"];
+            cross_domain?: components["schemas"]["CrossDomainReportSection"] | null;
+            /**
+             * Domains
+             * @default {}
+             */
+            domains: {
+                [key: string]: components["schemas"]["DomainReportSection"];
+            };
             /** Downloaded */
             downloaded: boolean;
             /** Merge Lineage */
@@ -1233,6 +1523,11 @@ export interface components {
             decision_note: string | null;
             /** Dollar Delta */
             dollar_delta: string;
+            /**
+             * Domain
+             * @default core
+             */
+            domain: string;
             /** Entity Table */
             entity_table: string;
             /** Item Type */
@@ -1249,6 +1544,11 @@ export interface components {
             };
             /** Record Ref */
             record_ref: string;
+            /**
+             * Related Domains
+             * @default []
+             */
+            related_domains: string[];
             /** Review Id */
             review_id: string;
             /** Reviewer Id */
@@ -1386,6 +1686,11 @@ export interface components {
             created_at?: string | null;
             /** Delta Amount */
             delta_amount: string;
+            /**
+             * Domain
+             * @default core
+             */
+            domain: string;
             /** Entity Table */
             entity_table: string;
             /** Expected Value */
@@ -1400,6 +1705,11 @@ export interface components {
             migration_id: string;
             /** Record Ref */
             record_ref: string;
+            /**
+             * Related Domains
+             * @default []
+             */
+            related_domains: string[];
             /** Rule Id */
             rule_id: string;
             /** Severity */
@@ -1644,6 +1954,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DedupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_domains_api_domains__migration_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainsOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signoff_domain_api_domains__migration_id___domain__signoff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DomainSignoffRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainSignoffResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2021,6 +2398,7 @@ export interface operations {
             query?: {
                 tier?: number | null;
                 status?: string | null;
+                domain?: string | null;
             };
             header?: never;
             path: {
@@ -2208,6 +2586,8 @@ export interface operations {
                 tier?: number | null;
                 /** @description Filter by rule ID */
                 rule_id?: string | null;
+                /** @description Filter by domain pack name */
+                domain?: string | null;
             };
             header?: never;
             path: {

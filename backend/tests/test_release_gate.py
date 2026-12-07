@@ -66,6 +66,15 @@ def decide_tier3(client, migration_id, conn, *, correct_gl=False):
         assert response.status_code == 200, response.text
 
 
+def sign_active_domains(client, migration_id):
+    overview = client.get(f"/api/domains/{migration_id}")
+    assert overview.status_code == 200, overview.text
+    for domain in overview.json()["domains"]:
+        if domain["active"]:
+            resp = client.post(f'/api/domains/{migration_id}/{domain["name"]}/signoff', json={"attested": True})
+            assert resp.status_code == 200, resp.text
+
+
 def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     client, mid, conn = migration
     run_pipeline(client, mid)
@@ -98,7 +107,13 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
         WHERE l.record_ref = ? AND a.money_field = 'gl_credits'
     """, [penny["record_ref"]]).fetchone() == (Decimal("-0.01"),)
     summary = client.get(preview).json()["control_totals"]
+    assert not summary["can_release"]
+    assert set(summary["unsigned_domains"]) == {"core", "service", "accounting"}
+    assert client.post(sign, json=SIGNOFF).status_code == 409
+    sign_active_domains(client, mid)
+    summary = client.get(preview).json()["control_totals"]
     assert summary["can_release"]
+    assert summary["unsigned_domains"] == []
     assert summary["unexplained_dollars"] == "0.00"
     totals = {row["field"]: row for row in summary["control_totals"]}
     assert len(totals) == 6
@@ -269,6 +284,7 @@ def test_signoff_rejects_missing_or_default_key(migration, monkeypatch, key_name
             assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
         run_pipeline(client, mid)
         decide_tier3(client, mid, conn)
+        sign_active_domains(client, mid)
     monkeypatch.setattr(settings, key_name, value)
     response = client.post(f"/api/export/{mid}/signoff", json=SIGNOFF)
     assert response.status_code == 503

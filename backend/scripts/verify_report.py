@@ -23,7 +23,7 @@ def main():
         parser.error("set REPORT_VERIFY_KEY or supply an environment file containing it")
     try:
         if verify_bundle(options.archive, key):
-            print("Verified: STAR CSVs, reconciliation report, PDF, and sign-off.")
+            print("Verified: STAR CSVs, per-domain and cross-domain sections, reconciliation report, PDF, and sign-off.")
             return 0
     except (BadZipFile, OSError, KeyError, TypeError, ValueError):
         pass

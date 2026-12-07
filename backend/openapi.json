@@ -171,6 +171,248 @@
         "title": "ControlTotal",
         "type": "object"
       },
+      "CrossDomainCounts": {
+        "additionalProperties": true,
+        "properties": {
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "tier2": {
+            "title": "Tier2",
+            "type": "integer"
+          },
+          "tier3": {
+            "title": "Tier3",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tier2",
+          "tier3",
+          "info"
+        ],
+        "title": "CrossDomainCounts",
+        "type": "object"
+      },
+      "CrossDomainDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "related_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Domains",
+            "type": "array"
+          },
+          "reviewer_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Role"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record_ref",
+          "entity_table",
+          "tier",
+          "status"
+        ],
+        "title": "CrossDomainDecision",
+        "type": "object"
+      },
+      "CrossDomainFinding": {
+        "additionalProperties": true,
+        "properties": {
+          "delta_amount": {
+            "title": "Delta Amount",
+            "type": "string"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "expected_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Value"
+          },
+          "legacy_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Value"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "related_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Domains",
+            "type": "array"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "integer"
+          },
+          "touches_money": {
+            "title": "Touches Money",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rule_id",
+          "severity",
+          "tier",
+          "touches_money",
+          "entity_table",
+          "record_ref",
+          "delta_amount",
+          "message"
+        ],
+        "title": "CrossDomainFinding",
+        "type": "object"
+      },
+      "CrossDomainOverview": {
+        "additionalProperties": true,
+        "properties": {
+          "can_release": {
+            "title": "Can Release",
+            "type": "boolean"
+          },
+          "findings_by_tier": {
+            "$ref": "#/components/schemas/CrossDomainCounts"
+          },
+          "findings_count": {
+            "title": "Findings Count",
+            "type": "integer"
+          },
+          "pending_tier3": {
+            "title": "Pending Tier3",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "findings_by_tier",
+          "findings_count",
+          "skipped_count",
+          "pending_tier3",
+          "can_release"
+        ],
+        "title": "CrossDomainOverview",
+        "type": "object"
+      },
+      "CrossDomainReportSection": {
+        "additionalProperties": true,
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/CrossDomainDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CrossDomainFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "findings",
+          "decisions"
+        ],
+        "title": "CrossDomainReportSection",
+        "type": "object"
+      },
       "DecideRequest": {
         "properties": {
           "account_code": {
@@ -443,6 +685,371 @@
           "post_unlinked_open_ros"
         ],
         "title": "DedupResponse",
+        "type": "object"
+      },
+      "DomainFindingsSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "info": {
+            "default": 0,
+            "title": "Info",
+            "type": "integer"
+          },
+          "tier1": {
+            "title": "Tier1",
+            "type": "integer"
+          },
+          "tier2": {
+            "title": "Tier2",
+            "type": "integer"
+          },
+          "tier3": {
+            "title": "Tier3",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tier1",
+          "tier2",
+          "tier3",
+          "total"
+        ],
+        "title": "DomainFindingsSummary",
+        "type": "object"
+      },
+      "DomainRecordCounts": {
+        "additionalProperties": true,
+        "properties": {
+          "sources": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Sources",
+            "type": "object"
+          },
+          "targets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Targets",
+            "type": "object"
+          },
+          "total_source_rows": {
+            "title": "Total Source Rows",
+            "type": "integer"
+          },
+          "total_target_rows": {
+            "title": "Total Target Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sources",
+          "targets",
+          "total_source_rows",
+          "total_target_rows"
+        ],
+        "title": "DomainRecordCounts",
+        "type": "object"
+      },
+      "DomainReportSection": {
+        "additionalProperties": true,
+        "properties": {
+          "control_totals": {
+            "items": {
+              "$ref": "#/components/schemas/ControlTotal"
+            },
+            "title": "Control Totals",
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "findings_summary": {
+            "$ref": "#/components/schemas/DomainFindingsSummary"
+          },
+          "record_counts": {
+            "$ref": "#/components/schemas/DomainRecordCounts"
+          },
+          "signoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainSignoffStamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_totals",
+          "unexplained_dollars",
+          "record_counts",
+          "findings_summary",
+          "decisions"
+        ],
+        "title": "DomainReportSection",
+        "type": "object"
+      },
+      "DomainSignoffRequest": {
+        "properties": {
+          "attested": {
+            "const": true,
+            "default": true,
+            "title": "Attested",
+            "type": "boolean"
+          },
+          "signer_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Name"
+          }
+        },
+        "title": "DomainSignoffRequest",
+        "type": "object"
+      },
+      "DomainSignoffResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_manifest_sha256": {
+            "title": "Domain Manifest Sha256",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "signed_at_utc": {
+            "title": "Signed At Utc",
+            "type": "string"
+          },
+          "signed_by_role": {
+            "title": "Signed By Role",
+            "type": "string"
+          },
+          "signed_by_user": {
+            "title": "Signed By User",
+            "type": "string"
+          },
+          "superseded": {
+            "default": false,
+            "title": "Superseded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain",
+          "signed_by_user",
+          "signed_by_role",
+          "domain_manifest_sha256",
+          "signed_at_utc",
+          "migration_id",
+          "display_name"
+        ],
+        "title": "DomainSignoffResponse",
+        "type": "object"
+      },
+      "DomainSignoffStamp": {
+        "additionalProperties": true,
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_manifest_sha256": {
+            "title": "Domain Manifest Sha256",
+            "type": "string"
+          },
+          "signed_at_utc": {
+            "title": "Signed At Utc",
+            "type": "string"
+          },
+          "signed_by_role": {
+            "title": "Signed By Role",
+            "type": "string"
+          },
+          "signed_by_user": {
+            "title": "Signed By User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "signed_by_user",
+          "signed_by_role",
+          "domain_manifest_sha256",
+          "signed_at_utc"
+        ],
+        "title": "DomainSignoffStamp",
+        "type": "object"
+      },
+      "DomainStatusCard": {
+        "additionalProperties": true,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/ControlBlocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "can_sign": {
+            "title": "Can Sign",
+            "type": "boolean"
+          },
+          "can_user_sign": {
+            "title": "Can User Sign",
+            "type": "boolean"
+          },
+          "control_totals": {
+            "items": {
+              "$ref": "#/components/schemas/ControlTotal"
+            },
+            "title": "Control Totals",
+            "type": "array"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "findings_by_tier": {
+            "$ref": "#/components/schemas/DomainFindingsSummary"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pending_tier3": {
+            "title": "Pending Tier3",
+            "type": "integer"
+          },
+          "record_counts": {
+            "$ref": "#/components/schemas/DomainRecordCounts"
+          },
+          "rows_loaded": {
+            "title": "Rows Loaded",
+            "type": "integer"
+          },
+          "signed": {
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "signoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainSignoffStamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signoff_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Signoff Roles",
+            "type": "array"
+          },
+          "unexplained_dollars": {
+            "title": "Unexplained Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "depth",
+          "depends_on",
+          "active",
+          "signoff_roles",
+          "can_user_sign",
+          "rows_loaded",
+          "record_counts",
+          "findings_by_tier",
+          "pending_tier3",
+          "control_totals",
+          "unexplained_dollars",
+          "blockers",
+          "can_sign",
+          "signed"
+        ],
+        "title": "DomainStatusCard",
+        "type": "object"
+      },
+      "DomainsOverviewResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "all_active_domains_signed": {
+            "title": "All Active Domains Signed",
+            "type": "boolean"
+          },
+          "cross_domain": {
+            "$ref": "#/components/schemas/CrossDomainOverview"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainStatusCard"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "migration_id",
+          "domains",
+          "cross_domain",
+          "all_active_domains_signed"
+        ],
+        "title": "DomainsOverviewResponse",
         "type": "object"
       },
       "EvaluationControl": {
@@ -1477,6 +2084,14 @@
           "unexplained_dollars": {
             "title": "Unexplained Dollars",
             "type": "string"
+          },
+          "unsigned_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unsigned Domains",
+            "type": "array"
           }
         },
         "required": [
@@ -1630,6 +2245,24 @@
         "properties": {
           "control_totals": {
             "$ref": "#/components/schemas/ReconciliationSummary"
+          },
+          "cross_domain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrossDomainReportSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domains": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DomainReportSection"
+            },
+            "default": {},
+            "title": "Domains",
+            "type": "object"
           },
           "downloaded": {
             "title": "Downloaded",
@@ -1999,6 +2632,11 @@
             "title": "Dollar Delta",
             "type": "string"
           },
+          "domain": {
+            "default": "core",
+            "title": "Domain",
+            "type": "string"
+          },
           "entity_table": {
             "title": "Entity Table",
             "type": "string"
@@ -2024,6 +2662,14 @@
           "record_ref": {
             "title": "Record Ref",
             "type": "string"
+          },
+          "related_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Domains",
+            "type": "array"
           },
           "review_id": {
             "title": "Review Id",
@@ -2403,6 +3049,11 @@
             "title": "Delta Amount",
             "type": "string"
           },
+          "domain": {
+            "default": "core",
+            "title": "Domain",
+            "type": "string"
+          },
           "entity_table": {
             "title": "Entity Table",
             "type": "string"
@@ -2444,6 +3095,14 @@
           "record_ref": {
             "title": "Record Ref",
             "type": "string"
+          },
+          "related_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Domains",
+            "type": "array"
           },
           "rule_id": {
             "title": "Rule Id",
@@ -2841,6 +3500,118 @@
         "summary": "Run Dedup",
         "tags": [
           "Deduplication"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}": {
+      "get": {
+        "description": "Return per-pack row counts, findings by tier, control totals, and sign-off status.",
+        "operationId": "list_domains_api_domains__migration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainsOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Domains",
+        "tags": [
+          "Domains"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}/{domain}/signoff": {
+      "post": {
+        "description": "Sign off one domain pack if the user role is authorized and the domain has no blockers.",
+        "operationId": "signoff_domain_api_domains__migration_id___domain__signoff_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "title": "Domain",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DomainSignoffRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainSignoffResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signoff Domain",
+        "tags": [
+          "Domains"
         ]
       }
     },
@@ -3392,7 +4163,7 @@
     },
     "/api/review/{migration_id}/queue": {
       "get": {
-        "description": "Retrieve items in the review queue with optional tier and status filters.",
+        "description": "Retrieve items in the review queue with optional tier, status, and domain filters.",
         "operationId": "get_review_queue_api_review__migration_id__queue_get",
         "parameters": [
           {
@@ -3434,6 +4205,22 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
             }
           }
         ],
@@ -3684,7 +4471,7 @@
     },
     "/api/validation/{migration_id}/findings": {
       "get": {
-        "description": "Retrieve deterministic rule findings with optional tier and rule filtering.",
+        "description": "Retrieve deterministic rule findings with optional tier, rule, and domain filtering.",
         "operationId": "get_findings_api_validation__migration_id__findings_get",
         "parameters": [
           {
@@ -3730,6 +4517,24 @@
               ],
               "description": "Filter by rule ID",
               "title": "Rule Id"
+            }
+          },
+          {
+            "description": "Filter by domain pack name",
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by domain pack name",
+              "title": "Domain"
             }
           }
         ],
