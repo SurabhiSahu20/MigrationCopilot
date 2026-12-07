@@ -1,0 +1,52 @@
+sources:
+  raw_customers_sales:
+    id_headers: [CUSTNO, CUSTOMERID, SLSCUSTID, SVCCUSTNO, ACCTCUSTID]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+    exclude_if_present: [SVCCUSTNO, ACCTCUSTID]
+  raw_customers_service:
+    id_headers: [SVCCUSTNO]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+  raw_customers_accounting:
+    id_headers: [ACCTCUSTID]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+  raw_vehicles:
+    id_headers: [VIN, VINNUMBER, VINREF, VHID17]
+    required_any: [MODYR, MODELYEAR, YR, VEHMK, MAKE, MK, MILEAGE, ODOM]
+
+aliases:
+  unified_customer_id: [cust no, customer number, owner ref, owner]
+  first_name: [given name, firstname, fname, cust nm, full name]
+  last_name: [surname, family name, lname]
+  customer_deposit: [deposit amt, deposit balance]
+  balance_due: [amount owed, ar bal, receivable balance]
+  phone: [hphone, contact number, telephone, mobile]
+  email: [e mail, contact mail]
+  address: [street, addr1, mailing address]
+  model_year: [yr, mod yr, vehicle year]
+  make: [mk, veh mk]
+  model: [mdl, veh mdl]
+  current_odometer: [mileage, odo last, odom]
+  vin: [vehicle identification, vin number, vin ref]
+
+pii_headers:
+  first_name: [first_name, fname, cst_fname, full_nm, custnm, cust_nm, name]
+  last_name: [last_name, lname, cst_lname]
+  email: [email, email_addr, contact_mail, mail]
+  phone: [phone, ph_num, phone_num, mobile, mobile_no, ph_]
+  address: [address, str_addr, mailing_addr, billing_street, street, addr]
+  vin: [vin, vh_id_17, vin_ref, vin_number, vin_17]
+
+expansions:
+  amt: amount
+  bal: balance
+  cd: code
+  cst: customer
+  cust: customer
+  nm: name
+  no: number
+  num: number
+  odo: odometer
+  ph: phone
+  ref: reference
+  veh: vehicle
+  yr: year

@@ -14,7 +14,8 @@ from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 from openpyxl.utils.exceptions import InvalidFileException
 
-from app.services.materializer import SOURCE_TARGETS
+from app.domains import ordered_packs
+from app.services.materializer import get_source_targets
 from app.services.upload_limits import MAX_CELL_CHARS, MAX_COLUMNS, MAX_FILE_BYTES, MAX_ROWS
 
 # Normalize header spelling only. File names never influence classification.
@@ -22,32 +23,30 @@ def header_key(value):
     return re.sub("[^A-Z0-9]", "", str(value).upper())
 
 
-CUSTOMER_NAMES = {"CUSTNM", "CSTFNAME", "FIRSTNAME", "FULLNM"}
-CUSTOMER_IDS = {"CUSTNO", "CUSTOMERID", "SLSCUSTID", "SVCCUSTNO", "ACCTCUSTID"}
-RO_IDS = {"RONO", "RONUM", "RONUMBER", "RO"}
-VINS = {"VIN", "VINNUMBER", "VINREF", "VHID17"}
+def _matches_source_vocab(fields: set[str], rule: dict) -> bool:
+    id_headers = {header_key(h) for h in rule.get("id_headers", ())}
+    if id_headers and not (fields & id_headers):
+        return False
+    required_any = {header_key(h) for h in rule.get("required_any", ())}
+    if required_any and not (fields & required_any):
+        return False
+    for group in rule.get("required_all_groups", ()):
+        if not (fields & {header_key(h) for h in group}):
+            return False
+    excluded = {header_key(h) for h in rule.get("exclude_if_present", ())}
+    if excluded and (fields & excluded):
+        return False
+    return True
 
 
 def classify_headers(columns):
     fields = {header_key(column) for column in columns}
     candidates = []
-    if fields & CUSTOMER_IDS and fields & CUSTOMER_NAMES:
-        if "SVCCUSTNO" in fields:
-            candidates.append("raw_customers_service")
-        elif "ACCTCUSTID" in fields:
-            candidates.append("raw_customers_accounting")
-        else:
-            candidates.append("raw_customers_sales")
-    if fields & VINS and fields & {"MODYR", "MODELYEAR", "YR", "VEHMK", "MAKE", "MK", "MILEAGE", "ODOM"}:
-        candidates.append("raw_vehicles")
-    if fields & RO_IDS and fields & {"STAT", "STATUS", "ROSTAT", "OPNDT", "OPENDATE", "OPENDT"}:
-        candidates.append("raw_repair_orders")
-    if fields & (RO_IDS | {"RONUMFK"}) and fields & {"LNNO", "LINE", "SEQNO", "LINENUMBER", "OPCD", "OPCODE", "LINEUID"}:
-        candidates.append("raw_ro_lines")
-    if fields & {"JRNL", "JRNLID", "JOURNALENTRYID"} and fields & {"DEBIT", "DRAMT", "DEBITAMOUNT"} and fields & {
-        "CREDIT", "CRAMT", "CREDITAMOUNT",
-    }:
-        candidates.append("raw_gl_journals")
+    for pack in ordered_packs():
+        sources = pack.load_vocab().get("sources", {})
+        for raw_table, rule in sources.items():
+            if _matches_source_vocab(fields, rule):
+                candidates.append(raw_table)
     return candidates
 
 
@@ -140,7 +139,7 @@ def parse_upload(content, filename):
 
 def table_for_upload(columns, assigned):
     if assigned and assigned != "auto":
-        if assigned not in SOURCE_TARGETS:
+        if assigned not in get_source_targets():
             raise HTTPException(422, "Unknown table assignment.")
         return assigned
     candidates = classify_headers(columns)

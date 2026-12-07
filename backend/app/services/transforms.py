@@ -34,16 +34,33 @@ def split_last_first(value):
 
 
 def hint_matches_field(field, hint):
+    if hint == "parse_date_mmddyy":
+        from app.services.materializer import get_date_fields
+
+        return field in get_date_fields()
+    if hint == "integer_cents":
+        from app.services.materializer import get_money_fields
+
+        return field in get_money_fields()
     return hint not in NEW_HINT_FIELDS or field in NEW_HINT_FIELDS[hint]
 
 
 def compatible_mapping(conn, source, column, field, hint):
-    from app.services.materializer import DATE_FIELDS, INTEGER_FIELDS, MONEY_FIELDS, quote_identifier, transform
+    from app.services.materializer import (
+        get_date_fields,
+        get_integer_fields,
+        get_money_fields,
+        quote_identifier,
+        transform,
+    )
     from app.services.masking import DATE_MDY_REGEX, DATE_MON_REGEX
 
     if not hint_matches_field(field, hint):
         return False
-    if field not in MONEY_FIELDS | DATE_FIELDS | INTEGER_FIELDS and hint != "split_last_first":
+    date_fields = get_date_fields()
+    money_fields = get_money_fields()
+    integer_fields = get_integer_fields()
+    if field not in money_fields | date_fields | integer_fields and hint != "split_last_first":
         return True
     if hint == "integer_cents" and not re.search(r"(?:^|[^A-Z0-9])CENTS?(?:$|[^A-Z0-9])", column.upper()):
         return False  # Ambiguous integer units require explicit source metadata.
@@ -65,7 +82,7 @@ def compatible_mapping(conn, source, column, field, hint):
             good = parts is not None and ",".join(parts) == ",".join(part.strip() for part in sample.split(","))
         elif hint == "parse_date_mmddyy":
             good = parsed is not None and parsed.strftime("%m%d%y") == sample
-        elif field in DATE_FIELDS:
+        elif field in date_fields:
             # Existing non-ISO formats remain visible to deterministic Rule 006.
             good = parsed is not None or bool(DATE_MDY_REGEX.fullmatch(sample) or DATE_MON_REGEX.fullmatch(sample))
         else:

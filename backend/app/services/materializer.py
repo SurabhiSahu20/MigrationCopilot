@@ -1,44 +1,95 @@
-"""Project approved source fields into the supported STAR entities."""
+"""Project approved source fields into canonical domain target entities."""
+
+from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
 import re
+from typing import Any
 
+from app.domains import ordered_packs
+from app.domains.base import SourceSpec, TargetTable
 from app.services.transforms import INTEGER_CENTS, compact_date, hint_matches_field, split_last_first
 
-CUSTOMER_SOURCES = {
-    "raw_customers_sales": "SALES",
-    "raw_customers_service": "SERVICE",
-    "raw_customers_accounting": "ACCOUNTING",
-}
-SOURCE_TARGETS = {
-    **{table: "customers_unified" for table in CUSTOMER_SOURCES},
-    "raw_vehicles": "vehicles",
-    "raw_repair_orders": "repair_orders",
-    "raw_ro_lines": "ro_lines",
-    "raw_gl_journals": "gl_journal_lines",
-}
-PROJECTED_FIELDS = {
-    "customers_unified": "unified_customer_id first_name last_name email phone address customer_deposit balance_due",
-    "vehicles": "vin model_year make model trim current_odometer unified_customer_id",
-    "repair_orders": "ro_id legacy_customer_id vin status ro_open_date raw_ro_open_date_str ro_close_date raw_ro_close_date_str odometer_reading ro_total balance_due",
-    "ro_lines": "ro_line_id ro_id line_number op_code description labor_amount parts_amount line_total",
-    "gl_journal_lines": "gl_line_id journal_entry_id account_code account_name memo debit_amount credit_amount",
-    "gl_journals": "journal_entry_id entry_date raw_entry_date_str description",
-}
-MONEY_FIELDS = {"ro_total", "line_total", "debit_amount", "credit_amount", "customer_deposit",
-                "balance_due", "labor_amount", "parts_amount"}
-DATE_FIELDS = {"ro_open_date", "ro_close_date", "entry_date"}
-INTEGER_FIELDS = {"model_year", "current_odometer", "odometer_reading", "line_number"}
 ZERO = Decimal("0.00")
 
 
-def quote_identifier(value):
+def get_customer_sources() -> dict[str, str]:
+    """Return raw customer table -> department mapping from registered packs."""
+    return {
+        spec.raw_table: spec.department
+        for pack in ordered_packs()
+        for spec in pack.sources
+        if spec.department and spec.target_table == "customers_unified"
+    }
+
+
+def get_source_specs() -> dict[str, SourceSpec]:
+    """Return SourceSpec objects keyed by raw_table across registered packs."""
+    return {spec.raw_table: spec for pack in ordered_packs() for spec in pack.sources}
+
+
+def get_source_targets() -> dict[str, str]:
+    """Return raw_table -> primary canonical target_table mapping."""
+    return {spec.raw_table: spec.target_table for pack in ordered_packs() for spec in pack.sources}
+
+
+def get_target_tables() -> dict[str, TargetTable]:
+    """Return TargetTable specifications keyed by table name."""
+    return {target.name: target for pack in ordered_packs() for target in pack.targets}
+
+
+def get_projected_fields() -> dict[str, str]:
+    """Return space-joined projected field names per canonical target table."""
+    return {name: " ".join(target.projected_field_names()) for name, target in get_target_tables().items()}
+
+
+def get_money_fields() -> set[str]:
+    """Return protected monetary field names across all registered packs."""
+    return {f.name for target in get_target_tables().values() for f in target.fields if f.is_money}
+
+
+def get_date_fields() -> set[str]:
+    """Return date field names across all registered packs."""
+    return {f.name for target in get_target_tables().values() for f in target.fields if f.kind == "date"}
+
+
+def get_integer_fields() -> set[str]:
+    """Return integer field names across all registered packs."""
+    return {f.name for target in get_target_tables().values() for f in target.fields if f.kind == "int"}
+
+
+def get_upper_fields() -> set[str]:
+    """Return field names normalized to uppercase during projection."""
+    return {f.name for target in get_target_tables().values() for f in target.fields if f.upper}
+
+
+def get_materializer_defaults() -> dict[str, Any]:
+    """Return default values for non-null projected columns during materialization."""
+    return {
+        f.name: f.materializer_default
+        for target in get_target_tables().values()
+        for f in target.fields
+        if f.materializer_default is not None
+    }
+
+
+CUSTOMER_SOURCES = get_customer_sources()
+SOURCE_TARGETS = get_source_targets()
+PROJECTED_FIELDS = get_projected_fields()
+MONEY_FIELDS = get_money_fields()
+DATE_FIELDS = get_date_fields()
+INTEGER_FIELDS = get_integer_fields()
+
+
+def quote_identifier(value: str) -> str:
+    """Safely double-quote a SQL identifier for DuckDB."""
     return '"' + value.replace('"', '""') + '"'
 
 
-def parse_money(value, strip_currency=False):
+def parse_money(value: Any, strip_currency: bool = False) -> Decimal | None:
+    """Parse exact Decimal dollar value with 2 fractional digits."""
     if value is None or not str(value).strip():
         return ZERO
     text = str(value).strip()
@@ -55,34 +106,47 @@ def parse_money(value, strip_currency=False):
     return None
 
 
-def projected_field(source, table, column):
-    primary = SOURCE_TARGETS.get(source)
-    if primary is None or (table != primary and not (primary == "gl_journal_lines" and table == "gl_journals")):
+def projected_field(source: str, table: str, column: str) -> str | None:
+    """Return column name if (source -> table.column) is a valid projected target."""
+    spec = get_source_specs().get(source)
+    if spec is None or (table != spec.target_table and table not in spec.extra_targets):
         return None
-    if column in PROJECTED_FIELDS[table].split() and not column.startswith("raw_"):
+    target = get_target_tables().get(table)
+    if target is None:
+        return None
+    if column in target.projected_field_names() and not column.startswith("raw_"):
         return column
     return None
 
 
-def approved_projection(conn, migration_id):
-    schemas = defaultdict(set)
-    for table, column in conn.execute("""
+def approved_projection(conn: Any, migration_id: str):
+    """Build per-source confirmed field bindings and collect mapping blockers."""
+    schemas: dict[str, set[str]] = defaultdict(set)
+    for table, column in conn.execute(
+        """
         SELECT table_name, column_name FROM information_schema.columns
         WHERE starts_with(table_name, 'raw_')
-    """).fetchall():
+        """
+    ).fetchall():
         schemas[table].add(column)
-    proposals = conn.execute("""
+    proposals = conn.execute(
+        """
         SELECT legacy_table, legacy_column, target_table, target_column, transform_hint
         FROM mapping_proposals WHERE migration_id = ? AND status = 'confirmed'
-    """, [migration_id]).fetchall()
-    for table, column, target in conn.execute("""
+        """,
+        [migration_id],
+    ).fetchall()
+    for table, column, target in conn.execute(
+        """
         SELECT legacy_table, legacy_column, resolved_target FROM quarantined_columns
         WHERE migration_id = ? AND resolution_status = 'MAPPED_MANUALLY'
-    """, [migration_id]).fetchall():
+        """,
+        [migration_id],
+    ).fetchall():
         target_table, _, target_column = (target or "").partition(".")
         proposals.append((table, column, target_table, target_column, "none"))
 
-    bindings = defaultdict(dict)
+    bindings: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
     blockers = []
     for table, column, target_table, target, hint in proposals:
         if not projected_field(table, target_table, target) or column not in schemas[table] or not hint_matches_field(target, hint):
@@ -99,22 +163,23 @@ def approved_projection(conn, migration_id):
     return schemas, bindings, blockers
 
 
-def transform(value, field, hint):
+def transform(value: Any, field: str, hint: str) -> Any:
+    """Apply deterministic field-kind and transform-hint normalization."""
     cleaned = str(value).strip() if value is not None else ""
-    if field in MONEY_FIELDS:
+    if field in get_money_fields():
         if hint == "integer_cents":
             if not cleaned:
                 return ZERO
             return parse_money(Decimal(cleaned).scaleb(-2)) if INTEGER_CENTS.fullmatch(cleaned) else None
         return parse_money(cleaned, hint == "strip_currency")
-    if field in DATE_FIELDS:
+    if field in get_date_fields():
         if hint == "parse_date_mmddyy":
             return compact_date(cleaned)
         try:
             return date.fromisoformat(cleaned) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned) else None
         except ValueError:
             return None
-    if field in INTEGER_FIELDS:
+    if field in get_integer_fields():
         return int(cleaned) if re.fullmatch(r"[+-]?\d+", cleaned) else None
     if hint in {"split_last_first", "split_comma_surname"}:
         parts = split_last_first(cleaned)
@@ -124,53 +189,64 @@ def transform(value, field, hint):
     if hint in {"split_full_name", "split_last_name"}:
         parts = cleaned.rsplit(None, 1)
         return (parts[0] if parts else "") if hint == "split_full_name" else (parts[1] if len(parts) == 2 else "")
-    if hint == "trim_upper" or field in {"vin", "status"}:
+    if hint == "trim_upper" or field in get_upper_fields():
         return cleaned.upper()
     return cleaned
 
 
-def source_rows(conn, table, bindings):
+def source_rows(conn: Any, table: str, bindings: dict[str, tuple[str, str]]) -> list[dict[str, Any]]:
+    """Project raw table rows according to approved field bindings."""
     columns = sorted({column for column, _ in bindings.values()})
     if not columns:
         return []
+    date_fields = get_date_fields()
     selected = ", ".join(quote_identifier(column) for column in columns)
     rows = []
     for index, values in enumerate(conn.execute(f"SELECT {selected} FROM {quote_identifier(table)}").fetchall(), 1):
         raw = dict(zip(columns, values))
-        row = {"_row": index}
+        row: dict[str, Any] = {"_row": index}
         for field, (column, hint) in bindings.items():
             row[field] = transform(raw[column], field, hint)
-            if field in DATE_FIELDS:
+            if field in date_fields:
                 row[f"raw_{field}_str"] = raw[column]
         rows.append(row)
     return rows
 
 
-def materialize_raw_to_canonical(conn, migration_id):
-    _, bindings, _ = approved_projection(conn, migration_id)
-    batches = {}
-    defaults = {"vin": "", "status": "", "ro_id": "", "line_number": 1,
-                "journal_entry_id": "", "account_code": ""}
-    for source, target in SOURCE_TARGETS.items():
-        rows = source_rows(conn, source, bindings[source])
-        if target == "customers_unified":
+def _unique_key_rows(rows: list[dict[str, Any]], key_field: str) -> list[dict[str, Any]]:
+    """Keep non-blank primary keys, retaining first occurrence if duplicates exist."""
+    seen: set[Any] = set()
+    retained: list[dict[str, Any]] = []
+    for row in rows:
+        key = row.get(key_field)
+        if not key or key in seen:
             continue
-        fields = PROJECTED_FIELDS[target].split()
-        batches[target] = (fields, [
-            [row.get(field, defaults.get(field)) for field in fields]
-            for row in rows if row.get(fields[0])
-        ])
-        if target == "gl_journal_lines":
-            headers = defaultdict(list)
-            for row in rows:
-                if row.get("journal_entry_id"):
-                    headers[row["journal_entry_id"]].append(row)
-            batches["gl_journals"] = (PROJECTED_FIELDS["gl_journals"].split(), [
-                (journal, min((r["entry_date"] for r in group if r.get("entry_date")), default=None),
-                 min((r["raw_entry_date_str"] for r in group if r.get("raw_entry_date_str")), default=None),
-                 min((r.get("description") or r.get("memo") or "" for r in group)))
-                for journal, group in headers.items()
-            ])
+        seen.add(key)
+        retained.append(row)
+    return retained
+
+
+def materialize_raw_to_canonical(conn: Any, migration_id: str) -> None:
+    """Materialize all staged raw_* tables into canonical target tables per pack order."""
+    schemas, bindings, _ = approved_projection(conn, migration_id)
+    targets = get_target_tables()
+    defaults = get_materializer_defaults()
+    projected_by_source: dict[str, list[dict[str, Any]]] = {}
+    batches: dict[str, tuple[list[str], list[list[Any]]]] = {}
+
+    for pack in ordered_packs():
+        for spec in pack.sources:
+            rows = source_rows(conn, spec.raw_table, bindings[spec.raw_table]) if spec.raw_table in schemas else []
+            projected_by_source[spec.raw_table] = rows
+            if not spec.materialize:
+                continue
+            target_table = targets[spec.target_table]
+            fields = list(target_table.projected_field_names())
+            retained = _unique_key_rows(rows, target_table.primary_key)
+            batches[spec.target_table] = (
+                fields,
+                [[row.get(field, defaults.get(field)) for field in fields] for row in retained],
+            )
 
     conn.begin()
     try:
@@ -180,6 +256,9 @@ def materialize_raw_to_canonical(conn, migration_id):
                 columns = ", ".join(fields)
                 marks = ", ".join("?" for _ in fields)
                 conn.executemany(f"INSERT INTO {target} ({columns}) VALUES ({marks})", rows)
+        for pack in ordered_packs():
+            if pack.post_materialize is not None:
+                pack.post_materialize(conn, migration_id, projected_by_source, bindings)
         conn.commit()
     except Exception:
         conn.rollback()

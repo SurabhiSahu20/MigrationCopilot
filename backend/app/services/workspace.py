@@ -76,6 +76,7 @@ def invalidate_downstream(conn, migration_id):
     """, [migration_id])
     conn.execute("UPDATE review_queue SET status = 'SUPERSEDED' WHERE migration_id = ?", [migration_id])
     conn.execute("UPDATE reconciliation_ledger SET superseded = TRUE WHERE migration_id = ?", [migration_id])
+    conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
 
 
 def wipe_workspace(migration_id):

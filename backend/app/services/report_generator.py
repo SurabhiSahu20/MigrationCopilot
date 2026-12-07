@@ -15,8 +15,8 @@ from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, 
 
 from cryptography.exceptions import InvalidSignature
 from app.services.export_crypto import signing_key, verification_key
-from app.services.materializer import MONEY_FIELDS
-from app.services.reconciliation import EXPORT_COLUMNS, records
+from app.services.materializer import get_money_fields
+from app.services.reconciliation import get_export_columns, records
 from app.services.reviewer_assist import reconciliation_narrative
 from app.services.operational_metrics import workflow_metrics
 
@@ -40,7 +40,7 @@ def manifest_hash(csv_files, report):
 
 
 def verify_bundle(archive, public_key):
-    expected = {f"star_package/{table}.csv" for table in EXPORT_COLUMNS}
+    expected = {f"star_package/{table}.csv" for table in get_export_columns()}
     with ZipFile(archive) as bundle:
         names = bundle.namelist()
         if len(names) != len(expected) + 2 or set(names) != expected | {REPORT_JSON, REPORT_PDF}:
@@ -64,11 +64,12 @@ def verify_bundle(archive, public_key):
             return False
 
 
-UNESCAPED_COLUMNS = MONEY_FIELDS | {"calculated_line_sum", "total_debits", "total_credits"}
+UNESCAPED_COLUMNS = get_money_fields() | {"calculated_line_sum", "total_debits", "total_credits"}
 
 
 def spreadsheet_safe(column, value):
-    if column in UNESCAPED_COLUMNS or not isinstance(value, str):
+    unescaped = get_money_fields() | {"calculated_line_sum", "total_debits", "total_credits"}
+    if column in unescaped or not isinstance(value, str):
         return value
     if value.startswith(("\t", "\n", "\r")) or value.lstrip("\ufeff \t\r\n\f\v").startswith(("=", "+", "-", "@")):
         return "'" + value

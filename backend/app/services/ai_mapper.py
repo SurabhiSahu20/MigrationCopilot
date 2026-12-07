@@ -12,11 +12,11 @@ from pydantic import ValidationError
 from app.services.lexical_mapping import lexical_score
 
 from app.config import settings
-from app.services.materializer import SOURCE_TARGETS, projected_field
+from app.services.materializer import get_source_specs, get_source_targets, projected_field
 from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
-from app.db.star_schema import STAR_TABLE_DEFINITIONS, get_star_schema
+from app.db.star_schema import get_canonical_table_definitions, get_star_schema
 from app.models.mapping import (
     ColumnMappingProposal,
     QuarantinedColumnProposal,
@@ -33,109 +33,6 @@ def sanitize_header_for_ai(header: str) -> str:
     cleaned = re.sub(r'[^A-Za-z0-9_ \-\.#/]', '_', cleaned)
     return cleaned[:64]
 
-# Deterministic Fallback Mappings & Heuristics for Offline / Demo Mode
-FALLBACK_SCHEMA_MAP = {
-    "raw_customers_sales": {
-        "target_table": "customers_unified",
-        "mappings": {
-            "SLS_CUST_ID": ("unified_customer_id", 0.95, "Primary customer identifier mapped to canonical ID", "none"),
-            "CST_FNAME": ("first_name", 0.95, "Customer first name standard field", "none"),
-            "CST_LNAME": ("last_name", 0.95, "Customer last name standard field", "none"),
-            "EMAIL_ADDR": ("email", 0.95, "Customer email address standard field", "none"),
-            "PH_NUM": ("phone", 0.95, "Customer telephone number", "none"),
-            "STR_ADDR": ("address", 0.95, "Physical street address", "none"),
-            "DEP_BAL_AMT": ("customer_deposit", 0.90, "Customer deposit balance monetary figure", "parse_decimal"),
-        },
-        "quarantine": {
-            "LEGACY_FLAG_X": "Vendor-specific legacy internal flag with no matching STAR schema entity"
-        }
-    },
-    "raw_customers_service": {
-        "target_table": "customers_unified",
-        "mappings": {
-            "SVC_CUST_NO": ("unified_customer_id", 0.95, "Service department customer account number", "none"),
-            "FULL_NM": ("first_name", 0.88, "Combined full name requires name split into first and last name", "split_full_name"),
-            "CONTACT_MAIL": ("email", 0.95, "Contact email address", "none"),
-            "MOBILE_NO": ("phone", 0.95, "Customer mobile telephone number", "none"),
-            "MAILING_ADDR": ("address", 0.95, "Customer mailing address", "none"),
-            "AR_BAL_DUE": ("balance_due", 0.92, "Accounts receivable balance owed monetary amount", "parse_decimal"),
-        },
-        "quarantine": {}
-    },
-    "raw_customers_accounting": {
-        "target_table": "customers_unified",
-        "mappings": {
-            "ACCT_CUST_ID": ("unified_customer_id", 0.95, "Accounting customer identifier", "none"),
-            "FIRST_NAME": ("first_name", 0.95, "Customer legal first name", "none"),
-            "LAST_NAME": ("last_name", 0.95, "Customer legal last name", "none"),
-            "EMAIL": ("email", 0.95, "Customer email address", "none"),
-            "PHONE_NUM": ("phone", 0.95, "Customer telephone number", "none"),
-            "BILLING_STREET": ("address", 0.95, "Billing street address", "none"),
-            "DEP_AMT": ("customer_deposit", 0.90, "Customer deposit on deposit ledger", "parse_decimal"),
-            "AR_BAL": ("balance_due", 0.92, "Accounts receivable balance", "parse_decimal"),
-        },
-        "quarantine": {}
-    },
-    "raw_vehicles": {
-        "target_table": "vehicles",
-        "mappings": {
-            "VH_ID_17": ("vin", 0.98, "Standard 17-character vehicle identification number", "trim_upper"),
-            "MOD_YR": ("model_year", 0.95, "Vehicle model manufacture year", "none"),
-            "VEH_MK": ("make", 0.95, "Vehicle manufacturer brand make", "none"),
-            "VEH_MDL": ("model", 0.95, "Vehicle line model name", "none"),
-            "TRIM_CD": ("trim", 0.90, "Vehicle trim level designation code", "none"),
-            "ODO_LAST": ("current_odometer", 0.92, "Most recent recorded vehicle odometer mileage", "none"),
-            "OWNER_REF_ID": ("unified_customer_id", 0.88, "Reference link to owning customer ID", "none"),
-        },
-        "quarantine": {}
-    },
-    "raw_repair_orders": {
-        "target_table": "repair_orders",
-        "mappings": {
-            "RO_NUM": ("ro_id", 0.98, "Primary repair order document number", "none"),
-            "CUST_REF": ("legacy_customer_id", 0.92, "Customer foreign key reference", "none"),
-            "VIN_REF": ("vin", 0.95, "Vehicle VIN foreign key reference", "trim_upper"),
-            "RO_STAT": ("status", 0.95, "Repair order workflow status code", "trim_upper"),
-            "OPEN_DT": ("ro_open_date", 0.92, "Date repair order was opened", "parse_date_iso"),
-            "CLOSE_DT": ("ro_close_date", 0.90, "Date repair order was closed or invoiced", "parse_date_iso"),
-            "ODO_IN": ("odometer_reading", 0.90, "Intake odometer reading at bay entry", "none"),
-            "RO_AMT_TOT": ("ro_total", 0.95, "Header total billed amount for repair order", "parse_decimal"),
-            "BAL_OWED": ("balance_due", 0.90, "Unpaid balance remaining on repair order", "parse_decimal"),
-        },
-        "quarantine": {
-            "OLD_BAY_NOTE_99": "Legacy unstructured technician bay notes without corresponding STAR field"
-        }
-    },
-    "raw_ro_lines": {
-        "target_table": "ro_lines",
-        "mappings": {
-            "LINE_UID": ("ro_line_id", 0.98, "Unique line item identifier", "none"),
-            "RO_NUM_FK": ("ro_id", 0.95, "Foreign key linking line to parent repair order", "none"),
-            "SEQ_NO": ("line_number", 0.90, "Sequential order line index", "none"),
-            "OP_CD": ("op_code", 0.92, "Service labor or operation labor code", "none"),
-            "JOB_DESC": ("description", 0.95, "Description of service labor or parts task", "none"),
-            "LBR_AMT": ("labor_amount", 0.95, "Labor billed monetary charge", "parse_decimal"),
-            "PRT_AMT": ("parts_amount", 0.95, "Parts billed monetary charge", "parse_decimal"),
-            "LN_TOT_AMT": ("line_total", 0.95, "Total monetary charge for line item", "parse_decimal"),
-        },
-        "quarantine": {}
-    },
-    "raw_gl_journals": {
-        "target_table": "gl_journal_lines",
-        "mappings": {
-            "JRNL_ID": ("journal_entry_id", 0.95, "General ledger journal entry identifier", "none"),
-            "LN_ID": ("gl_line_id", 0.98, "General ledger line transaction identifier", "none"),
-            "POST_DT": ("entry_date", 0.92, "Posting date of the journal entry", "parse_date_iso"),
-            "ACCT_NO": ("account_code", 0.95, "Chart of accounts code", "none"),
-            "ACCT_DESC": ("account_name", 0.92, "Chart of accounts title name", "none"),
-            "DR_AMT": ("debit_amount", 0.95, "Debit monetary distribution amount", "parse_decimal"),
-            "CR_AMT": ("credit_amount", 0.95, "Credit monetary distribution amount", "parse_decimal"),
-            "MEMO_TXT": ("memo", 0.90, "Transaction line explanation memo", "none"),
-        },
-        "quarantine": {}
-    }
-}
-
 def validate_mapping_proposal(
     proposal: TableMappingResponse,
     all_table_cols: Set[str]
@@ -143,18 +40,19 @@ def validate_mapping_proposal(
     """Strict validation for submit_mapping_proposal tool per Errata §1.4.
     
     Checks:
-    1. Every target table and target column exists in canonical STAR schema.
+    1. Every target table and target column exists in canonical model schema.
     2. Zero duplicate target column mappings per table.
     3. Completeness check: mapped cols + quarantined cols == all staged cols exactly once.
     """
     errors: List[str] = []
-    
+    canonical_defs = get_canonical_table_definitions()
+
     # 1. Target schema check
     seen_target_cols = set()
     for m in proposal.mappings:
-        target_schema = STAR_TABLE_DEFINITIONS.get(m.target_table)
+        target_schema = canonical_defs.get(m.target_table)
         if not target_schema:
-            errors.append(f"Target table '{m.target_table}' does not exist in STAR definitions.")
+            errors.append(f"Target table '{m.target_table}' does not exist in canonical definitions.")
             continue
         
         valid_fields = {f["name"] for f in target_schema["fields"]}
@@ -199,12 +97,20 @@ def generate_fallback_mapping(
     *,
     use_fixture_lookup: bool = True,
 ) -> TableMappingResponse:
-    """Run the legacy demo lookup or the independent lexical baseline."""
-    config = FALLBACK_SCHEMA_MAP.get(table_name, {}) if use_fixture_lookup else {}
-    target_table = SOURCE_TARGETS.get(table_name, "customers_unified")
+    """Run the synthetic cached lookup or the independent lexical baseline."""
+    if use_fixture_lookup:
+        from app.synthetic.fixtures.fallback_schema_map import FALLBACK_SCHEMA_MAP
+
+        config = FALLBACK_SCHEMA_MAP.get(table_name, {})
+    else:
+        config = {}
+    source_specs = get_source_specs()
+    spec = source_specs.get(table_name)
+    target_table = spec.target_table if spec else get_source_targets().get(table_name, "customers_unified")
     known_mappings = config.get("mappings", {})
     known_quarantine = config.get("quarantine", {})
     assigned = {(target_table, known_mappings[column][0]) for column in all_table_cols & known_mappings.keys()}
+    canonical_defs = get_canonical_table_definitions()
 
     mappings: List[ColumnMappingProposal] = []
     quarantined: List[QuarantinedColumnProposal] = []
@@ -212,10 +118,16 @@ def generate_fallback_mapping(
     for col in sorted(all_table_cols):
         if col in known_mappings:
             tgt_col, conf, reason, transform = known_mappings[col]
+            resolved_target = target_table
+            if spec and not projected_field(table_name, target_table, tgt_col):
+                for extra in spec.extra_targets:
+                    if projected_field(table_name, extra, tgt_col):
+                        resolved_target = extra
+                        break
             mappings.append(ColumnMappingProposal(
                 legacy_table=table_name,
                 legacy_column=col,
-                target_table="gl_journals" if table_name == "raw_gl_journals" and col == "POST_DT" else target_table,
+                target_table=resolved_target,
                 target_column=tgt_col,
                 confidence=conf,
                 reasoning=reason,
@@ -230,9 +142,9 @@ def generate_fallback_mapping(
                 sample_pattern="[PATTERN_TEXT: <Unrecognized>]"
             ))
         else:
-            targets = [target_table, "gl_journals"] if target_table == "gl_journal_lines" else [target_table]
+            targets = [target_table, *spec.extra_targets] if spec else [target_table]
             fields = {f"{target}.{field['name']}": field["name"] for target in targets
-                      for field in STAR_TABLE_DEFINITIONS[target]["fields"]
+                      for field in canonical_defs.get(target, {}).get("fields", [])
                       if projected_field(table_name, target, field["name"])
                       and (target, field["name"]) not in assigned}
             ranked = sorted(((lexical_score(col, name), key) for key, name in fields.items()), reverse=True)
@@ -296,13 +208,20 @@ async def map_single_table(
         """, [migration_id, table_name, mode, turn, revisions, digest, usage.get("input_tokens"),
               usage.get("output_tokens"), latency, stop, reason, error_class])
 
+    row_syn = conn.execute(
+        "SELECT synthetic_manifest IS NOT NULL FROM migrations WHERE migration_id = ?",
+        [migration_id],
+    ).fetchone()
+    synthetic = bool(row_syn and row_syn[0])
+
     if mode in {"cached", "fuzzy"}:
-        event(reason="legacy_fixture_lookup" if mode == "cached" else "fuzzy_baseline")
-        return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=mode == "cached"), True
+        use_fixture = mode == "cached" and synthetic
+        event(reason="legacy_fixture_lookup" if use_fixture else "fuzzy_baseline")
+        return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture), True
     if mode == "live" and not live_available():
         event(reason="missing_provider_key")
         logger.warning("Mapping fallback for %s: missing_provider_key", table_name)
-        return generate_fallback_mapping(table_name, all_table_cols), True
+        return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False), True
 
     try:
         profile = build_masked_table_profile(conn, table_name)
@@ -339,7 +258,7 @@ async def map_single_table(
                 "input_schema": {
                     "type": "object",
                     "properties": {
-                        "entity_name": {"type": "string", "enum": list(STAR_TABLE_DEFINITIONS)}
+                        "entity_name": {"type": "string", "enum": list(get_canonical_table_definitions())}
                     },
                     "required": ["entity_name"],
                 },
@@ -359,8 +278,6 @@ async def map_single_table(
         if settings.AI_PROVIDER == "gemini":
             system += " The masked profile response includes the allowed target schema. Submit after reading it."
         messages = [{"role": "user", "content": "Inspect the staged schema and submit a complete STAR proposal."}]
-        (synthetic,) = conn.execute("SELECT synthetic_manifest IS NOT NULL FROM migrations WHERE migration_id = ?",
-                                    [migration_id]).fetchone()
         provider = GuardedProvider(mode, {"variant": variant, "profile": profile.model_dump(),
                                            "model": model_name(), "slot": replay_slot}, raw_pii_set,
                                    record=mode == "live" and synthetic and settings.AI_RECORD_SYNTHETIC,
@@ -399,8 +316,8 @@ async def map_single_table(
                 if tool_call.name == "get_masked_table_profile":
                     reply = profile.model_dump()
                     if settings.AI_PROVIDER == "gemini":
-                        target = SOURCE_TARGETS.get(table_name)
-                        allowed = ["gl_journals", target] if target == "gl_journal_lines" else [target] if target else []
+                        spec = get_source_specs().get(table_name)
+                        allowed = [*spec.extra_targets, spec.target_table] if spec else []
                         reply["target_schemas"] = [get_star_schema(entity) for entity in allowed]
                 elif tool_call.name == "get_star_target_schema":
                     reply = get_star_schema(tool_call.input.get("entity_name", ""))
@@ -447,7 +364,7 @@ async def map_single_table(
     event(digest=attempted_hash,
           latency=(perf_counter() - attempted_at) * 1000 if attempted_at is not None else None, reason=failure)
     logger.warning("Mapping fallback for %s: %s (%s)", table_name, failure, error_class or "no_exception")
-    return generate_fallback_mapping(table_name, all_table_cols), True
+    return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False), True
 
 async def run_ai_mapping_all_tables(
     conn: duckdb.DuckDBPyConnection,

@@ -195,47 +195,61 @@ def build_masked_table_profile(
     )
 
 def collect_raw_pii_set(conn: duckdb.DuckDBPyConnection) -> Set[str]:
-    """Collect all real customer PII tokens from raw customer tables to feed the firewall."""
+    """Collect raw PII tokens using each registered domain pack's FieldSpec.is_pii metadata."""
+    from app.domains import ordered_packs
+
     pii_tokens: Set[str] = set()
-    customer_tables = [
-        t[0] for t in conn.execute(
-            "SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'raw_customers_%'"
+    staged_tables = {
+        t[0]
+        for t in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE starts_with(table_name, 'raw_')"
         ).fetchall()
-    ]
-    
-    for t in customer_tables:
-        cols = [c[0] for c in conn.execute(
-            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", [t]
-        ).fetchall()]
-        
-        pii_col_names = [c for c in cols if any(
-            sub in c.lower() for sub in ["name", "fname", "lname", "full_nm", "custnm", "mail", "phone", "ph_", "mobile", "addr", "street"]
-        )]
-        
-        for pcol in pii_col_names:
-            rows = conn.execute(f"SELECT DISTINCT {quote_identifier(pcol)} FROM {quote_identifier(t)}").fetchall()
-            for (val,) in rows:
-                if val is None:
-                    continue
-                val_str = str(val).strip()
-                # Split free text into word tokens
-                words = re.findall(r'[A-Za-z0-9_.-]+', val_str)
-                for w in words:
-                    # Ignore short words or standard stop words to prevent false positives
-                    name_field = any(hint in pcol.lower() for hint in ("name", "fname", "lname", "full_nm", "custnm"))
-                    if (len(w) >= 4 or (name_field and len(w) >= 2 and w.isalpha())) and w.lower() not in {"street", "avenue", "austin", "texas", "example", "road", "drive"}:
-                        pii_tokens.add(w.lower())
-    
-    for table, column in conn.execute("""
-        SELECT table_name, column_name FROM information_schema.columns
-        WHERE starts_with(table_name, 'raw_')
-          AND (contains(lower(column_name), 'vin') OR lower(column_name) = 'vh_id_17')
-    """).fetchall():
-        quoted_table = '"' + table.replace('"', '""') + '"'
-        quoted_column = '"' + column.replace('"', '""') + '"'
-        for (value,) in conn.execute(f'SELECT DISTINCT {quoted_column} FROM {quoted_table}').fetchall():
-            if value and len(value.strip()) >= 8:
-                pii_tokens.add(value.strip().lower())
+    }
+    stop_words = {"street", "avenue", "austin", "texas", "example", "road", "drive"}
+
+    for pack in ordered_packs():
+        vocab = pack.load_vocab()
+        pii_headers_cfg = vocab.get("pii_headers", {})
+        targets_by_name = {t.name: t for t in pack.targets}
+        for spec in pack.sources:
+            if spec.raw_table not in staged_tables:
+                continue
+            target = targets_by_name.get(spec.target_table)
+            if target is None:
+                continue
+            pii_fields = [f for f in target.fields if f.is_pii]
+            if not pii_fields:
+                continue
+            cols = [
+                c[0]
+                for c in conn.execute(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+                    [spec.raw_table],
+                ).fetchall()
+            ]
+            for field in pii_fields:
+                hints = [h.lower() for h in (field.name, *pii_headers_cfg.get(field.name, ()))]
+                matched_cols = [c for c in cols if any(h in c.lower() for h in hints)]
+                for pcol in matched_cols:
+                    rows = conn.execute(
+                        f"SELECT DISTINCT {quote_identifier(pcol)} FROM {quote_identifier(spec.raw_table)}"
+                    ).fetchall()
+                    for (val,) in rows:
+                        if val is None:
+                            continue
+                        val_str = str(val).strip()
+                        if not val_str:
+                            continue
+                        if field.pii_token_mode == "exact":
+                            if len(val_str) >= 8:
+                                pii_tokens.add(val_str.lower())
+                            continue
+                        for word in re.findall(r"[A-Za-z0-9_.-]+", val_str):
+                            if (
+                                len(word) >= 4
+                                or (field.pii_short_name and len(word) >= 2 and word.isalpha())
+                            ) and word.lower() not in stop_words:
+                                pii_tokens.add(word.lower())
     return pii_tokens
 
 

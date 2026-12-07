@@ -137,6 +137,8 @@ class SourceSpec:
     required_fields: tuple[str, ...] = ()
     materialize: bool = True
     nonnegative_money_fields: tuple[str, ...] = ()
+    parent_table: str | None = None
+    child_parent_key: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "extra_targets", tuple(self.extra_targets))
@@ -158,6 +160,7 @@ class ControlTotal:
     entity_table: str = ""
     verified_field: str | None = None
     exclude_when: Callable[[dict[str, Any]], bool] | None = None
+    display_order: int = 100
 
     @property
     def target_column(self) -> str:

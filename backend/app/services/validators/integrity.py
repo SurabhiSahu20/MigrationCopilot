@@ -6,7 +6,7 @@ import duckdb
 import uuid
 import re
 from decimal import Decimal
-from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
+from app.services.materializer import approved_projection, get_customer_sources, source_rows
 
 def parse_date_to_iso(date_str: str) -> str:
     """Attempt to parse date strings (MM/DD/YYYY, DD-Mon-YY, YYYY-MM-DD) into ISO YYYY-MM-DD."""
@@ -110,7 +110,7 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
     
     _, bindings, _ = approved_projection(conn, migration_id)
     staged_cust_ids = {row["unified_customer_id"]
-                       for table in CUSTOMER_SOURCES for row in source_rows(conn, table, bindings[table])
+                       for table in get_customer_sources() for row in source_rows(conn, table, bindings[table])
                        if row.get("unified_customer_id")}
 
     # 2. Collect all known vehicle VINs

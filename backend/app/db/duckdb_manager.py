@@ -3,13 +3,14 @@
 import duckdb
 from fastapi import HTTPException
 from app.config import settings
+from app.domains import ordered_packs
 from typing import Dict, Optional
 import threading
 
 _lock = threading.Lock()
 _active_workspaces: Dict[str, duckdb.DuckDBPyConnection] = {}
 
-SCHEMA_DDL = """
+WORKFLOW_SCHEMA_DDL = """
 -- Core Workflow & Tracking Tables
 CREATE TABLE IF NOT EXISTS migrations (
     migration_id VARCHAR PRIMARY KEY,
@@ -109,7 +110,9 @@ CREATE TABLE IF NOT EXISTS validation_findings (
     expected_value VARCHAR,
     delta_amount DECIMAL(12, 2) DEFAULT 0.00,
     message VARCHAR NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    domain VARCHAR NOT NULL DEFAULT 'core',
+    related_domains VARCHAR
 );
 
 -- A known orphan needs one review decision even when both passes report it.
@@ -142,7 +145,9 @@ CREATE TABLE IF NOT EXISTS review_queue (
     reviewer_role VARCHAR,
     decision VARCHAR,
     decision_note VARCHAR,
-    decided_at TIMESTAMP
+    decided_at TIMESTAMP,
+    domain VARCHAR NOT NULL DEFAULT 'core',
+    related_domains VARCHAR
 );
 
 CREATE TABLE IF NOT EXISTS reconciliation_ledger (
@@ -182,92 +187,27 @@ CREATE TABLE IF NOT EXISTS signoff_records (
     signed_at_utc TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Canonical STAR Target Tables
-CREATE TABLE IF NOT EXISTS customers_unified (
-    unified_customer_id VARCHAR PRIMARY KEY,
-    first_name VARCHAR,
-    last_name VARCHAR,
-    email VARCHAR,
-    phone VARCHAR,
-    address VARCHAR,
-    customer_deposit DECIMAL(12, 2) DEFAULT 0.00,
-    balance_due DECIMAL(12, 2) DEFAULT 0.00,
-    source_departments VARCHAR,
-    tier INT DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS merge_lineage (
-    lineage_id VARCHAR PRIMARY KEY,
-    unified_customer_id VARCHAR NOT NULL,
-    legacy_source_table VARCHAR NOT NULL,
-    legacy_customer_id VARCHAR NOT NULL,
-    match_score DOUBLE NOT NULL,
-    match_method VARCHAR NOT NULL,
-    status VARCHAR NOT NULL DEFAULT 'PENDING',
-    approved_by VARCHAR
-);
-
-CREATE TABLE IF NOT EXISTS vehicles (
-    vin VARCHAR PRIMARY KEY,
-    model_year INT,
-    make VARCHAR,
-    model VARCHAR,
-    trim VARCHAR,
-    current_odometer INT,
-    unified_customer_id VARCHAR,
-    vin_valid BOOLEAN DEFAULT TRUE,
-    tier INT DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS repair_orders (
-    ro_id VARCHAR PRIMARY KEY,
-    legacy_customer_id VARCHAR,
-    unified_customer_id VARCHAR,
-    vin VARCHAR NOT NULL,
-    status VARCHAR NOT NULL,
-    ro_open_date DATE,
-    raw_ro_open_date_str VARCHAR,
-    ro_close_date DATE,
-    raw_ro_close_date_str VARCHAR,
-    odometer_reading INT,
-    ro_total DECIMAL(12, 2),
-    calculated_line_sum DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    balance_due DECIMAL(12, 2) DEFAULT 0.00,
-    tier INT DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS ro_lines (
-    ro_line_id VARCHAR PRIMARY KEY,
-    ro_id VARCHAR NOT NULL,
-    line_number INT NOT NULL,
-    op_code VARCHAR,
-    description VARCHAR,
-    labor_amount DECIMAL(12, 2),
-    parts_amount DECIMAL(12, 2),
-    line_total DECIMAL(12, 2)
-);
-
-CREATE TABLE IF NOT EXISTS gl_journals (
-    journal_entry_id VARCHAR PRIMARY KEY,
-    entry_date DATE,
-    raw_entry_date_str VARCHAR,
-    description VARCHAR,
-    total_debits DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    total_credits DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-    is_balanced BOOLEAN NOT NULL DEFAULT TRUE,
-    tier INT DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS gl_journal_lines (
-    gl_line_id VARCHAR PRIMARY KEY,
-    journal_entry_id VARCHAR NOT NULL,
-    account_code VARCHAR NOT NULL,
-    account_name VARCHAR,
-    memo VARCHAR,
-    debit_amount DECIMAL(12, 2),
-    credit_amount DECIMAL(12, 2)
+CREATE TABLE IF NOT EXISTS domain_signoffs (
+    migration_id VARCHAR NOT NULL,
+    domain VARCHAR NOT NULL,
+    signed_by_user VARCHAR NOT NULL,
+    signed_by_role VARCHAR NOT NULL,
+    domain_manifest_sha256 VARCHAR NOT NULL,
+    signed_at_utc TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    superseded BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (migration_id, domain, signed_at_utc)
 );
 """
+
+
+def build_schema_ddl() -> str:
+    """Assemble workflow DDL plus canonical target DDL for all registered domain packs."""
+    pack_ddl = "\n\n".join(p.ddl() for p in ordered_packs() if p.ddl())
+    return f"{WORKFLOW_SCHEMA_DDL}\n\n{pack_ddl}" if pack_ddl else WORKFLOW_SCHEMA_DDL
+
+
+SCHEMA_DDL = build_schema_ddl()
+
 
 def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
     """Get or initialize in-memory DuckDB connection for a given migration."""
@@ -277,7 +217,7 @@ def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
                 raise HTTPException(429, "Workspace capacity reached.")
             # Ephemeral in-memory database to prevent customer PII at rest
             conn = duckdb.connect(":memory:", config={"temp_directory": "", "memory_limit": "128MB", "threads": "2"})
-            conn.execute(SCHEMA_DDL)
+            conn.execute(build_schema_ddl())
             conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
             _active_workspaces[migration_id] = conn
         return _active_workspaces[migration_id]

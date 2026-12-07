@@ -130,9 +130,9 @@ def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> 
         is_balanced = (abs(diff) == Decimal("0.00"))
         conn.execute("""
             UPDATE gl_journals 
-            SET total_debits = ?, total_credits = ?, is_balanced = ?, tier = ?
+            SET total_debits = ?, total_credits = ?, is_balanced = ?
             WHERE journal_entry_id = ?
-        """, [dr_dec, cr_dec, is_balanced, 1 if is_balanced else 3, j_id])
+        """, [dr_dec, cr_dec, is_balanced, j_id])
         
         if not is_balanced:
             findings.append({

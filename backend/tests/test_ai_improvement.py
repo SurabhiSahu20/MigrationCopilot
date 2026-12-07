@@ -109,8 +109,15 @@ async def test_historical_link_explanation_uses_the_failed_reference(workspace, 
     [finding] = validate_fk_integrity_pre(conn, mid)
     assert "missing the customer reference" in finding["message"]
     assert "vehicle" not in finding["message"]
-    conn.execute("INSERT INTO validation_findings SELECT * FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()))",
-                 list(finding.values()))
+    conn.execute(
+        """
+        INSERT INTO validation_findings (
+            finding_id, migration_id, rule_id, severity, tier, touches_money,
+            entity_table, record_ref, legacy_value, expected_value, delta_amount, message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+        """,
+        list(finding.values()),
+    )
     build_three_tier_review_queue(conn, mid)
     item_type, payload = conn.execute("SELECT item_type, proposed_payload_json FROM review_queue").fetchone()
     assert item_type == "DATA_INTEGRITY" and json.loads(payload)["historical_order"] is True

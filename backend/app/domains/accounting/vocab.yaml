@@ -1,0 +1,20 @@
+sources:
+  raw_gl_journals:
+    id_headers: [JRNL, JRNLID, JOURNALENTRYID]
+    required_all_groups:
+      - [DEBIT, DRAMT, DEBITAMOUNT]
+      - [CREDIT, CRAMT, CREDITAMOUNT]
+
+aliases:
+  journal_entry_id: [jrnl, jrnl id, journal number]
+  gl_line_id: [line id, ln id]
+  account_code: [acct, acct no, account number]
+  entry_date: [postdt, post dt, posting date]
+  debit_amount: [debit, dr amt]
+  credit_amount: [credit, cr amt]
+
+expansions:
+  acct: account
+  cr: credit
+  dr: debit
+  jrnl: journal

@@ -1,0 +1,7 @@
+accounts:
+  new_vehicle_inventory:
+    - "1210"
+  used_vehicle_inventory:
+    - "1220"
+  floor_plan_payable:
+    - "2100"

@@ -1,0 +1,30 @@
+sources:
+  raw_repair_orders:
+    id_headers: [RONO, RONUM, RONUMBER, RO]
+    required_any: [STAT, STATUS, ROSTAT, OPNDT, OPENDATE, OPENDT]
+  raw_ro_lines:
+    id_headers: [RONO, RONUM, RONUMBER, RO, RONUMFK]
+    required_any: [LNNO, LINE, SEQNO, LINENUMBER, OPCD, OPCODE, LINEUID]
+
+aliases:
+  legacy_customer_id: [cust no, cust ref, customer number, customer id]
+  ro_id: [ro number, ro no, ro num, ro, repair order number]
+  ro_open_date: [opndt, open date, open dt]
+  ro_close_date: [clsdt, close date, close dt]
+  status: [stat, ro stat, status code]
+  odometer_reading: [odo in, odometer in]
+  ro_total: [ro tot, ro amt total, total]
+  ro_line_id: [line uid, ro line number id]
+  line_number: [ln no, line, seq no]
+  line_total: [ln tot, line amount]
+  op_code: [op cd, opcd, operation code]
+  labor_amount: [lbr amt, labor, labor total]
+  parts_amount: [prt amt, parts, parts total]
+  description: [descr, ln desc, job desc]
+
+expansions:
+  dt: date
+  lbr: labor
+  ln: line
+  prt: parts
+  tot: total

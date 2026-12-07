@@ -1,114 +1,167 @@
-"""Deterministic Rule Engine orchestrating 100% row scan across all validation rules."""
+"""Deterministic Rule Engine orchestrating registered domain and cross-domain rules."""
 
-from typing import Dict, List, Any
-from decimal import Decimal
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List
 import duckdb
-import uuid
 
-from app.services.reconciliation import financial_source_findings
+from app.config import settings
+from app.domains import Finding, RuleContext, ordered_packs
+from app.domains.cross_domain import CROSS_DOMAIN_RULES
 from app.services.materializer import materialize_raw_to_canonical
-from app.services.validators.vin import validate_iso_3779_vin
-from app.services.validators.financials import validate_ro_line_sums, validate_gl_journals
-from app.services.validators.integrity import (
-    validate_odometer_monotonicity,
-    validate_fk_integrity_pre,
-    validate_types_and_dates
-)
+from app.services.reconciliation import financial_source_findings
+
+
+def _tiered_primary_keys() -> dict[str, str]:
+    """Return {table_name: primary_key} for canonical tables that carry a tier column."""
+    return {
+        target.name: target.primary_key
+        for pack in ordered_packs()
+        for target in pack.targets
+        if target.has_tier_column
+    }
+
+
+def apply_tiers(conn: duckdb.DuckDBPyConnection, findings: list[Finding]) -> None:
+    """Update entity row tier = 3 in one central pass for all Tier 3 findings."""
+    pk_by_table = _tiered_primary_keys()
+    for finding in findings:
+        if int(finding.tier) != 3:
+            continue
+        pk = pk_by_table.get(finding.entity_table)
+        if pk:
+            conn.execute(
+                f"UPDATE {finding.entity_table} SET tier = 3 WHERE {pk} = ?",
+                [finding.record_ref],
+            )
+
+
+def _as_finding(item: Finding | dict[str, Any]) -> Finding:
+    if isinstance(item, Finding):
+        return item
+    return Finding(
+        rule_id=item["rule_id"],
+        domain=item.get("domain", "core"),
+        tier=item["tier"],
+        severity=item["severity"],
+        touches_money=bool(item["touches_money"]),
+        entity_table=item["entity_table"],
+        record_ref=item["record_ref"],
+        message=item["message"],
+        legacy_value=item.get("legacy_value"),
+        expected_value=item.get("expected_value"),
+        delta_amount=item.get("delta_amount"),
+        related_domains=tuple(item.get("related_domains") or ()),
+        finding_id=item["finding_id"],
+    )
+
 
 def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
-    """Execute all deterministic rules over 100% of rows in canonicalized tables."""
-    # 1. Ensure canonical tables are materialized
+    """Execute all domain pack rules in dependency order, then cross-domain rules."""
     materialize_raw_to_canonical(conn, migration_id)
-    
-    # Clear previous findings for this migration
+
     conn.execute("DELETE FROM validation_findings WHERE migration_id = ?", [migration_id])
-    
-    all_findings: List[Dict[str, Any]] = []
-    
-    # 2. RULE_VIN_001: Scan all vehicles
-    vehicle_rows = conn.execute("SELECT vin FROM vehicles").fetchall()
-    for (vin,) in vehicle_rows:
-        is_valid, reason, expected_cd = validate_iso_3779_vin(vin)
-        if not is_valid:
-            conn.execute("UPDATE vehicles SET vin_valid = FALSE, tier = 3 WHERE vin = ?", [vin])
-            all_findings.append({
-                "finding_id": f"find_{uuid.uuid4().hex[:10]}",
-                "migration_id": migration_id,
-                "rule_id": "RULE_VIN_001",
-                "severity": "CRITICAL",
-                "tier": 3,
-                "touches_money": False,
-                "entity_table": "vehicles",
-                "record_ref": vin,
-                "legacy_value": vin,
-                "expected_value": f"Check digit '{expected_cd}'" if expected_cd else "Valid ISO 3779 VIN",
-                "delta_amount": Decimal("0.00"),
-                "message": f"Invalid VIN '{vin}': {reason}"
-            })
+    conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
 
-    # 3. RULE_ODO_002: Odometer monotonicity
-    odo_findings = validate_odometer_monotonicity(conn, migration_id)
-    for f in odo_findings:
-        conn.execute("UPDATE repair_orders SET tier = 3 WHERE ro_id = ?", [f["record_ref"]])
-    all_findings.extend(odo_findings)
+    packs = ordered_packs()
+    ctx = RuleContext(
+        migration_id=migration_id,
+        settings=settings,
+        pack_configs={p.name: p.load_configs() for p in packs},
+    )
+    existing_tables = {
+        row[0]
+        for row in conn.execute("SELECT table_name FROM information_schema.tables").fetchall()
+    }
 
-    # 4. RULE_RO_003 & RULE_RO_008: RO line sums vs header
-    ro_findings = validate_ro_line_sums(conn, migration_id)
-    for f in ro_findings:
-        if f["entity_table"] == "repair_orders":
-            conn.execute("UPDATE repair_orders SET tier = 3 WHERE ro_id = ?", [f["record_ref"]])
-    all_findings.extend(ro_findings)
+    all_findings: list[Finding] = []
+    for pack in packs:
+        for rule in pack.rules:
+            if set(rule.requires) <= existing_tables:
+                all_findings.extend(_as_finding(f) for f in rule.run(conn, migration_id, ctx))
 
-    # 5. RULE_GL_004: GL debits == credits
-    gl_findings = validate_gl_journals(conn, migration_id)
-    all_findings.extend(gl_findings)
+    all_findings.extend(_as_finding(f) for f in financial_source_findings(conn, migration_id))
 
-    # 6. RULE_FK_005_PRE: Foreign key integrity for open ROs
-    fk_findings = validate_fk_integrity_pre(conn, migration_id)
-    for f in fk_findings:
-        if f["tier"] == 3:
-            conn.execute("UPDATE repair_orders SET tier = 3 WHERE ro_id = ?", [f["record_ref"]])
-    all_findings.extend(fk_findings)
+    for rule in CROSS_DOMAIN_RULES:
+        if set(rule.requires) <= existing_tables:
+            all_findings.extend(_as_finding(f) for f in rule.run(conn, migration_id, ctx))
 
-    # 7. RULE_TYPE_006: Types and date normalizations
-    type_findings = validate_types_and_dates(conn, migration_id)
-    all_findings.extend(type_findings)
+    apply_tiers(conn, all_findings)
 
-    all_findings.extend(financial_source_findings(conn, migration_id))
-
-    # 8. Insert findings into DuckDB
-    for f in all_findings:
-        conn.execute("""
+    for finding in all_findings:
+        related_json = json.dumps(list(finding.related_domains)) if finding.related_domains else None
+        conn.execute(
+            """
             INSERT INTO validation_findings (
-                finding_id, migration_id, rule_id, severity, tier,
+                finding_id, migration_id, rule_id, domain, related_domains, severity, tier,
                 touches_money, entity_table, record_ref, legacy_value,
                 expected_value, delta_amount, message
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, [
-            f["finding_id"], f["migration_id"], f["rule_id"], f["severity"],
-            f["tier"], f["touches_money"], f["entity_table"], f["record_ref"],
-            f["legacy_value"], f["expected_value"], f["delta_amount"], f["message"]
-        ])
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                finding.finding_id,
+                migration_id,
+                finding.rule_id,
+                finding.domain,
+                related_json,
+                str(finding.severity),
+                int(finding.tier),
+                bool(finding.touches_money),
+                finding.entity_table,
+                finding.record_ref,
+                finding.legacy_value,
+                finding.expected_value,
+                finding.delta_amount,
+                finding.message,
+            ],
+        )
 
-    # Update migrations stepper state
-    conn.execute("UPDATE migrations SET current_step = 4, stale_from_step = CASE WHEN stale_from_step IS NOT NULL THEN 5 END WHERE migration_id = ?", [migration_id])
+    conn.execute(
+        "UPDATE migrations SET current_step = 4, stale_from_step = CASE WHEN stale_from_step IS NOT NULL THEN 5 END WHERE migration_id = ?",
+        [migration_id],
+    )
 
+    serialized = [
+        {**f.to_dict(migration_id), "delta_amount": str(f.delta_amount)}
+        for f in all_findings
+    ]
     return {
         "migration_id": migration_id,
         "summary": validation_summary(conn, migration_id),
-        "findings": [{**f, "delta_amount": str(f["delta_amount"])} for f in all_findings]
+        "findings": serialized,
     }
 
-def validation_summary(conn, migration_id):
-    tier1_clean = conn.execute("""
-        SELECT (SELECT COUNT(*) FROM vehicles WHERE tier = 1) +
-               (SELECT COUNT(*) FROM repair_orders WHERE tier = 1) +
-               (SELECT COUNT(*) FROM gl_journals WHERE tier = 1)
-    """).fetchone()[0]
-    total, tier2, tier3, amount = conn.execute("""
+
+def validation_summary(conn: duckdb.DuckDBPyConnection, migration_id: str) -> Dict[str, Any]:
+    """Summarize Tier 1 clean rows and validation finding counts."""
+    materialized_targets = {
+        spec.target_table for p in ordered_packs() for spec in p.sources if spec.materialize
+    } | {
+        extra for p in ordered_packs() for spec in p.sources for extra in spec.extra_targets
+    }
+    tiered_tables = [
+        target.name
+        for p in ordered_packs()
+        for target in p.targets
+        if target.has_tier_column and target.name in materialized_targets
+    ]
+    tier1_clean = sum(
+        conn.execute(f"SELECT COUNT(*) FROM {table} WHERE tier = 1").fetchone()[0]
+        for table in tiered_tables
+    )
+    total, tier2, tier3, amount = conn.execute(
+        """
         SELECT COUNT(*), COUNT(*) FILTER (WHERE tier = 2), COUNT(*) FILTER (WHERE tier = 3),
                COALESCE(SUM(ABS(delta_amount)) FILTER (WHERE touches_money), 0.00)
         FROM validation_findings WHERE migration_id = ?
-    """, [migration_id]).fetchone()
-    return {"tier1_clean_records": tier1_clean, "tier2_warning_count": tier2,
-            "tier3_critical_count": tier3, "total_findings": total, "unexplained_dollars": str(amount)}
+        """,
+        [migration_id],
+    ).fetchone()
+    return {
+        "tier1_clean_records": tier1_clean,
+        "tier2_warning_count": tier2,
+        "tier3_critical_count": tier3,
+        "total_findings": total,
+        "unexplained_dollars": str(amount),
+    }

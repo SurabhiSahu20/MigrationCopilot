@@ -3,7 +3,7 @@
 import re
 import uuid
 from decimal import Decimal
-from app.services.materializer import CUSTOMER_SOURCES, approved_projection, source_rows
+from app.services.materializer import approved_projection, get_customer_sources, source_rows
 from typing import Dict, List, Any, Set, Tuple, Optional
 import duckdb
 from app.services.duplicate_adjudicator import describe_pair, surname, weighted_score
@@ -73,7 +73,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         if owner and vin:
             vins.setdefault(owner, set()).add(vin)
     raw_records = []
-    for table, dept in CUSTOMER_SOURCES.items():
+    for table, dept in get_customer_sources().items():
         for row in source_rows(conn, table, bindings[table]):
             if not row.get("unified_customer_id"):
                 continue
@@ -276,13 +276,14 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         )
     """)
 
+    conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM validation_findings WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST'", [migration_id])
     conn.execute("""
         INSERT INTO validation_findings (
-            finding_id, migration_id, rule_id, severity, tier, touches_money,
+            finding_id, migration_id, rule_id, domain, severity, tier, touches_money,
             entity_table, record_ref, legacy_value, expected_value, delta_amount, message
         )
-        SELECT uuid(), ?, 'RULE_FK_005_POST',
+        SELECT uuid(), ?, 'RULE_FK_005_POST', 'service',
             CASE WHEN ro.status = 'OPEN' THEN 'CRITICAL' ELSE 'WARNING' END,
             CASE WHEN ro.status = 'OPEN' THEN 3 ELSE 2 END,
             ro.status = 'OPEN' AND COALESCE(ro.ro_total, 0.00) <> 0.00,

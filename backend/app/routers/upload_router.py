@@ -9,6 +9,7 @@ from app.db.duckdb_manager import close_workspace_db, get_workspace_db
 from app.models.api import UploadResponse
 from app.models.auth import User
 from app.services.ingestion import get_staged_tables, ingest_dataframe_to_raw_table, ingest_synthetic_bundle
+from app.services.materializer import get_source_targets
 from app.services.upload_classification import parse_upload, table_for_upload
 from app.services.upload_limits import MAX_FILE_BYTES, MAX_FILES
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
@@ -34,8 +35,9 @@ async def upload_files(
     assignments: list[str] = Form(default=[]),
     user: User = Depends(require_role(DATA_ROLES)),
 ):
-    if not 1 <= len(files) <= MAX_FILES:
-        raise HTTPException(413, "Upload one to seven files per batch.")
+    max_files = max(MAX_FILES, len(get_source_targets()))
+    if not 1 <= len(files) <= max_files:
+        raise HTTPException(413, f"Upload one to {max_files} files per batch.")
     if assignments and len(assignments) != len(files):
         raise HTTPException(422, "Supply one table assignment per file.")
     existing = active_workspace(migration_id) if migration_id else None
