@@ -13,6 +13,7 @@ import {
   Users,
   GitPullRequest,
   FileCheck,
+  Layers,
   DollarSign,
   LogOut,
   Repeat,
@@ -100,13 +101,14 @@ export const Layout: React.FC = () => {
   const availableStep = Math.max(1, Math.min(currentStep + 1, status?.stale_from_step ?? 7));
 
   const steps = [
-    { num: 1, name: 'Ingest Files', path: '/upload', icon: FileSpreadsheet },
-    { num: 2, name: 'Profile & Mask', path: '/profile', icon: ShieldCheck },
-    { num: 3, name: 'AI Mapping', path: '/mapping', icon: Cpu },
-    { num: 4, name: 'Rule Engine', path: '/validation', icon: CheckCircle2 },
-    { num: 5, name: 'Deduplication', path: '/dedup', icon: Users },
-    { num: 6, name: 'Review Queue', path: '/review-queue', icon: GitPullRequest, badge: tier3Count > 0 ? `${tier3Count}` : undefined },
-    { num: 7, name: 'Report & Sign-Off', path: '/report', icon: FileCheck },
+    { id: 'upload', displayNum: 1, pipelineStep: 1, isOverview: false, name: 'Ingest Files', path: '/upload', icon: FileSpreadsheet },
+    { id: 'domains', displayNum: 2, pipelineStep: 1, isOverview: true, name: 'Domains', path: '/domains', icon: Layers },
+    { id: 'profile', displayNum: 3, pipelineStep: 2, isOverview: false, name: 'Profile & Mask', path: '/profile', icon: ShieldCheck },
+    { id: 'mapping', displayNum: 4, pipelineStep: 3, isOverview: false, name: 'AI Mapping', path: '/mapping', icon: Cpu },
+    { id: 'validation', displayNum: 5, pipelineStep: 4, isOverview: false, name: 'Rule Engine', path: '/validation', icon: CheckCircle2 },
+    { id: 'dedup', displayNum: 6, pipelineStep: 5, isOverview: false, name: 'Deduplication', path: '/dedup', icon: Users },
+    { id: 'review', displayNum: 7, pipelineStep: 6, isOverview: false, name: 'Review Queue', path: '/review-queue', icon: GitPullRequest, badge: tier3Count > 0 ? `${tier3Count}` : undefined },
+    { id: 'report', displayNum: 8, pipelineStep: 7, isOverview: false, name: 'Report & Sign-Off', path: '/report', icon: FileCheck },
   ];
 
   const handleRoleChange = async (event: React.FormEvent) => {
@@ -132,7 +134,7 @@ export const Layout: React.FC = () => {
   };
 
   const activeStep = steps.find((step) => step.path === location.pathname);
-  const staleStep = steps.find((step) => step.num === status?.stale_from_step);
+  const staleStep = steps.find((step) => !step.isOverview && step.pipelineStep === status?.stale_from_step);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#0A1120] text-[#F1F5F9] md:flex-row">
@@ -157,18 +159,18 @@ export const Layout: React.FC = () => {
             <div className="hidden px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8] md:block">
               Pipeline Steps
             </div>
-            {steps.filter(step => user?.role !== 'viewer' || step.num === 7).map((step) => {
-              const locked = step.num !== 7 && step.num > availableStep;
-              const blocked = step.num === 6 && tier3Count > 0;
-              const passed = step.num <= currentStep && !blocked && !locked;
+            {steps.filter(step => user?.role !== 'viewer' || step.id === 'domains' || step.id === 'report').map((step) => {
+              const locked = step.isOverview ? !migrationId : (step.pipelineStep !== 7 && step.pipelineStep > availableStep);
+              const blocked = !step.isOverview && step.pipelineStep === 6 && tier3Count > 0;
+              const passed = !step.isOverview && step.pipelineStep <= currentStep && !blocked && !locked;
               const Icon = locked ? Lock : blocked ? ShieldAlert : passed ? CheckCircle2 : step.icon;
               const label = locked ? 'Pending' : blocked ? 'Blocked' : passed ? 'Passed' :
-                activeStep?.num === step.num ? 'In progress' : 'Ready';
+                activeStep?.id === step.id ? 'In progress' : 'Ready';
               if (locked) {
                 return (
-                  <div key={step.num} aria-disabled="true"
+                  <div key={step.id} aria-disabled="true"
                     className="flex shrink-0 items-center gap-2 px-2 py-2 text-xs text-[#94A3B8] md:px-3">
-                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-[#243554] font-mono">{step.num}</span>
+                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-[#243554] font-mono">{step.displayNum}</span>
                     <Icon className="size-4 shrink-0" aria-hidden="true" />
                     <span>{step.name}</span>
                     <span className="sr-only">{label}</span>
@@ -177,7 +179,7 @@ export const Layout: React.FC = () => {
               }
               return (
                 <NavLink
-                  key={step.num}
+                  key={step.id}
                   to={step.path}
                   className={({ isActive }) =>
                     `flex shrink-0 items-center justify-between rounded px-2 py-2 text-xs font-medium transition-colors md:px-3 ${
@@ -189,7 +191,7 @@ export const Layout: React.FC = () => {
                 >
                   <div className="flex items-center space-x-2.5">
                     <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-current font-mono text-[11px]">
-                      {step.num}
+                      {step.displayNum}
                     </span>
                     <Icon className={`w-4 h-4 flex-shrink-0 ${blocked ? 'text-[#F87171]' : passed ? 'text-[#4ADE80]' : ''}`} aria-hidden="true" />
                     <span className="sr-only">{label}</span>
@@ -306,14 +308,14 @@ export const Layout: React.FC = () => {
               <h1 className="text-xl font-semibold">No active migration</h1>
               <p className="mt-2 text-sm text-[#94A3B8]">A migration specialist can start a migration. Signed reports will appear on the Report &amp; Sign-Off page.</p>
             </div>
-          ) : user?.role === 'viewer' && location.pathname !== '/report' ? <Navigate to="/report" replace /> :
-            !migrationId && activeStep && activeStep.num > 1 && activeStep.num < 7 ? <Navigate to="/upload" replace /> :
-              activeStep && activeStep.num > 1 && activeStep.num < 7 && !status ? (
+          ) : user?.role === 'viewer' && location.pathname !== '/report' && location.pathname !== '/domains' ? <Navigate to="/report" replace /> :
+            !migrationId && activeStep && (activeStep.isOverview || (activeStep.pipelineStep > 1 && activeStep.pipelineStep < 7)) ? <Navigate to="/upload" replace /> :
+              activeStep && !activeStep.isOverview && activeStep.pipelineStep > 1 && activeStep.pipelineStep < 7 && !status ? (
                 statusError ? <div role="alert" className="flex items-center gap-3 text-sm text-[#F87171]">
                   Migration status could not be loaded.
                   <button onClick={refreshStatus} className="rounded border border-[#243554] px-3 py-1 text-[#F1F5F9]">Retry</button>
                 </div> : <p role="status" className="text-sm text-[#94A3B8]">Loading migration status…</p>
-              ) : activeStep && activeStep.num > availableStep && activeStep.num < 7 ? (
+              ) : activeStep && !activeStep.isOverview && activeStep.pipelineStep > availableStep && activeStep.pipelineStep < 7 ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
               ) : <Outlet context={{
                 migrationId, setActiveMigration, clearActiveMigration, refreshStatus,

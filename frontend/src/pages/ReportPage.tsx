@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Download, FileCheck, Lock, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileCheck, Lock, ShieldCheck, Trash2 } from 'lucide-react';
 import { reportApi } from '../api/client';
 import { ReportPreview, ReportSignoff } from '../api/types';
 import { ControlTotalsTable, formatDollars } from '../components/ControlTotalsTable';
+import { DomainBadge } from '../components/DomainBadge';
 import { useMigration } from '../components/Layout';
 import { SignOffStamp } from '../components/SignOffStamp';
 import { useAuth } from '../context/AuthContext';
@@ -129,6 +130,12 @@ export function ReportPage() {
         <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-sm text-[#F87171]">
           <div className="flex items-center gap-2 font-semibold"><Lock className="size-4" /> Export locked</div>
           <p className="mt-1">Unexplained dollars {formatDollars(totals.unexplained_dollars)} · {totals.tier3_pending_count} pending Tier 3</p>
+          {totals.unsigned_domains && totals.unsigned_domains.length > 0 && (
+            <p className="mt-1 text-xs">
+              Unsigned domains: {totals.unsigned_domains.join(', ')} ·{' '}
+              <Link to="/domains" className="underline text-[#14B8A6]">Sign off domains</Link>
+            </p>
+          )}
           {totals.blockers.length > 0 && <ul className="mt-2 space-y-1 text-xs">
             {totals.blockers.map((blocker, index) => (
               <li key={index} className="flex items-center gap-2">
@@ -139,8 +146,113 @@ export function ReportPage() {
         </div>
       )}
 
-      <ControlTotalsTable summary={totals} />
+      <ControlTotalsTable summary={totals} domains={report.domains} />
       {exceptions.narrative && <p className="text-sm text-[#94A3B8]">{exceptions.narrative}</p>}
+
+      {report.domains && Object.keys(report.domains).length > 0 && (
+        <section aria-labelledby="per-domain-report-heading" className="space-y-3">
+          <h2 id="per-domain-report-heading" className="text-sm font-semibold">Per-Domain Reconciliation &amp; Sign-Off</h2>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {Object.entries(report.domains).map(([domainName, section]) => {
+              const clean = section.unexplained_dollars === '0.00';
+              return (
+                <div key={domainName} className="rounded-lg border border-[#243554] bg-[#111C33] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <DomainBadge domain={domainName} />
+                      <span className="text-xs font-mono text-[#94A3B8]">
+                        {section.record_counts.total_source_rows} src · {section.record_counts.total_target_rows} canonical
+                      </span>
+                    </div>
+                    {section.signoff ? (
+                      <span className="inline-flex items-center gap-1 rounded border border-[#22C55E]/40 bg-[#22C55E]/15 px-2 py-0.5 text-[10px] font-semibold text-[#4ADE80]">
+                        <ShieldCheck className="size-3" />
+                        Signed by {section.signoff.signed_by_user} ({section.signoff.signed_by_role})
+                      </span>
+                    ) : (
+                      <span className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-semibold text-[#FBBF24]">
+                        Unsigned
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex gap-3 font-mono">
+                      <span className="text-[#4ADE80]">T1: {section.findings_summary.tier1}</span>
+                      <span className="text-[#FBBF24]">T2: {section.findings_summary.tier2}</span>
+                      <span className="text-[#F87171]">T3: {section.findings_summary.tier3}</span>
+                    </div>
+                    <span className={`font-mono font-semibold ${clean ? 'text-[#4ADE80]' : 'text-[#F87171]'}`}>
+                      Unexplained: {formatDollars(section.unexplained_dollars)}
+                    </span>
+                  </div>
+
+                  {section.signoff && (
+                    <div className="font-mono text-[10px] text-[#94A3B8]">
+                      Manifest {section.signoff.domain_manifest_sha256.slice(0, 12)} · {section.signoff.signed_at_utc}
+                    </div>
+                  )}
+
+                  {!report.summary_only && (
+                    <details className="border-t border-[#243554] pt-2 text-xs">
+                      <summary className="cursor-pointer text-[#14B8A6]">
+                        Domain decisions ({section.decisions.length})
+                      </summary>
+                      {section.decisions.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-[#243554]">
+                          {section.decisions.map((decision, idx) => (
+                            <li key={idx} className="py-1.5">
+                              <div className="font-mono">{decision.entity_table} · {decision.record_ref} · {decision.rule_id} · {decision.status}</div>
+                              {decision.decision_note && <div className="text-[#94A3B8]">{decision.decision_note}</div>}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-[#94A3B8]">No domain review decisions recorded.</p>
+                      )}
+                    </details>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {report.cross_domain && (
+        <section aria-labelledby="cross-domain-report-heading" className="rounded-lg border border-[#243554] bg-[#111C33] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 id="cross-domain-report-heading" className="text-sm font-semibold">Cross-Domain Checks</h2>
+              <DomainBadge domain="cross_domain" />
+            </div>
+            <span className="text-xs font-mono text-[#94A3B8]">
+              {report.cross_domain.findings.length} findings · {report.cross_domain.decisions.length} decisions
+            </span>
+          </div>
+          {report.cross_domain.findings.length === 0 ? (
+            <p className="text-xs text-[#94A3B8]">No cross-domain findings recorded.</p>
+          ) : (
+            <ul className="divide-y divide-[#243554] text-xs">
+              {report.cross_domain.findings.map((finding, index) => (
+                <li key={index} className="space-y-1 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold text-[#F1F5F9]">{finding.rule_id}</span>
+                      <DomainBadge domain="cross_domain" relatedDomains={finding.related_domains} />
+                      <span className="font-mono text-[#94A3B8]">T{finding.tier} · {finding.entity_table} · {finding.record_ref}</span>
+                    </div>
+                    <span className={`font-mono ${finding.delta_amount === '0.00' ? 'text-[#94A3B8]' : 'text-[#F87171]'}`}>
+                      {formatDollars(finding.delta_amount)}
+                    </span>
+                  </div>
+                  <p className="text-[#94A3B8]">{finding.message}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {!report.summary_only && <><details className="rounded-lg border border-[#243554] bg-[#111C33] p-4">
         <summary className="cursor-pointer text-sm font-semibold">Merge lineage · {report.merge_lineage.length} source records</summary>

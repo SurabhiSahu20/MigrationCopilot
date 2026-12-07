@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { UploadPage } from './pages/UploadPage';
+import { DomainsPage } from './pages/DomainsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { MappingPage } from './pages/MappingPage';
 import { ValidationPage } from './pages/ValidationPage';
@@ -42,6 +43,7 @@ export const App: React.FC = () => {
           >
             <Route index element={<Navigate to="/upload" replace />} />
             <Route path="upload" element={<UploadPage />} />
+            <Route path="domains" element={<DomainsPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="mapping" element={<MappingPage />} />
             <Route path="validation" element={<ValidationPage />} />

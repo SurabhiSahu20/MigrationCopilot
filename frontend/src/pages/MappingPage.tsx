@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { mappingApi } from '../api/client';
 import { MappingProposal, MappingResponse, QuarantinedColumn } from '../api/types';
 import { ConfidenceBadge } from '../components/ConfidenceBadge';
+import { DomainBadge, DOMAIN_FILTER_OPTIONS, inferTableDomain } from '../components/DomainBadge';
 import { QuarantineDrawer } from '../components/QuarantineDrawer';
 import {
   Cpu,
@@ -23,6 +24,7 @@ export const MappingPage: React.FC = () => {
   const [proposals, setProposals] = useState<MappingProposal[]>([]);
   const [quarantined, setQuarantined] = useState<QuarantinedColumn[]>([]);
   const [activeTab, setActiveTab] = useState<'mapped' | 'quarantine'>('mapped');
+  const [domainFilter, setDomainFilter] = useState<string>('all');
   const [mappingMode, setMappingMode] = useState<MappingResponse["mapping_mode"]>(null);
   const [error, setError] = useState<string | null>(null);
   
@@ -103,6 +105,14 @@ export const MappingPage: React.FC = () => {
       )
     );
   };
+
+  const mappingDomainOptions = DOMAIN_FILTER_OPTIONS.filter((opt) => opt.key !== 'cross_domain');
+  const filteredProposals = domainFilter === 'all'
+    ? proposals
+    : proposals.filter((p) => inferTableDomain(p.legacy_table) === domainFilter);
+  const filteredQuarantined = domainFilter === 'all'
+    ? quarantined
+    : quarantined.filter((q) => inferTableDomain(q.legacy_table) === domainFilter);
 
   if (loading) {
     return (
@@ -235,6 +245,29 @@ export const MappingPage: React.FC = () => {
             )}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            {mappingDomainOptions.map((opt) => {
+              const count = opt.key === 'all'
+                ? proposals.length + quarantined.length
+                : proposals.filter((p) => inferTableDomain(p.legacy_table) === opt.key).length
+                  + quarantined.filter((q) => inferTableDomain(q.legacy_table) === opt.key).length;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setDomainFilter(opt.key)}
+                  className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${
+                    domainFilter === opt.key
+                      ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                      : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  {opt.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
           {/* Mapped Columns Table */}
           {activeTab === 'mapped' && (
             <div className="bg-[#111C33] border border-[#243554] rounded-xl overflow-hidden shadow-lg">
@@ -252,10 +285,13 @@ export const MappingPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#243554]/50">
-                    {proposals.map((p) => (
+                    {filteredProposals.map((p) => (
                       <tr key={p.proposal_id} className="hover:bg-[#192744]/40 transition">
                         <td className="px-4 py-3 font-mono font-medium text-[#F1F5F9]">
-                          <span className="text-[#94A3B8] text-[11px] block">{p.legacy_table}</span>
+                          <div className="mb-1 flex items-center gap-1.5">
+                            <DomainBadge domain={inferTableDomain(p.legacy_table)} />
+                            <span className="text-[#94A3B8] text-[11px]">{p.legacy_table}</span>
+                          </div>
                           <span className="text-[#14B8A6]">{p.legacy_column}</span>
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px]">
@@ -326,10 +362,13 @@ export const MappingPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#243554]/50">
-                    {quarantined.map((q) => (
+                    {filteredQuarantined.map((q) => (
                       <tr key={q.quarantine_id} className="hover:bg-[#192744]/40 transition">
                         <td className="px-4 py-3 font-mono font-medium text-[#F87171]">
-                          <span className="text-[#94A3B8] text-[11px] block">{q.legacy_table}</span>
+                          <div className="mb-1 flex items-center gap-1.5">
+                            <DomainBadge domain={inferTableDomain(q.legacy_table)} />
+                            <span className="text-[#94A3B8] text-[11px]">{q.legacy_table}</span>
+                          </div>
                           <span>{q.legacy_column}</span>
                         </td>
                         <td className="px-4 py-3 text-[#F1F5F9] text-xs max-w-sm">

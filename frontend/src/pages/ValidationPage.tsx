@@ -1,9 +1,10 @@
 import { formatDollars } from '../components/ControlTotalsTable';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { mappingApi, validationApi } from '../api/client';
 import { ValidationFinding, ValidationSummary } from '../api/types';
+import { DomainBadge, DOMAIN_FILTER_OPTIONS } from '../components/DomainBadge';
 import { TierBadge } from '../components/TierBadge';
 import {
   ArrowRight,
@@ -15,6 +16,8 @@ import {
 
 export const ValidationPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const domainFilter = searchParams.get('domain') || 'all';
   const [loading, setLoading] = useState(true);
   const [mappingsConfirmed, setMappingsConfirmed] = useState(false);
   const [running, setRunning] = useState(false);
@@ -76,7 +79,23 @@ export const ValidationPage: React.FC = () => {
     }
   };
 
-  const filteredFindings = findings.filter((f) => {
+  const setDomainFilter = (domain: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (domain === 'all') next.delete('domain');
+    else next.set('domain', domain);
+    setSearchParams(next, { replace: true });
+  };
+
+  const matchesDomain = (f: ValidationFinding, filter: string) => {
+    if (filter === 'all') return true;
+    const dom = f.domain ?? 'core';
+    if (filter === 'cross_domain') return dom === 'cross_domain';
+    return dom === filter || (f.related_domains ?? []).includes(filter);
+  };
+
+  const domainScopedFindings = findings.filter((f) => matchesDomain(f, domainFilter));
+
+  const filteredFindings = domainScopedFindings.filter((f) => {
     if (tierFilter === 'tier3' && f.tier !== 3) return false;
     if (tierFilter === 'tier2' && f.tier !== 2) return false;
     if (tierFilter === 'money' && !f.touches_money) return false;
@@ -207,60 +226,82 @@ export const ValidationPage: React.FC = () => {
 
       {/* Filter Bar & Search */}
       {findings.length > 0 && (
-        <div className="bg-[#111C33] border border-[#243554] p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center space-x-2 overflow-x-auto pb-1 sm:pb-0">
-            <Filter className="w-3.5 h-3.5 text-[#94A3B8] flex-shrink-0" />
-            <button
-              onClick={() => setTierFilter('all')}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                tierFilter === 'all'
-                  ? 'bg-[#14B8A6] text-[#0A1120]'
-                  : 'bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
-              }`}
-            >
-              All Findings ({findings.length})
-            </button>
-            <button
-              onClick={() => setTierFilter('tier3')}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                tierFilter === 'tier3'
-                  ? 'bg-[#EF4444] text-[#F1F5F9]'
-                  : 'bg-[#192744] text-[#F87171] hover:bg-[#192744]/80'
-              }`}
-            >
-              Tier 3 Blockers ({findings.filter((f) => f.tier === 3).length})
-            </button>
-            <button
-              onClick={() => setTierFilter('tier2')}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                tierFilter === 'tier2'
-                  ? 'bg-[#F59E0B] text-[#0A1120]'
-                  : 'bg-[#192744] text-[#FBBF24] hover:bg-[#192744]/80'
-              }`}
-            >
-              Tier 2 Warnings ({findings.filter((f) => f.tier === 2).length})
-            </button>
-            <button
-              onClick={() => setTierFilter('money')}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                tierFilter === 'money'
-                  ? 'bg-[#F59E0B] text-[#0A1120]'
-                  : 'bg-[#192744] text-[#FBBF24] hover:bg-[#192744]/80'
-              }`}
-            >
-              Touches Money ({findings.filter((f) => f.touches_money).length})
-            </button>
+        <div className="bg-[#111C33] border border-[#243554] p-3 rounded-xl space-y-3 shadow-md">
+          <div className="flex flex-wrap items-center gap-2">
+            {DOMAIN_FILTER_OPTIONS.map((opt) => {
+              const count = findings.filter((f) => matchesDomain(f, opt.key)).length;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setDomainFilter(opt.key)}
+                  className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${
+                    domainFilter === opt.key
+                      ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                      : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  {opt.label} ({count})
+                </button>
+              );
+            })}
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#94A3B8]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search rule ID, VIN, or record..."
-              className="pl-8 pr-3 py-1.5 bg-[#0A1120] border border-[#243554] rounded text-xs text-[#F1F5F9] placeholder-[#94A3B8] focus:border-[#14B8A6] focus:outline-none w-full sm:w-64"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center space-x-2 overflow-x-auto pb-1 sm:pb-0">
+              <Filter className="w-3.5 h-3.5 text-[#94A3B8] flex-shrink-0" />
+              <button
+                onClick={() => setTierFilter('all')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                  tierFilter === 'all'
+                    ? 'bg-[#14B8A6] text-[#0A1120]'
+                    : 'bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                All Findings ({domainScopedFindings.length})
+              </button>
+              <button
+                onClick={() => setTierFilter('tier3')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                  tierFilter === 'tier3'
+                    ? 'bg-[#EF4444] text-[#F1F5F9]'
+                    : 'bg-[#192744] text-[#F87171] hover:bg-[#192744]/80'
+                }`}
+              >
+                Tier 3 Blockers ({domainScopedFindings.filter((f) => f.tier === 3).length})
+              </button>
+              <button
+                onClick={() => setTierFilter('tier2')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                  tierFilter === 'tier2'
+                    ? 'bg-[#F59E0B] text-[#0A1120]'
+                    : 'bg-[#192744] text-[#FBBF24] hover:bg-[#192744]/80'
+                }`}
+              >
+                Tier 2 Warnings ({domainScopedFindings.filter((f) => f.tier === 2).length})
+              </button>
+              <button
+                onClick={() => setTierFilter('money')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                  tierFilter === 'money'
+                    ? 'bg-[#F59E0B] text-[#0A1120]'
+                    : 'bg-[#192744] text-[#FBBF24] hover:bg-[#192744]/80'
+                }`}
+              >
+                Touches Money ({domainScopedFindings.filter((f) => f.touches_money).length})
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#94A3B8]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search rule ID, VIN, or record..."
+                className="pl-8 pr-3 py-1.5 bg-[#0A1120] border border-[#243554] rounded text-xs text-[#F1F5F9] placeholder-[#94A3B8] focus:border-[#14B8A6] focus:outline-none w-full sm:w-64"
+              />
+            </div>
           </div>
         </div>
       )}
@@ -285,7 +326,10 @@ export const ValidationPage: React.FC = () => {
                   <tr key={f.finding_id} className="hover:bg-[#192744]/40 transition">
                     <td className="px-4 py-3">
                       <div className="font-mono font-bold text-xs text-[#F1F5F9] mb-1">{f.rule_id}</div>
-                      <TierBadge tier={f.tier as 1 | 2 | 3} touchesMoney={f.touches_money} />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <TierBadge tier={f.tier as 1 | 2 | 3} touchesMoney={f.touches_money} />
+                        <DomainBadge domain={f.domain ?? 'core'} relatedDomains={f.related_domains} />
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px]">
                       <span className="text-[#94A3B8] block">{f.entity_table}</span>

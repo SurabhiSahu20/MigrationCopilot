@@ -10,6 +10,8 @@ import {
   EvaluationResult,
   ReportPreview,
   ReportSignoff,
+  DomainsOverviewResponse,
+  DomainSignoffResponse,
   ReviewDecision,
   ReviewAssistance,
   ReviewQueueResponse,
@@ -133,12 +135,24 @@ export const mappingApi = {
 export const validationApi = {
   runValidation: (migrationId: string) =>
     apiRequest<ValidationResponse>(`/api/validation/${migrationId}/run`, { method: 'POST' }),
-  getFindings: (migrationId: string, tier?: number, ruleId?: string) => {
-    let url = `/api/validation/${migrationId}/findings?`;
-    if (tier !== undefined) url += `tier=${tier}&`;
-    if (ruleId) url += `rule_id=${ruleId}&`;
-    return apiRequest<ValidationResponse>(url);
+  getFindings: (migrationId: string, tier?: number, ruleId?: string, domain?: string) => {
+    const params = new URLSearchParams();
+    if (tier !== undefined) params.set('tier', String(tier));
+    if (ruleId) params.set('rule_id', ruleId);
+    if (domain && domain !== 'all') params.set('domain', domain);
+    const qs = params.toString();
+    return apiRequest<ValidationResponse>(`/api/validation/${migrationId}/findings${qs ? `?${qs}` : ''}`);
   },
+};
+
+export const domainsApi = {
+  list: (migrationId: string) =>
+    apiRequest<DomainsOverviewResponse>(`/api/domains/${migrationId}`),
+  signoff: (migrationId: string, domain: string) =>
+    apiRequest<DomainSignoffResponse>(`/api/domains/${migrationId}/${domain}/signoff`, {
+      method: 'POST',
+      body: JSON.stringify({ attested: true }),
+    }),
 };
 
 export const dedupApi = {
@@ -157,11 +171,13 @@ export const reviewApi = {
       `/api/routing/${migrationId}/run`,
       { method: 'POST' }
     ),
-  getQueue: (migrationId: string, tier?: number, status?: string) => {
-    let url = `/api/review/${migrationId}/queue?`;
-    if (tier !== undefined) url += `tier=${tier}&`;
-    if (status) url += `status=${status}&`;
-    return apiRequest<ReviewQueueResponse>(url);
+  getQueue: (migrationId: string, tier?: number, status?: string, domain?: string) => {
+    const params = new URLSearchParams();
+    if (tier !== undefined) params.set('tier', String(tier));
+    if (status) params.set('status', status);
+    if (domain && domain !== 'all') params.set('domain', domain);
+    const qs = params.toString();
+    return apiRequest<ReviewQueueResponse>(`/api/review/${migrationId}/queue${qs ? `?${qs}` : ''}`);
   },
   assist: (migrationId: string, reviewId: string) =>
     apiRequest<ReviewAssistance>(`/api/review/${migrationId}/${reviewId}/assist`, { method: 'POST' }),

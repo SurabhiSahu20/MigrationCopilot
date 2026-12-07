@@ -18,6 +18,7 @@ const tableOptions = {
   raw_customers_service: 'Service customers',
   raw_customers_accounting: 'Accounting customers',
   raw_vehicles: 'Vehicles',
+  raw_inventory: 'Vehicle inventory',
   raw_repair_orders: 'Repair orders',
   raw_ro_lines: 'Repair order lines',
   raw_gl_journals: 'GL journal lines',
@@ -170,13 +171,21 @@ export const UploadPage: React.FC = () => {
                 {stagedTables.length} Tables Loaded
               </span>
             </div>
-            <button
-              onClick={() => navigate('/profile')}
-              className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
-            >
-              <span>Proceed to Step 2: Profile & Mask</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => navigate('/domains')}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#192744] hover:bg-[#243554] border border-[#14B8A6]/40 text-[#14B8A6] font-semibold text-xs rounded transition"
+              >
+                <span>View Domains Overview</span>
+              </button>
+              <button
+                onClick={() => navigate('/profile')}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
+              >
+                <span>Proceed to Step 2: Profile & Mask</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">

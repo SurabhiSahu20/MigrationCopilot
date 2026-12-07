@@ -14,7 +14,8 @@ import {
   Keyboard,
   RefreshCw,
 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { DOMAIN_FILTER_OPTIONS, inferTableDomain } from '../components/DomainBadge';
 import { TierBadge } from '../components/TierBadge';
 import { useMigration } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,8 @@ export const ReviewQueuePage: React.FC = () => {
   const { user } = useAuth();
   const { migrationId, refreshStatus, openDemoRoleSwitcher } = useMigration();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const domainFilter = searchParams.get('domain') || 'all';
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [routing, setRouting] = useState(false);
@@ -83,16 +86,36 @@ export const ReviewQueuePage: React.FC = () => {
     }
   }, [location.key, location.search]);
 
+  const setDomainFilter = (domain: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (domain === 'all') next.delete('domain');
+    else next.set('domain', domain);
+    setSearchParams(next, { replace: true });
+    setFocusedIdx(0);
+  };
+
+  const matchesItemDomain = (item: ReviewItem, filter: string) => {
+    if (filter === 'all') return true;
+    const dom = item.domain ?? 'core';
+    if (filter === 'cross_domain') return dom === 'cross_domain';
+    return dom === filter || (item.related_domains ?? []).includes(filter);
+  };
+
+  const domainScopedItems = items.filter((item) => matchesItemDomain(item, domainFilter));
+  const domainScopedAutoApplied = autoApplied.filter(
+    (record) => domainFilter === 'all' || inferTableDomain(record.entity_table) === domainFilter
+  );
+
   // Filter items by active tab
-  const filteredItems = items.filter((item) => {
+  const filteredItems = domainScopedItems.filter((item) => {
     if (activeTab === 'tier3') return item.tier === 3 && item.status === 'PENDING';
     if (activeTab === 'tier2') return item.tier === 2 && item.status === 'PENDING';
     return activeTab === 'resolved' && item.status !== 'PENDING';
   });
 
-  const tier3Count = items.filter((i) => i.tier === 3 && i.status === 'PENDING').length;
-  const tier2Count = items.filter((i) => i.tier === 2 && i.status === 'PENDING').length;
-  const resolvedCount = items.filter((i) => i.status !== 'PENDING').length;
+  const tier3Count = domainScopedItems.filter((i) => i.tier === 3 && i.status === 'PENDING').length;
+  const tier2Count = domainScopedItems.filter((i) => i.tier === 2 && i.status === 'PENDING').length;
+  const resolvedCount = domainScopedItems.filter((i) => i.status !== 'PENDING').length;
 
   // Clamp focused index
   useEffect(() => {
@@ -218,10 +241,31 @@ export const ReviewQueuePage: React.FC = () => {
         </div>
       )}
 
+      {/* Domain Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {DOMAIN_FILTER_OPTIONS.map((opt) => {
+          const count = items.filter((item) => matchesItemDomain(item, opt.key)).length;
+          return (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setDomainFilter(opt.key)}
+              className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${
+                domainFilter === opt.key
+                  ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                  : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+              }`}
+            >
+              {opt.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Tabs */}
       <div className="flex space-x-1 border-b border-[#243554]">
         {([
-          { key: 'tier1' as TabKey, label: 'Tier 1 Auto-Applied', count: autoApplied.length, color: 'text-[#4ADE80]' },
+          { key: 'tier1' as TabKey, label: 'Tier 1 Auto-Applied', count: domainScopedAutoApplied.length, color: 'text-[#4ADE80]' },
           { key: 'tier3' as TabKey, label: 'Tier 3 Blockers', count: tier3Count, color: 'text-[#F87171]' },
           { key: 'tier2' as TabKey, label: 'Tier 2 One-Click', count: tier2Count, color: 'text-[#FBBF24]' },
           { key: 'resolved' as TabKey, label: 'Resolved History', count: resolvedCount, color: 'text-[#4ADE80]' },
@@ -262,7 +306,7 @@ export const ReviewQueuePage: React.FC = () => {
       )}
 
       {/* Empty State */}
-      {!loading && (activeTab === 'tier1' ? autoApplied.length === 0 : filteredItems.length === 0) && (
+      {!loading && (activeTab === 'tier1' ? domainScopedAutoApplied.length === 0 : filteredItems.length === 0) && (
         <div className="text-center py-12 text-[#94A3B8]">
           <GitPullRequest className="w-8 h-8 mx-auto mb-2 opacity-40" />
           <p className="text-sm">
@@ -273,7 +317,7 @@ export const ReviewQueuePage: React.FC = () => {
         </div>
       )}
 
-      {!loading && activeTab === 'tier1' && autoApplied.length > 0 && (
+      {!loading && activeTab === 'tier1' && domainScopedAutoApplied.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-[#243554] bg-[#111C33] p-4">
           <TierBadge tier={1} />
           <table className="mt-3 w-full text-left text-xs">
@@ -286,7 +330,7 @@ export const ReviewQueuePage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {autoApplied.map((record) => (
+              {domainScopedAutoApplied.map((record) => (
                 <tr key={`${record.entity_table}:${record.record_ref}`} className="border-t border-[#243554]">
                   <td className="p-2 font-mono">{record.record_ref}</td>
                   <td className="p-2">{record.entity_table}</td>

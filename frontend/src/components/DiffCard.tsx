@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { DomainBadge } from './DomainBadge';
 import { TierBadge } from './TierBadge';
 import { ReviewAssistance, ReviewDecision, ReviewItem } from '../api/types';
 
@@ -192,8 +193,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
     >
       {/* Header Bar */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#243554]/40">
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2">
           <TierBadge tier={item.tier} touchesMoney={item.touches_money} />
+          <DomainBadge domain={item.domain ?? 'core'} relatedDomains={item.related_domains} />
           <span className="text-[11px] text-[#94A3B8]">
             {isHistoricalWarning ? 'Historical link warning' : item.item_type.replace(/_/g, ' ')}
           </span>
