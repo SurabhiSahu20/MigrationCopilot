@@ -47,7 +47,7 @@ def capture_seed42_snapshot() -> dict:
                 """
                 SELECT rule_id, entity_table, record_ref, tier, delta_amount
                 FROM validation_findings
-                WHERE migration_id = ?
+                WHERE migration_id = ? AND severity <> 'INFO'
                 """,
                 [migration_id],
             ).fetchall()

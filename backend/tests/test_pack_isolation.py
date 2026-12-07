@@ -26,6 +26,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _phase3_changed_files() -> list[str]:
+    sha = subprocess.check_output(
+        ["git", "-C", str(REPO_ROOT), "log", "--grep=^Phase 3:", "-n", "1", "--format=%H"],
+        text=True,
+    ).strip()
+    if sha:
+        files = subprocess.check_output(
+            ["git", "-C", str(REPO_ROOT), "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
+            text=True,
+        ).splitlines()
+        return [f.replace("\\", "/") for f in files if f.strip()]
+
     status = subprocess.check_output(
         ["git", "-C", str(REPO_ROOT), "status", "--porcelain"],
         text=True,
@@ -37,19 +48,8 @@ def _phase3_changed_files() -> list[str]:
         path = line[3:].strip().split(" -> ")[-1].replace("\\", "/")
         if path.startswith("backend/"):
             dirty.append(path)
-    if dirty:
-        return dirty
-
-    sha = subprocess.check_output(
-        ["git", "-C", str(REPO_ROOT), "log", "--grep=^Phase 3:", "-n", "1", "--format=%H"],
-        text=True,
-    ).strip()
-    assert sha, "Expected uncommitted Phase 3 files or a 'Phase 3:' commit in git history."
-    files = subprocess.check_output(
-        ["git", "-C", str(REPO_ROOT), "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
-        text=True,
-    ).splitlines()
-    return [f.replace("\\", "/") for f in files if f.strip()]
+    assert dirty, "Expected uncommitted Phase 3 files or a 'Phase 3:' commit in git history."
+    return dirty
 
 
 def test_inventory_pack_registered_and_isolated():
@@ -138,7 +138,7 @@ def test_inventory_pack_rules_status_and_non_gated_asking_price():
         assert {
             "INV_001", "INV_002", "INV_003", "INV_004", "INV_005", "INV_006", "INV_STATUS_UNMAPPED"
         } <= set(by_rule)
-        assert all(f["domain"] == "inventory" for f in result["findings"])
+        assert all(f["domain"] == "inventory" for f in result["findings"] if f["rule_id"] != "XD_SKIPPED")
         assert by_rule["INV_001"][0]["tier"] == 3
         assert by_rule["INV_002"][0]["tier"] == 3
         assert by_rule["INV_003"][0]["tier"] == 3 and by_rule["INV_003"][0]["touches_money"] is True

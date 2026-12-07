@@ -9,6 +9,7 @@ from typing import Any, Dict
 import duckdb
 
 from app.domains import ordered_packs
+from app.domains.cross_domain import enrich_cross_domain_review
 from app.services.reconciliation import log_void_orders, reconcile
 
 
@@ -70,6 +71,7 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         for pack in packs:
             if pack.review_enricher is not None:
                 pack.review_enricher(conn, r_id, ref, legacy_payload, proposed_payload)
+        enrich_cross_domain_review(conn, r_id, ref, legacy_payload, proposed_payload)
 
         rev_id = f"rev_{uuid.uuid4().hex[:10]}"
         conn.execute(

@@ -115,10 +115,11 @@ CREATE TABLE IF NOT EXISTS validation_findings (
     related_domains VARCHAR
 );
 
--- A known orphan needs one review decision even when both passes report it.
+-- A known orphan needs one review decision even when both passes report it; INFO records stay out of review_queue.
 CREATE VIEW IF NOT EXISTS actionable_validation_findings AS
 SELECT f.* FROM validation_findings f
-WHERE NOT (
+WHERE f.severity <> 'INFO'
+        AND NOT (
             f.rule_id = 'RULE_FK_005_POST' AND EXISTS (
                 SELECT 1 FROM validation_findings pre
                 WHERE pre.migration_id = f.migration_id AND pre.entity_table = f.entity_table

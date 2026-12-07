@@ -84,8 +84,7 @@ def run_deterministic_rules(conn: duckdb.DuckDBPyConnection, migration_id: str) 
     all_findings.extend(_as_finding(f) for f in financial_source_findings(conn, migration_id))
 
     for rule in CROSS_DOMAIN_RULES:
-        if set(rule.requires) <= existing_tables:
-            all_findings.extend(_as_finding(f) for f in rule.run(conn, migration_id, ctx))
+        all_findings.extend(_as_finding(f) for f in rule.run(conn, migration_id, ctx))
 
     apply_tiers(conn, all_findings)
 
