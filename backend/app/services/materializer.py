@@ -50,6 +50,11 @@ def get_money_fields() -> set[str]:
     return {f.name for target in get_target_tables().values() for f in target.fields if f.is_money}
 
 
+def get_decimal_fields() -> set[str]:
+    """Return all decimal/money-formatted field names (protected or not) across packs."""
+    return {f.name for target in get_target_tables().values() for f in target.fields if f.kind == "money"}
+
+
 def get_date_fields() -> set[str]:
     """Return date field names across all registered packs."""
     return {f.name for target in get_target_tables().values() for f in target.fields if f.kind == "date"}
@@ -166,7 +171,7 @@ def approved_projection(conn: Any, migration_id: str):
 def transform(value: Any, field: str, hint: str) -> Any:
     """Apply deterministic field-kind and transform-hint normalization."""
     cleaned = str(value).strip() if value is not None else ""
-    if field in get_money_fields():
+    if field in get_decimal_fields():
         if hint == "integer_cents":
             if not cleaned:
                 return ZERO

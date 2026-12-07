@@ -15,7 +15,7 @@ from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, 
 
 from cryptography.exceptions import InvalidSignature
 from app.services.export_crypto import signing_key, verification_key
-from app.services.materializer import get_money_fields
+from app.services.materializer import get_decimal_fields, get_money_fields
 from app.services.reconciliation import get_export_columns, records
 from app.services.reviewer_assist import reconciliation_narrative
 from app.services.operational_metrics import workflow_metrics
@@ -40,12 +40,18 @@ def manifest_hash(csv_files, report):
 
 
 def verify_bundle(archive, public_key):
-    expected = {f"star_package/{table}.csv" for table in get_export_columns()}
+    allowed = {f"star_package/{table}.csv" for table in get_export_columns()}
     with ZipFile(archive) as bundle:
         names = bundle.namelist()
-        if len(names) != len(expected) + 2 or set(names) != expected | {REPORT_JSON, REPORT_PDF}:
+        if len(names) != len(set(names)):
             return False
-        csv_files = {name.rsplit("/", 1)[-1]: bundle.read(name) for name in expected}
+        name_set = set(names)
+        if not {REPORT_JSON, REPORT_PDF} <= name_set:
+            return False
+        csv_members = name_set - {REPORT_JSON, REPORT_PDF}
+        if not csv_members or not (csv_members <= allowed):
+            return False
+        csv_files = {name.rsplit("/", 1)[-1]: bundle.read(name) for name in csv_members}
         report = json.loads(bundle.read(REPORT_JSON))
         stamp = report["signoff"]
         digest = manifest_hash(csv_files, report)
@@ -68,7 +74,7 @@ UNESCAPED_COLUMNS = get_money_fields() | {"calculated_line_sum", "total_debits",
 
 
 def spreadsheet_safe(column, value):
-    unescaped = get_money_fields() | {"calculated_line_sum", "total_debits", "total_credits"}
+    unescaped = get_decimal_fields() | {"calculated_line_sum", "total_debits", "total_credits"}
     if column in unescaped or not isinstance(value, str):
         return value
     if value.startswith(("\t", "\n", "\r")) or value.lstrip("\ufeff \t\r\n\f\v").startswith(("=", "+", "-", "@")):

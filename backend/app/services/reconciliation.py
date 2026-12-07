@@ -21,34 +21,55 @@ from app.services.materializer import (
 ZERO = Decimal("0.00")
 
 
-def get_control_totals() -> list[ControlTotal]:
-    """Return all ControlTotal definitions across registered packs in display order."""
+def get_control_totals(packs=None) -> list[ControlTotal]:
+    """Return ControlTotal definitions across the given (or all) packs in display order."""
+    pack_list = ordered_packs() if packs is None else packs
     indexed = [
         (ct.display_order, idx, ct)
         for idx, ct in enumerate(
-            ct for pack in ordered_packs() for ct in pack.control_totals
+            ct for pack in pack_list for ct in pack.control_totals
         )
     ]
     indexed.sort(key=lambda item: (item[0], item[1]))
     return [item[2] for item in indexed]
 
 
-def get_fields() -> tuple[str, ...]:
+def get_fields(packs=None) -> tuple[str, ...]:
     """Return ordered unique protected control-total metric names."""
     seen: list[str] = []
-    for ct in get_control_totals():
+    for ct in get_control_totals(packs):
         if ct.metric not in seen:
             seen.append(ct.metric)
     return tuple(seen)
 
 
-def get_export_columns() -> dict[str, str]:
+def get_export_columns(packs=None) -> dict[str, str]:
     """Return export column lists keyed by canonical target table name."""
+    pack_list = ordered_packs() if packs is None else packs
     return {
         target.name: " ".join(target.export_columns)
-        for pack in ordered_packs()
+        for pack in pack_list
         for target in pack.targets
     }
+
+
+def _active_packs(conn: Any):
+    """Return packs with staged raw_* sources or populated canonical tables in this workspace."""
+    staged = {
+        row[0]
+        for row in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE starts_with(table_name, 'raw_')"
+        ).fetchall()
+    }
+    all_registered = ordered_packs()
+    active = []
+    for pack in all_registered:
+        if any(spec.raw_table in staged for spec in pack.sources):
+            active.append(pack)
+            continue
+        if any(conn.execute(f"SELECT 1 FROM {t.name} LIMIT 1").fetchone() is not None for t in pack.targets):
+            active.append(pack)
+    return active or all_registered
 
 
 FIELDS = get_fields()
@@ -157,8 +178,8 @@ def source_money(conn: Any, migration_id: str):
     return facts, blockers, void_orders
 
 
-def verified_rows(conn: Any, migration_id: str, void_orders: set[str]):
-    """Collect verified, excluded, held, and orphan rows across all canonical tables."""
+def verified_rows(conn: Any, migration_id: str, void_orders: set[str], active_packs=None):
+    """Collect verified, excluded, held, and orphan rows across active canonical tables."""
     excluded: dict[str, set[str]] = defaultdict(set)
     held: dict[str, set[str]] = defaultdict(set)
     for table, ref in conn.execute(
@@ -180,7 +201,7 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str]):
 
     package = {}
     orphan_lines = []
-    for table, column_list in get_export_columns().items():
+    for table, column_list in get_export_columns(active_packs).items():
         columns = column_list.split()
         rows = records(conn, f"SELECT {', '.join(columns)} FROM {table} ORDER BY {columns[0]}")
         retained = []
@@ -204,28 +225,30 @@ def verified_rows(conn: Any, migration_id: str, void_orders: set[str]):
                     excluded[table].add(ref)
                 elif parent in held["repair_orders"]:
                     held[table].add(ref)
-                elif parent not in package["repair_orders"][1]:
+                elif "repair_orders" not in package or parent not in package["repair_orders"][1]:
                     orphan_lines.append(ref)
                     continue
             if table == "gl_journal_lines":
-                if row["journal_entry_id"] not in package["gl_journals"][1]:
+                if "gl_journals" not in package or row["journal_entry_id"] not in package["gl_journals"][1]:
                     continue
             if ref not in excluded[table] and ref not in held[table]:
                 retained.append(row)
         package[table] = (columns, {row[columns[0]]: row for row in retained})
 
-    customers = package["customers_unified"][1]
-    legacy_owners = dict(conn.execute("SELECT legacy_customer_id, unified_customer_id FROM merge_lineage").fetchall())
-    for vehicle in package["vehicles"][1].values():
-        owner = legacy_owners.get(vehicle["unified_customer_id"], vehicle["unified_customer_id"])
-        vehicle["unified_customer_id"] = owner if owner in customers else None
+    if "customers_unified" in package and "vehicles" in package:
+        customers = package["customers_unified"][1]
+        legacy_owners = dict(conn.execute("SELECT legacy_customer_id, unified_customer_id FROM merge_lineage").fetchall())
+        for vehicle in package["vehicles"][1].values():
+            owner = legacy_owners.get(vehicle["unified_customer_id"], vehicle["unified_customer_id"])
+            vehicle["unified_customer_id"] = owner if owner in customers else None
 
-    line_sums: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for line in package["ro_lines"][1].values():
-        if line["line_total"] is not None:
-            line_sums[line["ro_id"]] += line["line_total"]
-    for ref, order in package["repair_orders"][1].items():
-        order["calculated_line_sum"] = line_sums[ref]
+    if "ro_lines" in package and "repair_orders" in package:
+        line_sums: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for line in package["ro_lines"][1].values():
+            if line["line_total"] is not None:
+                line_sums[line["ro_id"]] += line["line_total"]
+        for ref, order in package["repair_orders"][1].items():
+            order["calculated_line_sum"] = line_sums[ref]
     return package, excluded, orphan_lines
 
 
@@ -297,8 +320,9 @@ class Reconciliation:
 
 def reconcile(conn: Any, migration_id: str) -> Reconciliation:
     """Reconcile source totals, verified package totals, approved adjustments, and exclusions."""
+    active_packs = _active_packs(conn)
     legacy, blockers, void_orders = source_money(conn, migration_id)
-    package, excluded, orphans = verified_rows(conn, migration_id, void_orders)
+    package, excluded, orphans = verified_rows(conn, migration_id, void_orders, active_packs=active_packs)
     for ref in orphans:
         blockers.append({"code": "ORPHAN_RO_LINE", "record_ref": ref})
     current_step, stale = conn.execute(
@@ -313,8 +337,8 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
         [migration_id],
     ).fetchone()[0]
 
-    control_totals_spec = get_control_totals()
-    fields = get_fields()
+    control_totals_spec = get_control_totals(active_packs)
+    fields = get_fields(active_packs)
     verified: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
 
     cts_by_entity: dict[str, list[ControlTotal]] = defaultdict(list)
@@ -336,18 +360,19 @@ def reconcile(conn: Any, migration_id: str) -> Reconciliation:
                 val = row.get(ct.source_field)
                 verified[table, ref, ct.metric] += val if val is not None else ZERO
 
-    gl_cts = [ct for ct in control_totals_spec if ct.entity_table == "gl_journals"]
-    for line in package["gl_journal_lines"][1].values():
-        journal = line["journal_entry_id"]
-        for ct in gl_cts:
-            if line.get(ct.source_field) is not None:
-                verified["gl_journals", journal, ct.metric] += line[ct.source_field]
-    for ref, row in package["gl_journals"][1].items():
-        row["total_debits"] = verified["gl_journals", ref, "gl_debits"]
-        row["total_credits"] = verified["gl_journals", ref, "gl_credits"]
-        row["is_balanced"] = row["total_debits"] == row["total_credits"]
-        if not row["is_balanced"]:
-            blockers.append({"code": "RULE_GL_004", "record_ref": ref})
+    if "gl_journal_lines" in package and "gl_journals" in package:
+        gl_cts = [ct for ct in control_totals_spec if ct.entity_table == "gl_journals"]
+        for line in package["gl_journal_lines"][1].values():
+            journal = line["journal_entry_id"]
+            for ct in gl_cts:
+                if line.get(ct.source_field) is not None:
+                    verified["gl_journals", journal, ct.metric] += line[ct.source_field]
+        for ref, row in package["gl_journals"][1].items():
+            row["total_debits"] = verified["gl_journals", ref, "gl_debits"]
+            row["total_credits"] = verified["gl_journals", ref, "gl_credits"]
+            row["is_balanced"] = row["total_debits"] == row["total_credits"]
+            if not row["is_balanced"]:
+                blockers.append({"code": "RULE_GL_004", "record_ref": ref})
 
     adjustments: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
     for table, ref, field, amount in conn.execute(
