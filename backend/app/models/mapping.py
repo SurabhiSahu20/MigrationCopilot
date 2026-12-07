@@ -1,16 +1,18 @@
 """Pydantic contracts for provider tool-use column mapping and quarantine proposals."""
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal, List, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, Literal, List, Optional
 
-TargetTableLiteral = Literal[
-    "customers_unified",
-    "vehicles",
-    "repair_orders",
-    "ro_lines",
-    "gl_journals",
-    "gl_journal_lines"
-]
+TargetTableLiteral = str
+
+
+def _target_table_schema(schema: dict[str, Any]) -> None:
+    """Populate target_table enum dynamically from registered domain packs."""
+    from app.db.star_schema import get_canonical_table_definitions
+
+    props = schema.get("properties", {})
+    if "target_table" in props:
+        props["target_table"]["enum"] = list(get_canonical_table_definitions())
 
 TransformHintLiteral = Literal[
     "none",
@@ -38,14 +40,24 @@ QuarantineStatusLiteral = Literal[
 ]
 
 class ColumnMappingProposal(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_target_table_schema)
     legacy_table: str
     legacy_column: str
-    target_table: TargetTableLiteral
+    target_table: str
     target_column: str
     confidence: float = Field(ge=0.0, le=1.0)
     reasoning: str = Field(min_length=10, max_length=500)
     transform_hint: TransformHintLiteral = "none"
+
+    @field_validator("target_table")
+    @classmethod
+    def validate_target_table(cls, value: str) -> str:
+        """Ensure target_table belongs to a registered domain pack."""
+        from app.db.star_schema import get_canonical_table_definitions
+
+        if value not in get_canonical_table_definitions():
+            raise ValueError(f"Unknown canonical target table: {value}")
+        return value
 
 class QuarantinedColumnProposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
