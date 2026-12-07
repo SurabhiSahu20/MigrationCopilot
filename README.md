@@ -14,13 +14,13 @@ The launcher installs Python and Node dependencies, creates a private `.env` wit
 
 Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and select **Load Synthetic Bundle**. The local API listens on port 8000.
 
-### Docker
+### DOCKER
 
 After creating `.env` with private keys, run `docker compose up --build` from the repository root. Compose uses the same ports as the local launcher, so stop the launcher first if you are switching to Docker. For the local demo, set `DEMO_MODE=true` and use four unique demo passwords. Open `http://127.0.0.1:5173` with `VITE_API_BASE_URL=http://127.0.0.1:8000` so both services use the same hostname for cookies. Both published ports bind to loopback. Compose configures a single bridge gateway as an additional permitted peer for local demo authentication. If the bridge subnet overlaps another Docker network, set `COMPOSE_SUBNET` and `COMPOSE_GATEWAY` together in `.env`.
 
 Verified with Docker Compose 5.7.0 and Colima on Apple silicon from a clean Git snapshot plus the Compose gateway fix. The test used alternate loopback ports and exercised login, CSRF, synthetic ingest, cached mapping, validation, deduplication, routing, evaluation, and viewer access restrictions.
 
-### Accounts
+### ACCOUNTS
 
 On first run the local launcher generates four unique demo passwords in the private `.env` file. Demo login is limited to loopback in development. The launcher preserves existing configuration. Replace retired demo passwords with independent random values of at least 16 characters.
 
