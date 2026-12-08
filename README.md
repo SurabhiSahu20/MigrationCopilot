@@ -271,35 +271,7 @@ Ed25519 verification checks the exact `star_package/*.csv` bytes, canonical JSON
 
 ---
 
-## Testing, Benchmarks & Evaluation
 
-### Run Test Suites & Builds
-
-```sh
-(cd backend && ../venv/bin/python -m pytest -q)
-(cd frontend && npx --no-install tsc --noEmit && npm run build)
-(cd frontend && npm test)
-```
-
-Regenerate the OpenAPI schema and TypeScript client types after backend API changes:
-
-```sh
-(cd backend && ../venv/bin/python -m scripts.export_openapi > openapi.json)
-npm --prefix frontend run generate:api
-```
-
-### CLI Benchmarks & In-App Metrics
-
-In the UI, after running mapping, validation, and deduplication on the synthetic bundle, open **Evaluation Metrics** in the sidebar (`GET /api/evaluate/{migration_id}`) to inspect mapping accuracy, fault precision/recall, and duplicate F1 alongside mapping mode provenance.
-
-Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/AI_EVALUATION.md) for full options and human-study scoring):
-
-```sh
-(cd backend && ../venv/bin/python -m scripts.evaluate_ai mapping --seeds 42 43 44)
-(cd backend && ../venv/bin/python -m scripts.evaluate_ai dedup)
-(cd backend && ../venv/bin/python -m scripts.evaluate_scale 10000)
-(cd backend && ../venv/bin/python -m scripts.evaluate_scale 100000)
-```
 
 ### Recorded Prototype Benchmarks (from [PROGRESS.md](PROGRESS.md))
 * **Seed-42 Cached Regression:** 100% field mapping accuracy (55/55 outcomes), 100% validator precision & recall (41/41 injected faults), 1.000 duplicate F1 (45/45 pairs).
