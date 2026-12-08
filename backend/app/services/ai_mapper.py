@@ -197,7 +197,7 @@ async def map_single_table(
 ) -> Tuple[TableMappingResponse, bool]:
     """Map a single legacy table using provider tool-use if live, or deterministic fallback."""
     proposal, is_fallback, _ = await map_single_table_with_sources(
-        conn, migration_id, table_name, raw_pii_set, replay_slot=replay_slot
+        conn, migration_id, table_name, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid
     )
     return proposal, is_fallback
 
@@ -207,7 +207,7 @@ async def map_single_table_with_sources(
     migration_id: str,
     table_name: str,
     raw_pii_set: Set[str],
-    *, replay_slot: int = 0,
+    *, replay_slot: int = 0, hybrid: bool = False,
 ) -> Tuple[TableMappingResponse, bool, Dict[str, str]]:
     """Map a single legacy table and return per-column provenance sources."""
     # 1. Fetch column names (excluding _raw_row_num)
@@ -267,7 +267,8 @@ async def map_single_table_with_sources(
     if mode in {"cached", "fuzzy"}:
         use_fixture = mode == "cached" and synthetic
         event(reason="legacy_fixture_lookup" if use_fixture else "fuzzy_baseline")
-        return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture), True
+        resp = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture)
+        return resp, True, {m.legacy_column: "fallback" for m in resp.mappings}
     vocabulary = load_vocabulary()
     baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False, vocabulary=vocabulary)
     pinned = []
@@ -287,16 +288,16 @@ async def map_single_table_with_sources(
                 candidate.reasoning = f"Fallback suggestion: {candidate.reasoning}"[:500]
     if mode == "live" and not workspace_can_use_provider(conn, migration_id):
         event(reason="gemini_synthetic_only")
-        return baseline, True
+        return baseline, True, {m.legacy_column: "fallback" for m in baseline.mappings}
 
     if hybrid and not pending:
         event(stop="lexical_only")
-        return baseline, False
+        return baseline, False, {m.legacy_column: "lexical" for m in baseline.mappings}
 
     if mode == "live" and not live_available():
         event(reason="missing_provider_key")
         logger.warning("Mapping fallback for %s: missing_provider_key", table_name)
-        return baseline, True
+        return baseline, True, {m.legacy_column: "fallback" for m in baseline.mappings}
 
     if mode == "live" and not live_available():
         event(reason="missing_provider_key")
@@ -344,7 +345,9 @@ async def map_single_table_with_sources(
 
     try:
         profile = build_masked_table_profile(conn, table_name)
-        if variant == "S4":
+        if hybrid:
+            profile.columns = [col for col in profile.columns if col.column_name in pending]
+        elif variant == "S4":
             profile.columns = [col for col in profile.columns if col.column_name in unresolved_cols]
         assert_no_pii_in_payload([table_name, *sorted(all_table_cols)], raw_pii_set)
         by_alias = {}
@@ -513,13 +516,17 @@ async def map_single_table_with_sources(
                             if hybrid:
                                 for row in proposal.mappings:
                                     row.reasoning = f"AI suggestion: {row.reasoning}"[:500]
-                                proposal.mappings = pinned + proposal.mappings
-                            return proposal, False
-                            merged_mappings = [*lex_mappings, *proposal.mappings] if variant == "S4" else list(proposal.mappings)
-                            sources = {
-                                **{m.legacy_column: "lexical" for m in lex_mappings},
-                                **{m.legacy_column: "ai" for m in proposal.mappings},
-                            }
+                                merged_mappings = [*pinned, *proposal.mappings]
+                                sources = {
+                                    **{m.legacy_column: "lexical" for m in pinned},
+                                    **{m.legacy_column: "ai" for m in proposal.mappings},
+                                }
+                            else:
+                                merged_mappings = [*lex_mappings, *proposal.mappings] if variant == "S4" else list(proposal.mappings)
+                                sources = {
+                                    **{m.legacy_column: "lexical" for m in lex_mappings},
+                                    **{m.legacy_column: "ai" for m in proposal.mappings},
+                                }
                             return (
                                 TableMappingResponse(
                                     legacy_table=table_name,
@@ -562,7 +569,8 @@ async def map_single_table_with_sources(
         skipped_ai=False,
     )
     logger.warning("Mapping fallback for %s: %s (%s)", table_name, failure, error_class or "no_exception")
-    return baseline, True
+    if hybrid:
+        return baseline, True, {m.legacy_column: "fallback" for m in baseline.mappings}
     if variant == "S4" and lex_mappings:
         fb = generate_fallback_mapping(
             table_name,
@@ -607,9 +615,7 @@ async def run_ai_mapping_all_tables(
     conn.execute("DELETE FROM mapping_runs WHERE migration_id = ?", [migration_id])
 
     # Run concurrently via asyncio.gather per Errata §2.6
-    tasks = [map_single_table(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
-    results = await asyncio.gather(*tasks)
-    tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot) for t in raw_tables]
+    tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
     results = await asyncio.gather(*tasks) if tasks else []
     
     # Store proposals and quarantined columns into DuckDB
@@ -641,10 +647,6 @@ async def run_ai_mapping_all_tables(
             needs_review = money or m.confidence < 0.85 or m.reasoning.startswith(("AI suggestion: ", "Fallback suggestion: "))
             status = "needs_review" if needs_review else "proposed_high_confidence"
             src = sources_by_col.get(m.legacy_column, "fallback" if is_fallback else "ai")
-            if (src == "ai" and m.target_column in money_fields) or m.confidence < 0.85:
-                status = "needs_review"
-            else:
-                status = "proposed_high_confidence"
             prop_id = f"prop_{uuid.uuid4().hex[:10]}"
             conn.execute("""
                 INSERT INTO mapping_proposals (
@@ -669,7 +671,6 @@ async def run_ai_mapping_all_tables(
                 "status": status,
                 "requires_explicit_confirmation": money,
                 "source": src,
-                "status": status
             })
 
         for q in proposal.quarantined:

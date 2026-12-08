@@ -74,16 +74,6 @@ async def upload_files(
     explicit_occupied = set(occupied)
     for index, file in enumerate(files):
         payload = await file.read(MAX_FILE_BYTES + 1)
-        filename = file.filename or f"File {index + 1}"
-        try:
-            frame = parse_upload(payload, filename)
-            table = table_for_upload(frame.columns, assignments[index] if assignments else None)
-        except HTTPException as error:
-            raise HTTPException(error.status_code, f"{filename}: {error.detail}") from None
-        if table in occupied:
-            raise HTTPException(409, f"Source table {table} is already staged or assigned in this batch.")
-        occupied.add(table)
-        parsed.append((table, frame))
         parsed_file = parse_upload_with_metadata(payload, file.filename or "")
         frame = parsed_file.frame
         warnings.extend(parsed_file.warnings)
@@ -149,20 +139,11 @@ async def upload_files(
     conn.begin()
     try:
         invalidate_downstream(conn, mid)
-        conn.execute("""
-            UPDATE migrations SET current_step = 2,
-                synthetic_upload = ? AND (? OR synthetic_upload OR synthetic_manifest IS NOT NULL),
-                synthetic_manifest = NULL, mapping_benchmark = NULL, mapping_mode = NULL
-            WHERE migration_id = ?
-        """, [synthetic_upload, migration_id is None, mid])
-        conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [mid])
-        for table, frame in parsed:
-            ingest_dataframe_to_raw_table(conn, frame, table)
-        staged = get_staged_tables(conn)
         conn.execute(
             """
             UPDATE migrations
             SET current_step = 2,
+                synthetic_upload = ? AND (? OR synthetic_upload OR synthetic_manifest IS NOT NULL),
                 synthetic_manifest = NULL,
                 mapping_benchmark = NULL,
                 mapping_mode = NULL,
@@ -172,7 +153,7 @@ async def upload_files(
                 domains_confirmed_at = NULL
             WHERE migration_id = ?
             """,
-            [mid],
+            [synthetic_upload, migration_id is None, mid],
         )
         conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [mid])
         staged = []
@@ -189,6 +170,7 @@ async def upload_files(
                 method=method,
                 row_count=res["row_count"],
             )
+        staged = get_staged_tables(conn)
         classifications = get_source_classifications(conn, mid)
         conn.commit()
     except Exception:

@@ -217,6 +217,7 @@ async def confirm_all_high_confidence(
     """Confirm high-confidence proposals eligible for bulk review."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     rows = conn.execute("""
         SELECT proposal_id, legacy_table, target_table, target_column FROM mapping_proposals
         WHERE migration_id = ? AND status = 'proposed_high_confidence' AND confidence >= 0.85
@@ -228,16 +229,5 @@ async def confirm_all_high_confidence(
         conn.execute("""
             UPDATE mapping_proposals SET status = 'confirmed' WHERE proposal_id IN (SELECT unnest(?))
         """, [eligible])
-    require_domains_confirmed(conn, migration_id)
-    money_fields = sorted(get_money_fields())
-    placeholders = ", ".join("?" for _ in money_fields)
-    money_clause = f"AND NOT (COALESCE(source, 'ai') = 'ai' AND target_column IN ({placeholders}))" if money_fields else ""
-    changed = conn.execute(f"""
-        UPDATE mapping_proposals
-        SET status = 'confirmed'
-        WHERE migration_id = ? AND confidence >= 0.85 AND status <> 'confirmed' {money_clause}
-        RETURNING proposal_id
-    """, [migration_id, *money_fields]).fetchall()
-    if changed:
         invalidate_downstream(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

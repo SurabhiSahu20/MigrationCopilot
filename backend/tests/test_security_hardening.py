@@ -222,6 +222,7 @@ def test_upload_appends_delimited_csv_to_existing_migration(monkeypatch):
             assert second.status_code == 200, second.text
             assert second.json()["migration_id"] == mid
             assert {table["table_name"] for table in second.json()["tables"]} == {"raw_customers_sales", "raw_vehicles"}
+            assert client.post(f"/api/domains/{mid}/confirm").status_code == 200
             send = AsyncMock(side_effect=AssertionError("Imported data should stay out of Gemini."))
             monkeypatch.setattr(GuardedProvider, "send", send)
             mapping = client.post(f"/api/mapping/{mid}/run")
@@ -270,6 +271,7 @@ def test_opted_in_synthetic_upload_uses_gemini_until_an_unmarked_batch(monkeypat
         assert upload.status_code == 200, upload.text
         mid = upload.json()["migration_id"]
         try:
+            assert client.post(f"/api/domains/{mid}/confirm").status_code == 200
             assert client.get(f"/api/migrations/{mid}/status").json()["live_ai_available"]
             mapped = client.post(f"/api/mapping/{mid}/run").json()
             assert mapped["mapping_mode"] == "live"
@@ -281,6 +283,7 @@ def test_opted_in_synthetic_upload_uses_gemini_until_an_unmarked_batch(monkeypat
             more = client.post("/api/upload/files", data={"assignments": "raw_customers_sales", "migration_id": mid},
                                files={"files": ("sales.csv", b"unified_customer_id,customer_deposit\nS-1,0.00\n", "text/csv")})
             assert more.status_code == 200, more.text
+            assert client.post(f"/api/domains/{mid}/confirm").status_code == 200
             assert not client.get(f"/api/migrations/{mid}/status").json()["live_ai_available"]
             assert client.post(f"/api/mapping/{mid}/run").json()["mapping_mode"] == "fallback"
             assert fake.await_count == 2
