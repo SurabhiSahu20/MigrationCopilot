@@ -14,7 +14,6 @@ from app.domains.base import ControlTotal
 from app.services.materializer import (
     approved_projection,
     get_money_fields,
-    get_source_specs,
     get_target_tables,
     source_rows,
 )

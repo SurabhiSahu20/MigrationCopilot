@@ -2,7 +2,6 @@
 
 import re
 import json
-from decimal import Decimal
 from typing import Dict, List, Any, Set, Union
 import duckdb
 from pydantic import BaseModel

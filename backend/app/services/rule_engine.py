@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict
 import duckdb
 
 from app.config import settings

@@ -3,7 +3,7 @@
  * navigation (J/K/A/R/Esc), live unexplained dollars counter, and DiffCard
  * side-by-side inspection for every routed item.
  *
- * Per Errata §2.7: Keyboard shortcuts disabled when focus is in textarea/input.
+ * Keyboard shortcuts are disabled when focus is in a textarea or input.
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';

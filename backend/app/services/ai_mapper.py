@@ -27,7 +27,6 @@ from app.services.masking import assert_no_pii_in_payload, build_masked_table_pr
 
 logger = logging.getLogger(__name__)
 
-# Header sanitization per Errata §1.4
 def sanitize_header_for_ai(header: str) -> str:
     """Strip control characters, truncate to 64 chars, and restrict to safe character set."""
     cleaned = re.sub(r'[\x00-\x1f\x7f]', '', header.strip())
@@ -38,13 +37,7 @@ def validate_mapping_proposal(
     proposal: TableMappingResponse,
     all_table_cols: Set[str]
 ) -> Tuple[bool, List[str]]:
-    """Strict validation for submit_mapping_proposal tool per Errata §1.4.
-    
-    Checks:
-    1. Every target table and target column exists in canonical model schema.
-    2. Zero duplicate target column mappings per table.
-    3. Completeness check: mapped cols + quarantined cols == all staged cols exactly once.
-    """
+    """Validate submit_mapping_proposal output against canonical STAR targets and completeness."""
     errors: List[str] = []
     canonical_defs = get_canonical_table_definitions()
 
@@ -614,7 +607,7 @@ async def run_ai_mapping_all_tables(
     conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM mapping_runs WHERE migration_id = ?", [migration_id])
 
-    # Run concurrently via asyncio.gather per Errata §2.6
+    # Run table mapping concurrently.
     tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
     results = await asyncio.gather(*tasks) if tasks else []
     

@@ -1,10 +1,9 @@
 """Integrity validators: Odometer monotonicity (RULE_ODO_002), FK integrity (RULE_FK_005), and Type/Date rules (RULE_TYPE_006)."""
 
-from typing import List, Dict, Any, Set
+from typing import List, Dict, Any
 from datetime import datetime
 import duckdb
 import uuid
-import re
 from decimal import Decimal
 from app.services.materializer import approved_projection, get_customer_sources, source_rows
 

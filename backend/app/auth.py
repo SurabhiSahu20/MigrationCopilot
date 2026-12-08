@@ -11,7 +11,7 @@ from threading import Lock
 from time import monotonic
 
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, TypeAdapter
+from pydantic import TypeAdapter
 
 from app.config import configured_key, settings
 from app.models.auth import User
