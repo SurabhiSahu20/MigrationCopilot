@@ -2288,6 +2288,7 @@
             "default": false,
             "title": "Requires Explicit Confirmation",
             "type": "boolean"
+          },
           "source": {
             "default": "ai",
             "enum": [
@@ -2692,6 +2693,14 @@
       "MigrationStatus": {
         "additionalProperties": true,
         "properties": {
+          "active_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Domains",
+            "type": "array"
+          },
           "ai_provider": {
             "anyOf": [
               {
@@ -2706,24 +2715,19 @@
               }
             ],
             "title": "Ai Provider"
-          "active_domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Active Domains",
-            "type": "array"
           },
           "current_step": {
             "title": "Current Step",
             "type": "integer"
           },
-          "live_ai_available": {
-            "default": false,
-            "title": "Live Ai Available",
           "domains_confirmed": {
             "default": false,
             "title": "Domains Confirmed",
+            "type": "boolean"
+          },
+          "live_ai_available": {
+            "default": false,
+            "title": "Live Ai Available",
             "type": "boolean"
           },
           "migration_id": {

@@ -298,12 +298,6 @@ async def map_single_table_with_sources(
         logger.warning("Mapping fallback for %s: missing_provider_key", table_name)
         return baseline, True
 
-    try:
-        profile = build_masked_table_profile(conn, table_name)
-        profile.columns = [column for column in profile.columns if column.column_name in pending]
-        assert_no_pii_in_payload([table_name, *sorted(pending)], raw_pii_set)
-        resp = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture)
-        return resp, True, {m.legacy_column: "fallback" for m in resp.mappings}
     if mode == "live" and not live_available():
         event(reason="missing_provider_key")
         logger.warning("Mapping fallback for %s: missing_provider_key", table_name)
@@ -502,8 +496,7 @@ async def map_single_table_with_sources(
                                          for row in proposal.mappings):
                             if not all(compatible_mapping(
                                 conn, table_name, by_alias[row.legacy_column], row.target_column, row.transform_hint
-                            ) for row in proposal.mappings if hybrid or variant == "S3" or row.transform_hint in NEW_HINT_FIELDS):
-                            ) for row in proposal.mappings if variant in {"S3", "S4"} or row.transform_hint in NEW_HINT_FIELDS):
+                            ) for row in proposal.mappings if hybrid or variant in {"S3", "S4"} or row.transform_hint in NEW_HINT_FIELDS):
                                 raise ValueError("Incompatible local sample or transform.")
                             provider.save()
                             event(

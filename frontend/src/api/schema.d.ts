@@ -1625,6 +1625,7 @@ export interface components {
              * @default false
              */
             requires_explicit_confirmation: boolean;
+            /**
              * Source
              * @default ai
              * @enum {string}
@@ -1740,20 +1741,13 @@ export interface components {
         };
         /** MigrationStatus */
         MigrationStatus: {
-            /** Ai Provider */
-            ai_provider?: ("anthropic" | "gemini") | null;
-            /** Current Step */
-            current_step: number;
-            /**
-             * Live Ai Available
-             * @default false
-             */
-            live_ai_available: boolean;
             /**
              * Active Domains
              * @default []
              */
             active_domains: string[];
+            /** Ai Provider */
+            ai_provider?: ("anthropic" | "gemini") | null;
             /** Current Step */
             current_step: number;
             /**
@@ -1761,6 +1755,11 @@ export interface components {
              * @default false
              */
             domains_confirmed: boolean;
+            /**
+             * Live Ai Available
+             * @default false
+             */
+            live_ai_available: boolean;
             /** Migration Id */
             migration_id: string;
             /** Privacy Wall Active */

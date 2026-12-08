@@ -70,8 +70,7 @@ async def get_mappings(
             "confidence": float(r[5]),
             "reasoning": r[6],
             "transform_hint": r[7],
-            "status": r[8],
-            "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in get_money_fields()
+            "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in get_money_fields(),
             "source": r[8],
             "status": r[9]
         })

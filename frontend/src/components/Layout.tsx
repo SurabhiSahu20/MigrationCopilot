@@ -380,8 +380,8 @@ export const Layout: React.FC = () => {
               ) : activeStep && activeStep.requiresConfirmedDomains && activeStep.pipelineStep > availableStep ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
               ) : <Outlet context={{
-                migrationId, availableStep, liveAIProvider, setActiveMigration, clearActiveMigration, refreshStatus,
-                migrationId, domainsConfirmed, activeDomains, setActiveMigration, clearActiveMigration, refreshStatus,
+                migrationId, availableStep, liveAIProvider, domainsConfirmed, activeDomains,
+                setActiveMigration, clearActiveMigration, refreshStatus,
                 openDemoRoleSwitcher: demoMode ? openRoleDialog : undefined,
               }} />}
 
