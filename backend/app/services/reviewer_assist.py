@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
-from app.services.ai_provider import GuardedProvider, live_available, model_name
+from app.services.ai_provider import GuardedProvider, live_available, model_name, workspace_can_use_provider
 from app.services.masking import collect_raw_pii_set
 
 logger = logging.getLogger(__name__)
@@ -92,7 +92,10 @@ async def suggest_review(conn, table, ref, rule, tier, touches_money, *, migrati
     suggestion = ReviewSuggestion(resolution=actions[0], explanation=tier_two_guidance or TEMPLATES[actions[0]])
     generated_count = 0
     generated_grounded = None
-    if tier_two_guidance is None and settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live" and live_available():
+    if (
+        tier_two_guidance is None and settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live"
+        and live_available() and (migration_id is None or workspace_can_use_provider(conn, migration_id))
+    ):
         entity, field = RULE_FIELDS.get(rule, ("other", "unknown"))
         safe_input = {"rule": rule if rule in RULE_FIELDS else "UNCLASSIFIED", "entity": entity,
                       "field": field, "financial_finding": touches_money, "allowed_resolutions": actions,

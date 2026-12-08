@@ -174,6 +174,10 @@ def test_transform_guard_and_independent_fuzzy_baseline(workspace):
     assert transform("12.5", "line_total", "integer_cents") is None
     assert generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}).mappings
     assert not generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}, use_fixture_lookup=False).mappings
+    journal = generate_fallback_mapping("raw_gl_journals", {"journal_entry_id"}, use_fixture_lookup=False)
+    assert [(proposal.target_table, proposal.target_column) for proposal in journal.mappings] == [
+        ("gl_journal_lines", "journal_entry_id"),
+    ]
 
 
 @pytest.mark.asyncio
@@ -263,7 +267,10 @@ async def test_gemini_guards_its_actual_wire_body(workspace, monkeypatch):
 @pytest.mark.asyncio
 async def test_hybrid_sends_only_unknown_columns_and_rejects_reserved_targets(workspace, monkeypatch):
     import anthropic
-    from app.services.ai_mapper import run_ai_mapping_all_tables
+    from app.services import ai_mapper
+
+    load_vocabulary = Mock(wraps=ai_mapper.load_vocabulary)
+    monkeypatch.setattr(ai_mapper, "load_vocabulary", load_vocabulary)
 
     mid, conn = workspace
     conn.execute("CREATE TABLE raw_vehicles (_raw_row_num INT, VIN VARCHAR, QXZ VARCHAR)")
@@ -285,7 +292,8 @@ async def test_hybrid_sends_only_unknown_columns_and_rejects_reserved_targets(wo
     monkeypatch.setattr(settings, "AI_MODE", "live")
     monkeypatch.setattr(settings, "AI_MAPPING_VARIANT", "S3")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
-    result = await run_ai_mapping_all_tables(conn, mid, hybrid=True)
+    result = await ai_mapper.run_ai_mapping_all_tables(conn, mid, hybrid=True)
+    load_vocabulary.assert_called_once_with()
     assert send.await_count == 3
     contents = send.await_args_list[1].kwargs["messages"][-1]["content"]
     shared_profile = json.loads(contents[0]["content"])

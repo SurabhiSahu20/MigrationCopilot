@@ -51,7 +51,7 @@ export const MappingPage: React.FC = () => {
   const [selectedQuarantineCol, setSelectedQuarantineCol] = useState<QuarantinedColumn | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { migrationId, refreshStatus } = useMigration();
+  const { migrationId, refreshStatus, liveAIProvider } = useMigration();
   const activeMigrationId = migrationId ?? '';
 
   const loadCurrentMappings = async () => {
@@ -114,9 +114,10 @@ export const MappingPage: React.FC = () => {
     quarantineId: string,
     action: ResolveQuarantineRequest['action'],
     targetTable?: string,
-    targetColumn?: string
+    targetColumn?: string,
+    customColumn?: string
   ) => {
-    await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn);
+    await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn, customColumn);
     void refreshStatus();
     setQuarantined((prev) =>
       prev.map((q) =>
@@ -124,7 +125,7 @@ export const MappingPage: React.FC = () => {
           ? {
               ...q,
               resolution_status: action,
-              resolved_target: targetTable && targetColumn ? `${targetTable}.${targetColumn}` : undefined,
+              resolved_target: customColumn ?? (targetTable && targetColumn ? `${targetTable}.${targetColumn}` : undefined),
             }
           : q
       )
@@ -161,7 +162,7 @@ export const MappingPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold text-[#F1F5F9]">Semantic Schema Mapping & Quarantine</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
-            Claude tool-use agent aligns legacy headers to STAR specifications with zero silent drops.
+            Review proposed mappings from legacy headers to STAR fields and resolve quarantined columns.
           </p>
         </div>
 
@@ -193,12 +194,22 @@ export const MappingPage: React.FC = () => {
         </div>
       )}
 
+      {!mappingMode && liveAIProvider && (
+        <p className="rounded-lg border border-[#14B8A6]/40 bg-[#111C33] p-3 text-xs text-[#CBD5E1]">
+          <strong className="text-[#5EEAD4]">{liveAIProvider} is available.</strong> Header matching handles clear matches and AI reviews the remaining columns.
+        </p>
+      )}
+
       {mappingMode && (
         <p role="status" className="p-3 rounded-lg border border-[#243554] text-xs text-[#94A3B8]">
           Mapping source · {{
             live: 'Header matching + live AI', recorded: 'Header matching + recorded AI', fuzzy: 'Fuzzy baseline',
             cached: 'Legacy fixture lookup', mixed: 'Provider and fallback', fallback: 'Deterministic fallback',
           }[mappingMode]}
+          {(mappingMode === 'live' || mappingMode === 'mixed' || mappingMode === 'recorded') &&
+            <span className="ml-2 font-semibold text-[#5EEAD4]">
+              {proposals.filter(proposal => proposal.reasoning.startsWith('AI suggestion: ')).length} AI suggestions
+            </span>}
         </p>
       )}
 
@@ -431,8 +442,9 @@ export const MappingPage: React.FC = () => {
                               ? 'bg-[#192744] border-[#243554] text-[#94A3B8]'
                               : 'bg-[#F59E0B]/15 border-[#F59E0B]/40 text-[#FBBF24]'
                           }`}>
-                            {q.resolution_status}
+                            {q.resolution_status === 'MAPPED_CUSTOM' ? 'CUSTOM COLUMN' : q.resolution_status}
                           </span>
+                          {q.resolved_target && <span className="mt-1 block break-all text-[#94A3B8]">{q.resolved_target}</span>}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <button
@@ -457,6 +469,7 @@ export const MappingPage: React.FC = () => {
 
       {/* Slide-over Quarantine Drawer */}
       <QuarantineDrawer
+        key={drawerOpen ? selectedQuarantineCol?.quarantine_id : "closed"}
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         column={selectedQuarantineCol}

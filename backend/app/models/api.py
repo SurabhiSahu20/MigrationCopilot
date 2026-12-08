@@ -28,6 +28,8 @@ class MigrationStatus(StatusResponse):
     unexplained_dollars_decimal: str
     tier3_pending_count: int
     privacy_wall_active: bool
+    live_ai_available: bool = False
+    ai_provider: Literal["anthropic", "gemini"] | None = None
     domains_confirmed: bool = False
     active_domains: list[str] = []
 

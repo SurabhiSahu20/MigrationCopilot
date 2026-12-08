@@ -1,11 +1,35 @@
 # Migration Copilot progress
 
+## Live AI for synthetic uploads and demo visibility · 2026-12-08
+
+- Render commit `4c196da` showed all four AI feature cards. A manually uploaded synthetic vehicle CSV produced two live Gemini suggestions for manufacturer code and odometer reading. All 84 backend tests, four frontend tests, TypeScript and the production build passed.
+- The Upload page explains and links to the four AI-assisted features. Mapping shows a live suggestion count when the provider generates proposals, deduplication identifies live advice, and the Review Queue surfaces investigation and per-finding guidance.
+- Users can opt in to live Gemini for their own synthetic CSV/XLSX uploads. An unmarked batch disables Gemini for the migration. The uploaded-file flag is separate from built-in evaluation ground truth. Provider budget checks and the Privacy Wall still run on the outbound wire body.
+- Prepared a Vercel frontend configuration that proxies uncached API requests to Render. The backend accepts a single explicitly configured Vercel HTTPS origin for session and CSRF checks. Vercel dashboard access is required to link the project and register the production origin.
+
+## CSV uploads and custom quarantine mappings · 2026-12-08
+
+- The Upload screen shows header and row rules, encoding, separators, size limits, a CSV example, and the required fields for each source table. Validated all eight documented field sets against deterministic mapping. Shared GL header and line fields use the primary projection so `journal_entry_id` maps once.
+- Render commit `ad697ae` staged the synthetic customers CSV with 60 rows through the browser upload button and saved `LEGACY_FLAG_X` as `migration_flag`. All 82 backend tests, four frontend tests, TypeScript and the production build passed. The signed release regression verified original custom values and the archive signature.
+- Render now uses the authenticated, bounded file ingestion route. CSV supports UTF-8 and Windows-1252 along with comma, semicolon, pipe, and tab separators. Additional batches from the upload screen stay in the same migration, and the staged list shows every accepted table.
+- Uploaded data uses deterministic mapping on the hosted Gemini setup. Live Gemini remains limited to the built-in synthetic bundle.
+- A reviewer can resolve a quarantined source field to a custom name. Custom mappings survive rerunning the mapper. Original values and source row numbers are included in the signed reconciliation JSON. Canonical STAR CSVs and financial release checks remain in place.
+
 ## Hybrid mapping and exception review · 2026-12-08
 
 - The interactive mapper reserves unambiguous abbreviation matches and sends only unresolved masked columns through the guarded provider flow. AI and fallback suggestions appear first for review, money fields require individual confirmation, and transform previews use the local materializer on up to 25 nonblank values.
 - The Exception investigator groups recurring rules, shows shared import fields and repeated variances, and can ask the provider to rank supported checks. Controller previews roll back the existing decision flow and show projected financial findings, control totals, and pending Tier 3 counts.
 - Deduplication displays matching and conflicting evidence for ambiguous pairs. The suffix guard keeps conflicting identities separate. Provider advice is optional and advisory.
 - All 81 backend tests and 4 frontend tests passed, along with TypeScript and the Vite build. Verification covers synthetic workspaces, provider test doubles, approval gating, rollback, and suffix conflicts. Live provider quality and reviewer time savings remain unmeasured.
+
+## Render Free demo · 2026-12-08
+
+- Live Gemini 3.5 Flash-Lite is enabled on Render using the Free-tier project and synthetic-only guard. Commit `e8a8717` completed the authenticated seed-42 mapping run with HTTP 200, 16 outbound requests shown in the Privacy Wall Inspector, and five visible AI suggestions. Four tables used fallback after Gemini HTTP 503, so the run is labeled mixed. All 81 backend tests, four frontend tests, TypeScript and the production build passed.
+- The first live Gemini mapping request on Render ended during an instance restart. Reusing the in-memory vocabulary for each table reduced local synthetic hybrid setup from 6.634 s to 0.193 s, measured without provider calls. The frontend now preserves the HTTP error when an upstream response comes from a proxy.
+- Render deployed commit `4c6bd9d` with hybrid mapping, exception investigation, and duplicate advice. The public health and login routes returned HTTP 200. The new mapping preview route returned HTTP 401 without a session. The synthetic demo defaults to cached AI.
+- Deployed commit `0605bfe` from `codex/render-demo` at https://migration-copilot-demo.onrender.com. Render completed the Docker build and reported a live service with `/health` returning HTTP 200. The deployed sign-in page rendered in the browser.
+- The deployment uses the built-in synthetic bundle and cached AI. It blocks file uploads and uses a dedicated `demo-controller` account with a password generated by Render. The local production smoke test passed controller sign-in, secure cookie issuance, and the file-upload guard.
+- Render Free can spin down after inactivity. Workspaces and temporary downloads are ephemeral. Download the signed package during the demo session.
 
 ## Demo verification · 2026-12-06
 

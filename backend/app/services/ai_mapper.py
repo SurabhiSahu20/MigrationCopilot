@@ -9,11 +9,12 @@ from time import perf_counter
 from typing import Dict, List, Any, Optional, Tuple, Set
 import duckdb
 from pydantic import ValidationError
+from app.services.lexical_mapping import lexical_score, load_vocabulary
 from app.services.lexical_mapping import lexical_match_table, lexical_score
 
 from app.config import settings
 from app.services.materializer import get_money_fields, get_source_specs, get_source_targets, projected_field
-from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash
+from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash, workspace_can_use_provider
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
 from app.db.star_schema import get_canonical_table_definitions, get_star_schema
@@ -96,6 +97,7 @@ def generate_fallback_mapping(
     all_table_cols: Set[str],
     *,
     use_fixture_lookup: bool = True,
+    vocabulary=None,
     exclude_targets: Optional[Set[Tuple[str, str]]] = None,
 ) -> TableMappingResponse:
     """Run the synthetic cached lookup or the independent lexical baseline."""
@@ -105,11 +107,13 @@ def generate_fallback_mapping(
         config = FALLBACK_SCHEMA_MAP.get(table_name, {})
     else:
         config = {}
+    vocabulary = vocabulary if vocabulary is not None else load_vocabulary()
     source_specs = get_source_specs()
     spec = source_specs.get(table_name)
     target_table = spec.target_table if spec else get_source_targets().get(table_name, "customers_unified")
     known_mappings = config.get("mappings", {})
     known_quarantine = config.get("quarantine", {})
+    assigned = {known_mappings[column][0] for column in all_table_cols & known_mappings.keys()}
     assigned = {(target_table, known_mappings[column][0]) for column in all_table_cols & known_mappings.keys()}
     if exclude_targets:
         assigned |= set(exclude_targets)
@@ -146,15 +150,21 @@ def generate_fallback_mapping(
             ))
         else:
             targets = [target_table, *spec.extra_targets] if spec else [target_table]
-            fields = {f"{target}.{field['name']}": field["name"] for target in targets
-                      for field in canonical_defs.get(target, {}).get("fields", [])
-                      if projected_field(table_name, target, field["name"])
-                      and (target, field["name"]) not in assigned}
-            ranked = sorted(((lexical_score(col, name), key) for key, name in fields.items()), reverse=True)
-            score, key = ranked[0] if ranked else (0, "")
+            fields = {}
+            for target in targets:
+                for field in canonical_defs.get(target, {}).get("fields", []):
+                    name = field["name"]
+                    if name not in assigned and projected_field(table_name, target, name):
+                        # Shared fields project into one source slot. Prefer the primary target.
+                        fields.setdefault(name, target)
+            ranked = sorted(
+                ((lexical_score(col, name, vocabulary=vocabulary), name) for name in fields),
+                reverse=True,
+            )
+            score, field = ranked[0] if ranked else (0, "")
             if score >= 65 and (len(ranked) == 1 or score > ranked[1][0]):
-                target, field = key.split(".")
-                assigned.add((target, field))
+                target = fields[field]
+                assigned.add(field)
                 mappings.append(ColumnMappingProposal(
                     legacy_table=table_name,
                     legacy_column=col,
@@ -205,7 +215,11 @@ async def map_single_table_with_sources(
         "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
         [table_name]
     ).fetchall()
-    all_table_cols = {c[0] for c in col_rows if c[0] != "_raw_row_num"}
+    custom_columns = {row[0] for row in conn.execute("""
+        SELECT legacy_column FROM quarantined_columns
+        WHERE migration_id = ? AND legacy_table = ? AND resolution_status = 'MAPPED_CUSTOM'
+    """, [migration_id, table_name]).fetchall()}
+    all_table_cols = {c[0] for c in col_rows if c[0] != "_raw_row_num"} - custom_columns
     
     mode = settings.AI_MODE
     variant = settings.AI_MAPPING_VARIANT
@@ -254,13 +268,14 @@ async def map_single_table_with_sources(
         use_fixture = mode == "cached" and synthetic
         event(reason="legacy_fixture_lookup" if use_fixture else "fuzzy_baseline")
         return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture), True
-    baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False)
+    vocabulary = load_vocabulary()
+    baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False, vocabulary=vocabulary)
     pinned = []
     if hybrid:
         for candidate in baseline.mappings:
-            score = lexical_score(candidate.legacy_column, candidate.target_column)
+            score = lexical_score(candidate.legacy_column, candidate.target_column, vocabulary=vocabulary)
             if (candidate.confidence >= 0.85
-                    and not any(lexical_score(other, candidate.target_column) >= score
+                    and not any(lexical_score(other, candidate.target_column, vocabulary=vocabulary) >= score
                                 for other in all_table_cols - {candidate.legacy_column})
                     and compatible_mapping(conn, table_name, candidate.legacy_column,
                                            candidate.target_column, candidate.transform_hint)):
@@ -270,6 +285,10 @@ async def map_single_table_with_sources(
         for candidate in baseline.mappings:
             if candidate.legacy_column in pending:
                 candidate.reasoning = f"Fallback suggestion: {candidate.reasoning}"[:500]
+    if mode == "live" and not workspace_can_use_provider(conn, migration_id):
+        event(reason="gemini_synthetic_only")
+        return baseline, True
+
     if hybrid and not pending:
         event(stop="lexical_only")
         return baseline, False
@@ -602,10 +621,18 @@ async def run_ai_mapping_all_tables(
     
     # Store proposals and quarantined columns into DuckDB
     conn.execute("DELETE FROM mapping_proposals WHERE migration_id = ?", [migration_id])
-    conn.execute("DELETE FROM quarantined_columns WHERE migration_id = ?", [migration_id])
+    conn.execute("""
+        DELETE FROM quarantined_columns WHERE migration_id = ? AND resolution_status <> 'MAPPED_CUSTOM'
+    """, [migration_id])
     
     all_proposals = []
-    all_quarantined = []
+    custom = conn.execute("""
+        SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, resolution_status, resolved_target
+        FROM quarantined_columns WHERE migration_id = ? AND resolution_status = 'MAPPED_CUSTOM'
+        ORDER BY legacy_table, legacy_column
+    """, [migration_id])
+    custom_fields = [column[0] for column in custom.description]
+    all_quarantined = [dict(zip(custom_fields, row)) for row in custom.fetchall()]
     any_fallback = False
     money_fields = get_money_fields()
     

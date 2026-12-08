@@ -140,12 +140,11 @@ The launcher creates a Python virtual environment, installs backend and frontend
 
 `sh scripts/local-demo.sh` requires Git Bash or WSL. In plain **PowerShell**, run the setup steps directly from the repository root:
 
-1. **Create the virtual environment and install dependencies:**
-   ```powershell
-   py -3.11 -m venv venv
-   .\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-   npm --prefix frontend ci
-   ```
+### Vercel frontend
+
+Keep the API on Render so the DuckDB workspace stays in a single process. In Vercel, set the project root to `frontend` and deploy the desired Git branch. The Vercel configuration sends same-origin API and health requests to the Render service and leaves API responses uncached. Set `VERCEL_FRONTEND_ORIGIN` on the Render backend to the exact production HTTPS Vercel origin, then redeploy Render. This gives the production Vercel site the same session and CSRF protections. The browser and Vercel build do not receive provider credentials.
+
+### Environment
 
 2. **Generate `.env` with independent private keys and unique demo passwords** (only if `.env` does not exist yet):
    ```powershell
@@ -288,6 +287,7 @@ Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/A
 (cd backend && ../venv/bin/python -m scripts.evaluate_scale 100000)
 ```
 
+Upload up to eight CSV or XLSX files per batch. CSV supports UTF-8 and Windows-1252 with comma, semicolon, pipe, or tab separators. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. On Render, the built-in bundle and uploads marked as synthetic test data can use live Gemini. Leave the checkbox clear for real or confidential data. A batch uploaded without the checkbox disables Gemini for that migration. Provider requests still pass through the Privacy Wall. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
 ### Recorded Prototype Benchmarks (from [PROGRESS.md](PROGRESS.md))
 * **Seed-42 Cached Regression:** 100% field mapping accuracy (55/55 outcomes), 100% validator precision & recall (41/41 injected faults), 1.000 duplicate F1 (45/45 pairs).
 * **Duplicate Scorer (Weighted RapidFuzz):** **70.69% F1** on 720 graded synthetic pairs (1.11% false-merge rate) and **98.16% F1** on 10,000 Febrl pairs (1.64% false-merge rate).
@@ -299,7 +299,7 @@ Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/A
 
 ## Known Limitations
 
-In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. Cached mode uses the existing synthetic fixture lookup.
+In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. In **Quarantined Columns**, use **Resolve** to map a field to a custom name. The signed reconciliation JSON preserves its original values and source row numbers. STAR CSV headers stay canonical. Cached mode uses the existing synthetic fixture lookup.
 
 The Controller or Admin can open **Exception investigator** in the Review Queue to see recurring rule failures, shared source mappings, and suggested checks. **Preview** uses the same resolution logic as a decision, rolls back its changes, and displays the projected reconciliation impact. The Deduplication page shows pair evidence even offline. Set `AI_REVIEW_ASSIST_ENABLED=true` and `AI_ADJUDICATION_ENABLED=true` with `AI_MODE=live` to enable provider-ranked checks and duplicate recommendations. Provider failures use rule-based guidance. The Render demo defaults to cached mode. A workspace owner can set the same AI flags and a private provider key in Render to enable live AI for synthetic data.
 

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "VITE_API_BASE_URL='' npm run build",
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/api/:path*",
+      "headers": [{ "key": "Cache-Control", "value": "private, no-store" }]
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://migration-copilot-demo.onrender.com/api/:path*" },
+    { "source": "/health", "destination": "https://migration-copilot-demo.onrender.com/health" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

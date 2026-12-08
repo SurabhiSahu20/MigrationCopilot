@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS migrations (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     export_downloaded BOOLEAN NOT NULL DEFAULT FALSE,
     synthetic_manifest JSON,
+    synthetic_upload BOOLEAN NOT NULL DEFAULT FALSE,
     mapping_mode VARCHAR,
     mapping_benchmark JSON,
     dedup_run_id UUID,

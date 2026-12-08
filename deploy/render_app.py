@@ -1,4 +1,4 @@
-"""Serve the synthetic demo on Render's single HTTPS origin."""
+"""Serve the hosted demo on Render's single HTTPS origin."""
 
 from base64 import b64decode, urlsafe_b64encode
 import json
@@ -7,9 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import uvicorn
-from fastapi import Request
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 
 
@@ -47,12 +45,6 @@ def run():
             "password_hash": encode_password(os.environ.pop("RENDER_DEMO_PASSWORD")),
         }], accounts)
         accounts.flush()
-
-        @app.middleware("http")
-        async def synthetic_only(request: Request, call_next):
-            if request.url.path == "/api/upload/files":
-                return JSONResponse({"detail": "Use Load Synthetic Bundle on this hosted demo."}, 403)
-            return await call_next(request)
 
         app.mount("/", Frontend(directory="web", html=True))
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "10000")), workers=1)

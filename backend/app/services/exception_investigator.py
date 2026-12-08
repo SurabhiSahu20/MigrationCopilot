@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
-from app.services.ai_provider import GuardedProvider, live_available, model_name
+from app.services.ai_provider import GuardedProvider, live_available, model_name, workspace_can_use_provider
 from app.services.masking import collect_raw_pii_set
 from app.services.materializer import approved_projection
 
@@ -96,7 +96,11 @@ async def investigate(conn, migration_id, domain):
                          "missing_line_count": missing, "repeated_variance_count": repeated_variance, "allowed_checks": checks})
 
     source = "deterministic"
-    if any(len(row["allowed_checks"]) > 1 for row in evidence) and settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live" and live_available():
+    if (
+        any(len(row["allowed_checks"]) > 1 for row in evidence)
+        and settings.AI_REVIEW_ASSIST_ENABLED and settings.AI_MODE == "live"
+        and live_available() and workspace_can_use_provider(conn, migration_id)
+    ):
         provider = GuardedProvider("live", {"feature": "exception_investigator"}, collect_raw_pii_set(conn),
                                    workspace=(conn, migration_id))
         try:

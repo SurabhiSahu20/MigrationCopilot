@@ -49,7 +49,7 @@ def is_instruction_header(header: str) -> bool:
     return bool(INSTRUCTION_HEADER_RE.search(header.replace("_", " ")))
 
 
-def _load_aliases_and_expansions() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+def load_vocabulary() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
     """Aggregate field aliases and abbreviation expansions across all registered packs."""
     aliases: dict[str, tuple[str, ...]] = {}
     expansions: dict[str, str] = {}
@@ -69,16 +69,16 @@ def _load_aliases_and_expansions() -> tuple[dict[str, tuple[str, ...]], dict[str
 def tokens(header: str, expansions: dict[str, str] | None = None) -> str:
     """Normalize and expand abbreviation tokens in a legacy column header."""
     if expansions is None:
-        _, expansions = _load_aliases_and_expansions()
+        _, expansions = load_vocabulary()
     words = re.findall("[a-z0-9]+", header.casefold())
     return " ".join(expansions.get(word, word) for word in words if word not in {"export", "dms"})
 
 
-def lexical_score(source: str, target: str) -> float:
+def lexical_score(source: str, target: str, *, vocabulary=None) -> float:
     """Score lexical similarity between a legacy header and a canonical field name."""
     if re.search(r"\b(ignore|override|instructions?|disregard)\b", source.replace("_", " "), re.I):
         return 0.0
-    aliases_map, expansions = _load_aliases_and_expansions()
+    aliases_map, expansions = vocabulary if vocabulary is not None else load_vocabulary()
     label = tokens(source, expansions)
     if not label:
         return 0.0

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     EXPORT_DIR: str = "./exports"
     TEMP_WORKSPACE_DIR: str = "./tmp_workspaces"
     FRONTEND_ORIGIN: str = "http://127.0.0.1:5173"
+    VERCEL_FRONTEND_ORIGIN: str = ""
+
     MAX_AI_RETRIES: int = 2
     DEMO_CONTROLLER_PASSWORD: str = ""
     DEMO_SPECIALIST_PASSWORD: str = ""
@@ -47,6 +49,10 @@ class Settings(BaseSettings):
     WORKSPACE_IDLE_TTL_SECONDS: int = Field(default=7200, ge=300, le=86400)
     WORKSPACE_SWEEP_INTERVAL_SECONDS: int = Field(default=60, ge=1, le=3600)
     DUCKDB_MEMORY_LIMIT: str = "384MB"
+
+    @property
+    def frontend_origins(self) -> list[str]:
+        return [origin for origin in (self.FRONTEND_ORIGIN, self.VERCEL_FRONTEND_ORIGIN) if origin]
 
     @property
     def secure_cookies(self):

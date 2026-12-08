@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMigration } from '../components/Layout';
+import { AIFeatureShowcase } from '../components/AIFeatureShowcase';
 import { uploadApi } from '../api/client';
 import { StagedTableInfo, SourceClassification } from '../api/types';
 import {
@@ -24,14 +25,79 @@ const tableOptions = {
   raw_gl_journals: 'GL journal lines',
 };
 
+const requiredFields: Record<Exclude<keyof typeof tableOptions, 'auto'>, string[]> = {
+  raw_customers_sales: ['unified_customer_id', 'customer_deposit'],
+  raw_customers_service: ['unified_customer_id', 'balance_due'],
+  raw_customers_accounting: ['unified_customer_id', 'customer_deposit', 'balance_due'],
+  raw_vehicles: ['vin'],
+  raw_inventory: ['stock_number', 'vin', 'vehicle_cost', 'floor_plan_balance'],
+  raw_repair_orders: ['ro_id', 'status', 'ro_total', 'balance_due'],
+  raw_ro_lines: ['ro_line_id', 'ro_id', 'labor_amount', 'parts_amount', 'line_total'],
+  raw_gl_journals: ['journal_entry_id', 'debit_amount', 'credit_amount'],
+};
+
+function UploadFormatGuide() {
+  return (
+    <section aria-labelledby="upload-format-title" className="mt-4 w-full rounded-lg border border-[#243554] bg-[#0A1120] p-4 text-left text-xs text-[#CBD5E1]">
+      <h5 id="upload-format-title" className="text-sm font-semibold text-[#F1F5F9]">File format requirements</h5>
+      <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+        <li>Put the column names on row 1. Remove report titles, dates, and blank rows above the headers.</li>
+        <li>Give every column a unique, nonempty name. Remove unnamed columns and trailing separators.</li>
+        <li>Keep the same number of fields in each data row. In a comma-separated CSV, quote a value containing a comma, such as <code>"Smith, Alex"</code>.</li>
+        <li>Use one source table per file. If auto-detection is ambiguous, select the table from the dropdown next to your file.</li>
+      </ol>
+
+      <p className="mt-3 font-semibold text-[#F1F5F9]">Example for Sales or general customers</p>
+      <pre className="mt-1 overflow-x-auto rounded border border-[#243554] bg-[#111C33] p-2 text-[#5EEAD4]"><code>{
+        'unified_customer_id,first_name,last_name,customer_deposit\nS-0001,Alex,Patel,0.00'
+      }</code></pre>
+
+      <dl className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+        <div><dt className="font-semibold text-[#F1F5F9]">CSV</dt><dd>UTF-8 or Windows-1252. Comma, semicolon, pipe, or tab separators.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">XLSX</dt><dd>One worksheet with headers on row 1.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>8 MiB per file and 16 MiB per upload. Up to 8 files per batch.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>25,000 data rows, 128 columns, and 32,768 characters per cell.</dd></div>
+      </dl>
+
+      <details className="mt-3 border-t border-[#243554] pt-3">
+        <summary className="cursor-pointer font-semibold text-[#5EEAD4]">Required fields for each source table</summary>
+        <p className="mt-2">Use these header names when creating a file, or map equivalent legacy headers to these fields after upload. The migration checks require these mappings.</p>
+        <table className="mt-2 w-full text-left">
+          <thead>
+            <tr className="border-b border-[#243554] text-[#F1F5F9]">
+              <th scope="col" className="pb-1 pr-3">Source table</th>
+              <th scope="col" className="pb-1">Required fields</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(requiredFields).map(([source, fields]) => (
+              <tr key={source} className="border-b border-[#243554]/50 last:border-0">
+                <th scope="row" className="py-1.5 pr-3 align-top font-medium">{tableOptions[source as keyof typeof requiredFields]}</th>
+                <td className="py-1.5 align-top">
+                  {fields.map((field, index) => <React.Fragment key={field}>
+                    {index > 0 && ', '}<code className="break-words text-[#5EEAD4]">{field}</code>
+                  </React.Fragment>)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2">Use plain decimal amounts such as <code>25.00</code>, ISO dates such as <code>2026-06-25</code>, and 17-character VINs. Repair order lines reference the matching <code>ro_id</code>. Journal lines for the same entry share a <code>journal_entry_id</code>.</p>
+      </details>
+    </section>
+  );
+}
+
 export const UploadPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setActiveMigration } = useMigration();
+  const { setActiveMigration, availableStep, liveAIProvider } = useMigration();
   const [files, setFiles] = useState<{file: File; table: string}[]>([]);
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [classifications, setClassifications] = useState<SourceClassification[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
+  const [fileMigrationId, setFileMigrationId] = useState<string>();
+  const [syntheticUpload, setSyntheticUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
@@ -56,6 +122,7 @@ export const UploadPage: React.FC = () => {
     setExpiredNotice(null);
     try {
       const res = await uploadApi.loadSynthetic();
+      setFileMigrationId(undefined);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
       setClassifications(res.classifications ?? []);
@@ -80,8 +147,11 @@ export const UploadPage: React.FC = () => {
         formData.append('files', file);
         formData.append('assignments', table);
       });
-      const res = await uploadApi.uploadFiles(formData);
+      if (syntheticUpload) formData.append('synthetic_upload', 'true');
+      const res = await uploadApi.uploadFiles(formData, fileMigrationId);
+      setFileMigrationId(res.migration_id);
       setFiles([]);
+      setSyntheticUpload(false);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
       setClassifications(res.classifications ?? []);
@@ -105,6 +175,7 @@ export const UploadPage: React.FC = () => {
         </div>
         <h1 className="text-2xl font-bold text-[#F1F5F9]">Ingest Legacy DMS Exports</h1>
         <p className="text-xs text-[#94A3B8] mt-1">
+          Upload CSV or XLSX files, or load the synthetic demo bundle. Files are staged in a temporary DuckDB workspace.
           Upload messy dealership CSV/XLSX spreadsheets or instantly load the 8-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
         </p>
       </div>
@@ -117,12 +188,13 @@ export const UploadPage: React.FC = () => {
       )}
 
       {error && (
-        <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
+        <div role="alert" className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
+      <AIFeatureShowcase availableStep={availableStep} provider={liveAIProvider} />
       {warnings.length > 0 && (
         <div role="status" className="p-3 bg-[#F59E0B]/15 border border-[#F59E0B]/40 rounded text-xs text-[#FBBF24] space-y-1">
           <div className="font-semibold">File Normalization Warnings</div>
@@ -144,6 +216,7 @@ export const UploadPage: React.FC = () => {
             </div>
             <h3 className="font-bold text-sm text-[#F1F5F9]">Load Synthetic Demo Bundle</h3>
             <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
+              Use the built-in sample to test mapping, validation, and the review queue with known data issues.
               One-click ingestion of 8 legacy CSVs (968 rows) with realistic flaw injections across customer, vehicle, service RO, GL journal, and inventory exports.
             </p>
           </div>
@@ -164,6 +237,7 @@ export const UploadPage: React.FC = () => {
             <UploadCloud className="w-6 h-6 text-[#14B8A6]" />
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
+          <UploadFormatGuide />
           <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
             Choose up to seven CSV or XLSX files. Each file can contain up to 100,000 rows, 3,000,000 cells, and 128 columns.
           </p>
@@ -175,6 +249,8 @@ export const UploadPage: React.FC = () => {
               accept=".csv,.xlsx"
               onChange={(event) => {
                 setFiles(Array.from(event.target.files ?? [], file => ({file, table: 'auto'})));
+                setSyntheticUpload(false);
+                event.target.value = '';
                 setError(null);
               }}
               className="hidden"
@@ -192,6 +268,14 @@ export const UploadPage: React.FC = () => {
                 </select>
               </label>
             ))}
+            <label className="flex gap-2 rounded-lg border border-[#14B8A6]/40 bg-[#0A1120] p-3 text-xs">
+              <input type="checkbox" checked={syntheticUpload} onChange={event => setSyntheticUpload(event.target.checked)}
+                className="mt-0.5 size-4 accent-[#14B8A6]" />
+              <span>
+                <strong className="block text-[#F1F5F9]">Use live AI for these synthetic files</strong>
+                <span className="mt-1 block text-[#94A3B8]">Select only for fictional test data with no real customer or confidential information. The provider receives masked metadata. Select this for every batch in this migration.</span>
+              </span>
+            </label>
             <button type="button" disabled={loading} onClick={handleFileUpload}
               className="mt-2 rounded bg-[#14B8A6] px-4 py-2 text-xs font-semibold text-[#0A1120]">
               {loading ? 'Staging…' : 'Upload selected files'}

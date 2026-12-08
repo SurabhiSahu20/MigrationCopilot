@@ -251,6 +251,14 @@ export const ReviewQueuePage: React.FC = () => {
         </div>
       )}
 
+      {migrationId && (user?.role === 'controller' || user?.role === 'admin') && (tier3Count + tier2Count > 0) &&
+        <ExceptionInvestigator key={`${migrationId}:${domainFilter}:${tier3Count}:${tier2Count}`}
+          migrationId={migrationId} domain={domainFilter} items={domainScopedItems}
+          onOpen={item => {
+            setSelection({ tab: item.tier === 3 ? 'tier3' : 'tier2', locationKey: location.key });
+            setInvestigationTarget(item.review_id);
+          }} />}
+
       {/* Domain Filter Pills */}
       <div className="flex flex-wrap items-center gap-2">
         {DOMAIN_FILTER_OPTIONS.map((opt) => {
@@ -271,14 +279,6 @@ export const ReviewQueuePage: React.FC = () => {
           );
         })}
       </div>
-
-      {migrationId && (user?.role === 'controller' || user?.role === 'admin') && (tier3Count + tier2Count > 0) &&
-        <ExceptionInvestigator key={`${migrationId}:${domainFilter}:${tier3Count}:${tier2Count}`}
-          migrationId={migrationId} domain={domainFilter} items={domainScopedItems}
-          onOpen={item => {
-            setSelection({ tab: item.tier === 3 ? 'tier3' : 'tier2', locationKey: location.key });
-            setInvestigationTarget(item.review_id);
-          }} />}
 
       {/* Tabs */}
       <div className="flex space-x-1 border-b border-[#243554]">

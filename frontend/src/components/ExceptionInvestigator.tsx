@@ -27,14 +27,15 @@ export function ExceptionInvestigator({ migrationId, domain, items, onOpen }: Pr
     }
   }
 
-  return <section className="space-y-3 rounded-lg border border-[#243554] bg-[#111C33] p-4" aria-labelledby="investigator-title">
+  return <section className="space-y-3 rounded-lg border border-[#14B8A6]/40 bg-[#111C33] p-4" aria-labelledby="investigator-title">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="investigator-title" className="text-sm font-semibold text-[#F1F5F9]">Exception investigator</h2>
+      <h2 id="investigator-title" className="text-sm font-semibold text-[#F1F5F9]">AI exception investigator</h2>
       <button type="button" onClick={() => void run()} disabled={loading}
         className="rounded bg-[#14B8A6] px-3 py-1.5 text-xs font-semibold text-[#0A1120] disabled:opacity-50">
         {loading ? 'Investigating…' : 'Investigate pending findings'}
       </button>
     </div>
+    {!result && <p className="text-xs text-[#CBD5E1]">Group similar findings, compare the shared evidence, and find the next checks.</p>}
     {error && <p role="alert" className="text-xs text-[#F87171]">{error}</p>}
     {result && <div className="space-y-3 text-xs text-[#CBD5E1]" aria-live="polite">
       <p>{result.source === 'live' ? 'Checks ranked by live AI' : 'Checks ranked by rules'} · {result.groups.length} of {result.group_count} groups</p>

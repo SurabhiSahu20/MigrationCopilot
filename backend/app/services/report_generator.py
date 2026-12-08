@@ -22,7 +22,7 @@ from app.services.domain_signoff import (
     domain_report_section,
 )
 from app.services.export_crypto import signing_key, verification_key
-from app.services.materializer import get_decimal_fields, get_money_fields
+from app.services.materializer import get_decimal_fields, get_money_fields, quote_identifier
 from app.services.reconciliation import active_packs, get_export_columns, records
 from app.services.reviewer_assist import reconciliation_narrative
 from app.services.operational_metrics import workflow_metrics
@@ -115,13 +115,20 @@ def spreadsheet_safe(column, value):
     return value
 
 
-def report_sections(conn, migration_id, reconciliation):
+def report_sections(conn, migration_id, reconciliation, *, include_custom_values=False):
     quarantine = records(conn, """
         SELECT legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target
         FROM quarantined_columns WHERE migration_id = ? ORDER BY legacy_table, legacy_column
     """, [migration_id])
     for column in quarantine:
         column["fill_rate"] = round(1 - column.pop("null_rate"), 4)
+        if include_custom_values and column["resolution_status"] == "MAPPED_CUSTOM":
+            raw_table = quote_identifier(column["legacy_table"])
+            raw_column = quote_identifier(column["legacy_column"])
+            column["custom_values"] = records(conn, f"""
+                SELECT _raw_row_num AS source_row, {raw_column} AS value
+                FROM {raw_table} ORDER BY rowid
+            """)
     signoffs = active_domain_signoffs(conn, migration_id)
     domains_payload = {
         pack.name: domain_report_section(conn, migration_id, pack, reconciliation, signoff=signoffs.get(pack.name))
@@ -238,7 +245,8 @@ def render_pdf(report):
             [105, 166, 75, 55, 135])
     exceptions = report["quarantined_fields_and_exceptions"]
     section("3. Quarantined fields and exceptions", ["Source", "Field", "Fill rate", "Disposition"],
-            [[r["legacy_table"], r["legacy_column"], f'{r["fill_rate"]:.1%}', r["resolution_status"]]
+            [[r["legacy_table"], r["legacy_column"], f'{r["fill_rate"]:.1%}',
+              f'Custom column: {r["resolved_target"]}' if r["resolution_status"] == "MAPPED_CUSTOM" else r["resolution_status"]]
              for r in exceptions["quarantined_fields"]], [135, 138, 75, 188])
     story.append(Paragraph(f'VOID orders excluded from revenue: {exceptions["void_order_count"]}', styles["BodyText"]))
     story.append(Paragraph(

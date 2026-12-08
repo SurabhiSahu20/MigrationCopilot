@@ -22,7 +22,7 @@ export const DedupPage: React.FC = () => {
   const [tierFilter, setTierFilter] = useState<'all' | 'tier2' | 'tier3'>('all');
   const [error, setError] = useState<string | null>(null);
 
-  const { migrationId, refreshStatus } = useMigration();
+  const { migrationId, refreshStatus, liveAIProvider } = useMigration();
   const activeMigrationId = migrationId ?? '';
 
   const loadClusters = async () => {
@@ -112,11 +112,17 @@ export const DedupPage: React.FC = () => {
         </div>
       </div>
 
-      {advice.length > 0 && <section className="space-y-3 rounded-lg border border-[#243554] bg-[#111C33] p-4">
-        <h2 className="text-sm font-semibold text-[#F1F5F9]">Ambiguous customer pairs</h2>
+      <section className="space-y-3 rounded-lg border border-[#14B8A6]/40 bg-[#111C33] p-4">
+        <h2 className="text-sm font-semibold text-[#F1F5F9]">AI duplicate advice</h2>
+        {advice.length === 0 && <p className="text-xs text-[#94A3B8]">
+          {dedupResult || clusters.length > 0 ? 'No ambiguous pairs to review.' :
+            liveAIProvider ? `Run deduplication to review ambiguous pairs with ${liveAIProvider} where available.` :
+              'Run deduplication to surface the evidence for ambiguous pairs.'}
+        </p>}
+        {advice.length > 0 && <h3 className="text-xs font-semibold text-[#5EEAD4]">Ambiguous customer pairs · {advice.filter(pair => pair.source === 'live').length} live AI recommendations</h3>}
         <p className="text-xs text-[#94A3B8]">Review proposed clusters in the Review Queue. The recommendation leaves the merge decision with the reviewer.</p>
         {advice.map(pair => <PairAdvice key={`${pair.first_id}:${pair.second_id}`} pair={pair} />)}
-      </section>}
+      </section>
 
       {error && (
         <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171]">

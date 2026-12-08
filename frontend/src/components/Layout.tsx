@@ -26,6 +26,8 @@ import {
 
 interface MigrationContext {
   migrationId: string | null;
+  availableStep: number;
+  liveAIProvider?: string;
   domainsConfirmed: boolean;
   activeDomains: string[];
   setActiveMigration: (id: string) => void;
@@ -153,6 +155,7 @@ export const Layout: React.FC = () => {
     roleDialog.current?.showModal();
   };
 
+  const liveAIProvider = status?.live_ai_available ? (status.ai_provider === "gemini" ? "Gemini" : "Claude") : undefined;
   const activeStep = steps.find((step) => step.path === location.pathname);
   const staleStep = steps.find((step) => step.requiresConfirmedDomains && step.pipelineStep === status?.stale_from_step);
 
@@ -377,6 +380,7 @@ export const Layout: React.FC = () => {
               ) : activeStep && activeStep.requiresConfirmedDomains && activeStep.pipelineStep > availableStep ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
               ) : <Outlet context={{
+                migrationId, availableStep, liveAIProvider, setActiveMigration, clearActiveMigration, refreshStatus,
                 migrationId, domainsConfirmed, activeDomains, setActiveMigration, clearActiveMigration, refreshStatus,
                 openDemoRoleSwitcher: demoMode ? openRoleDialog : undefined,
               }} />}

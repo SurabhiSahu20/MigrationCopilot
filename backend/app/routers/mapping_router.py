@@ -1,13 +1,14 @@
 """AI Column Mapping endpoints supporting proposal review, remapping, and quarantine resolution."""
 
 from typing import Literal, Optional, List
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import MappingTransformPreview, MappingResponse, StatusResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
+from app.services.materializer import get_money_fields, get_target_tables, projected_field, quote_identifier, transform
 from app.services.materializer import get_money_fields, projected_field, quote_identifier, transform
 from app.services.materializer import get_money_fields, projected_field
 
@@ -19,9 +20,10 @@ class UpdateProposalRequest(BaseModel):
     status: Optional[str] = "confirmed"
 
 class ResolveQuarantineRequest(BaseModel):
-    action: Literal["MAPPED_MANUALLY", "PRESERVE_QUARANTINED"]
+    action: Literal["MAPPED_MANUALLY", "MAPPED_CUSTOM", "PRESERVE_QUARANTINED"]
     target_table: Optional[str] = None
     target_column: Optional[str] = None
+    custom_column: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,62}$")
 
 @router.post("/{migration_id}/run", response_model=MappingResponse, response_model_exclude_unset=True)
 async def run_mapping(
@@ -175,7 +177,7 @@ async def resolve_quarantine(
     req: ResolveQuarantineRequest,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
-    """Resolve a quarantined column: either assign a STAR target or preserve in audit pack."""
+    """Resolve a quarantined column with a STAR field, custom name, or preservation."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
     require_domains_confirmed(conn, migration_id)
@@ -189,7 +191,17 @@ async def resolve_quarantine(
         if not projected_field(record[0], req.target_table, req.target_column):
             raise HTTPException(422, "Unsupported destination for this source table.")
         resolved_target = f"{req.target_table}.{req.target_column}"
-    
+    elif req.action == "MAPPED_CUSTOM":
+        reserved = {field.name for table in get_target_tables().values() for field in table.fields}
+        if not req.custom_column or req.custom_column in reserved or req.custom_column in {"source_row", "legacy_column"}:
+            raise HTTPException(422, "Enter a custom name that is different from existing STAR fields and metadata columns.")
+        if conn.execute("""
+            SELECT 1 FROM quarantined_columns WHERE migration_id = ? AND legacy_table = ?
+              AND resolution_status = 'MAPPED_CUSTOM' AND resolved_target = ? AND quarantine_id <> ?
+        """, [migration_id, record[0], req.custom_column, quarantine_id]).fetchone():
+            raise HTTPException(409, "This custom column name is already used for that source table.")
+        resolved_target = req.custom_column
+
     if (req.action, resolved_target) != record[1:]:
         conn.execute("""
             UPDATE quarantined_columns SET resolution_status = ?, resolved_target = ?
