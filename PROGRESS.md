@@ -9,6 +9,7 @@
 
 ## Render Free demo · 2026-12-08
 
+- Live Gemini 3.5 Flash-Lite is enabled on Render using the Free-tier project and synthetic-only guard. Commit `e8a8717` completed the authenticated seed-42 mapping run with HTTP 200, 16 outbound requests shown in the Privacy Wall Inspector, and five visible AI suggestions. Four tables used fallback after Gemini HTTP 503, so the run is labeled mixed. All 81 backend tests, four frontend tests, TypeScript and the production build passed.
 - The first live Gemini mapping request on Render ended during an instance restart. Reusing the in-memory vocabulary for each table reduced local synthetic hybrid setup from 6.634 s to 0.193 s, measured without provider calls. The frontend now preserves the HTTP error when an upstream response comes from a proxy.
 - Render deployed commit `4c6bd9d` with hybrid mapping, exception investigation, and duplicate advice. The public health and login routes returned HTTP 200. The new mapping preview route returned HTTP 401 without a session. The synthetic demo defaults to cached AI.
 - Deployed commit `0605bfe` from `codex/render-demo` at https://migration-copilot-demo.onrender.com. Render completed the Docker build and reported a live service with `/health` returning HTTP 200. The deployed sign-in page rendered in the browser.
