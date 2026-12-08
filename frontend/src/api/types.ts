@@ -4,6 +4,16 @@ type Schemas = components['schemas'];
 
 export type User = Schemas['User'];
 export type StagedTableInfo = Schemas['StagedTableInfo'];
+export type ClassificationCandidate = Schemas['ClassificationCandidate'];
+export type SourceClassification = Schemas['SourceClassification'];
+export type ExcludedSourceFile = Schemas['ExcludedSourceFile'];
+export type AvailableSourceTarget = Schemas['AvailableSourceTarget'];
+export type DomainRulePlanEntry = Schemas['DomainRulePlanEntry'];
+export type CrossDomainRulePlanEntry = Schemas['CrossDomainRulePlanEntry'];
+export type RulePlanPreview = Schemas['RulePlanPreview'];
+export type DomainClassificationResponse = Schemas['DomainClassificationResponse'];
+export type ConfirmDomainsResponse = Schemas['ConfirmDomainsResponse'];
+export type ReassignClassificationRequest = Schemas['ReassignClassificationRequest'];
 export type UploadResponse = Schemas['UploadResponse'];
 export type MaskedColumnProfile = Schemas['MaskedColumnProfile'];
 export type MaskedTableProfile = Schemas['MaskedTableProfile'];

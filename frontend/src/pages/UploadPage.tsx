@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMigration } from '../components/Layout';
 import { uploadApi } from '../api/client';
-import { StagedTableInfo } from '../api/types';
+import { StagedTableInfo, SourceClassification } from '../api/types';
 import {
   UploadCloud,
   CheckCircle2,
@@ -30,6 +30,7 @@ export const UploadPage: React.FC = () => {
   const [files, setFiles] = useState<{file: File; table: string}[]>([]);
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
+  const [classifications, setClassifications] = useState<SourceClassification[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -57,6 +58,7 @@ export const UploadPage: React.FC = () => {
       const res = await uploadApi.loadSynthetic();
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      setClassifications(res.classifications ?? []);
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
@@ -82,6 +84,7 @@ export const UploadPage: React.FC = () => {
       setFiles([]);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      setClassifications(res.classifications ?? []);
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
@@ -96,13 +99,13 @@ export const UploadPage: React.FC = () => {
       {/* Step Header */}
       <div>
         <div className="flex items-center space-x-2 text-xs text-[#14B8A6] font-semibold uppercase tracking-wider mb-1">
-          <span>Step 1 of 7</span>
+          <span>Step 1 of 8</span>
           <span>·</span>
           <span>File Ingestion</span>
         </div>
         <h1 className="text-2xl font-bold text-[#F1F5F9]">Ingest Legacy DMS Exports</h1>
         <p className="text-xs text-[#94A3B8] mt-1">
-          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 7-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
+          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 8-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
         </p>
       </div>
 
@@ -141,7 +144,7 @@ export const UploadPage: React.FC = () => {
             </div>
             <h3 className="font-bold text-sm text-[#F1F5F9]">Load Synthetic Demo Bundle</h3>
             <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
-              One-click ingestion of 7 legacy CSVs (680 rows) with realistic flaw injections: 8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 customer duplicates, and 2 unrecognized columns.
+              One-click ingestion of 8 legacy CSVs (968 rows) with realistic flaw injections across customer, vehicle, service RO, GL journal, and inventory exports.
             </p>
           </div>
 
@@ -213,15 +216,9 @@ export const UploadPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => navigate('/domains')}
-                className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#192744] hover:bg-[#243554] border border-[#14B8A6]/40 text-[#14B8A6] font-semibold text-xs rounded transition"
-              >
-                <span>View Domains Overview</span>
-              </button>
-              <button
-                onClick={() => navigate('/profile')}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
               >
-                <span>Proceed to Step 2: Profile & Mask</span>
+                <span>Proceed to Step 2: Review &amp; Confirm Domains</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -234,29 +231,56 @@ export const UploadPage: React.FC = () => {
                   <th scope="col" className="px-4 py-2.5">DuckDB Raw Table</th>
                   <th scope="col" className="px-4 py-2.5 text-right">Row Count</th>
                   <th scope="col" className="px-4 py-2.5">Staged Cryptic Columns</th>
+                  <th scope="col" className="px-4 py-2.5 text-center">Detection Verdict</th>
                   <th scope="col" className="px-4 py-2.5 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#243554]/50">
-                {stagedTables.map((t) => (
-                  <tr key={t.table_name} className="hover:bg-[#192744]/40 transition">
-                    <td className="px-4 py-3 font-mono font-medium text-[#14B8A6]">
-                      {t.table_name}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-[#F1F5F9]">
-                      {t.row_count.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 text-[11px] text-[#94A3B8] font-mono max-w-md truncate">
-                      {t.columns.join(', ')}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span className="inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80]">
-                        <CheckCircle2 className="w-3 h-3 text-[#4ADE80]" />
-                        <span>STAGED</span>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {stagedTables.map((t) => {
+                  const cls = classifications.find((c) => c.staging_table === t.table_name);
+                  const verdictBadge = !cls
+                    ? null
+                    : cls.verdict === 'DETECTED'
+                      ? 'bg-[#22C55E]/15 border-[#22C55E]/40 text-[#4ADE80]'
+                      : cls.verdict === 'AMBIGUOUS'
+                        ? 'bg-[#F59E0B]/15 border-[#F59E0B]/40 text-[#FBBF24]'
+                        : 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#F87171]';
+                  return (
+                    <tr key={t.table_name} className="hover:bg-[#192744]/40 transition">
+                      <td className="px-4 py-3 font-mono font-medium text-[#14B8A6]">
+                        {t.table_name}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-[#F1F5F9]">
+                        {t.row_count.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-[11px] text-[#94A3B8] font-mono max-w-md truncate">
+                        {t.columns.join(', ')}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {cls && verdictBadge ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span className={`inline-flex items-center text-[10px] font-mono px-2 py-0.5 rounded border ${verdictBadge}`}>
+                              {cls.verdict}
+                            </span>
+                            {cls.collision && (
+                              <span className="inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded border bg-[#F59E0B]/15 border-[#F59E0B]/40 text-[#FBBF24]">
+                                COLLISION
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-[#94A3B8]">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80]">
+                          <CheckCircle2 className="w-3 h-3 text-[#4ADE80]" />
+                          <span>STAGED</span>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

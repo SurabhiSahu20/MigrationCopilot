@@ -126,7 +126,7 @@ export const ValidationPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2 text-xs text-[#14B8A6] font-semibold uppercase tracking-wider mb-1">
-            <span>Step 4 of 7</span>
+            <span>Step 5 of 8</span>
             <span>·</span>
             <span>Deterministic Validation Engine</span>
           </div>
@@ -151,7 +151,7 @@ export const ValidationPage: React.FC = () => {
               onClick={() => navigate('/dedup')}
               className="flex items-center space-x-1.5 px-4 py-2 bg-[#192744] hover:bg-[#243554] border border-[#14B8A6]/40 text-[#14B8A6] font-semibold text-xs rounded transition"
             >
-              <span>Proceed to Step 5: Dedup</span>
+              <span>Proceed to Step 6: Deduplication</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}

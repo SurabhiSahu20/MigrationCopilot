@@ -168,7 +168,7 @@ export const ReviewQueuePage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-[#F1F5F9] flex items-center space-x-2">
             <GitPullRequest className="w-5 h-5 text-[#14B8A6]" />
-            <span>Step 6: Controller Review Queue</span>
+            <span>Step 7 of 8: Controller Review Queue</span>
           </h1>
           <p className="text-xs text-[#94A3B8] mt-1">
             Side-by-side diff inspection and controller resolution of financial exceptions.
