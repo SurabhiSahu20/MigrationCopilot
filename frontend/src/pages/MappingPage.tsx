@@ -161,7 +161,7 @@ export const MappingPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold text-[#F1F5F9]">Semantic Schema Mapping & Quarantine</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
-            Claude tool-use agent aligns legacy headers to STAR specifications with zero silent drops.
+            Review proposed mappings from legacy headers to STAR fields and resolve quarantined columns.
           </p>
         </div>
 

@@ -55,14 +55,19 @@ export async function apiRequest<T>(
   });
 
   if (!res.ok) {
-    let errorDetail = 'Request failed';
-    try {
-      const errJson = await res.json();
-      errorDetail = Array.isArray(errJson.detail)
-        ? errJson.detail.map((issue: { msg: string }) => issue.msg).join(' ')
-        : errJson.detail || JSON.stringify(errJson);
-    } catch {
-      errorDetail = await res.text() || res.statusText;
+    const body = await res.text();
+    let errorDetail = res.statusText || `Request failed (HTTP ${res.status})`;
+    if (body && res.headers.get('Content-Type')?.includes('json')) {
+      try {
+        const response = JSON.parse(body);
+        errorDetail = Array.isArray(response.detail)
+          ? response.detail.map((issue: { msg: string }) => issue.msg).join(' ')
+          : typeof response.detail === 'string' ? response.detail : errorDetail;
+      } catch {
+        // Keep the HTTP status when a proxy sends an invalid JSON error body.
+      }
+    } else if (body && !res.headers.get('Content-Type')?.includes('html')) {
+      errorDetail = body;
     }
     const error = new Error(errorDetail);
     (error as any).status = res.status;

@@ -9,7 +9,7 @@ from time import perf_counter
 from typing import Dict, List, Any, Optional, Tuple, Set
 import duckdb
 from pydantic import ValidationError
-from app.services.lexical_mapping import lexical_score
+from app.services.lexical_mapping import lexical_score, load_vocabulary
 
 from app.config import settings
 from app.services.materializer import get_money_fields, get_source_specs, get_source_targets, projected_field
@@ -96,6 +96,7 @@ def generate_fallback_mapping(
     all_table_cols: Set[str],
     *,
     use_fixture_lookup: bool = True,
+    vocabulary=None,
 ) -> TableMappingResponse:
     """Run the synthetic cached lookup or the independent lexical baseline."""
     if use_fixture_lookup:
@@ -104,6 +105,7 @@ def generate_fallback_mapping(
         config = FALLBACK_SCHEMA_MAP.get(table_name, {})
     else:
         config = {}
+    vocabulary = vocabulary if vocabulary is not None else load_vocabulary()
     source_specs = get_source_specs()
     spec = source_specs.get(table_name)
     target_table = spec.target_table if spec else get_source_targets().get(table_name, "customers_unified")
@@ -147,7 +149,7 @@ def generate_fallback_mapping(
                       for field in canonical_defs.get(target, {}).get("fields", [])
                       if projected_field(table_name, target, field["name"])
                       and (target, field["name"]) not in assigned}
-            ranked = sorted(((lexical_score(col, name), key) for key, name in fields.items()), reverse=True)
+            ranked = sorted(((lexical_score(col, name, vocabulary=vocabulary), key) for key, name in fields.items()), reverse=True)
             score, key = ranked[0] if ranked else (0, "")
             if score >= 65 and (len(ranked) == 1 or score > ranked[1][0]):
                 target, field = key.split(".")
@@ -218,13 +220,14 @@ async def map_single_table(
         use_fixture = mode == "cached" and synthetic
         event(reason="legacy_fixture_lookup" if use_fixture else "fuzzy_baseline")
         return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture), True
-    baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False)
+    vocabulary = load_vocabulary()
+    baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False, vocabulary=vocabulary)
     pinned = []
     if hybrid:
         for candidate in baseline.mappings:
-            score = lexical_score(candidate.legacy_column, candidate.target_column)
+            score = lexical_score(candidate.legacy_column, candidate.target_column, vocabulary=vocabulary)
             if (candidate.confidence >= 0.85
-                    and not any(lexical_score(other, candidate.target_column) >= score
+                    and not any(lexical_score(other, candidate.target_column, vocabulary=vocabulary) >= score
                                 for other in all_table_cols - {candidate.legacy_column})
                     and compatible_mapping(conn, table_name, candidate.legacy_column,
                                            candidate.target_column, candidate.transform_hint)):
