@@ -39,7 +39,7 @@ if __name__ == "__main__":
     mapping = commands.add_parser("mapping")
     mapping.add_argument("--dialects", choices=DIALECTS, nargs="+", default=DIALECTS)
     mapping.add_argument("--seeds", nargs="+", type=int, default=[42])
-    mapping.add_argument("--systems", choices=("S0", "S1", "S2", "S3"), nargs="+", default=["S0"])
+    mapping.add_argument("--systems", choices=("S0", "S1", "S2", "S3", "S4"), nargs="+", default=["S0"])
     mapping.add_argument("--mode", choices=("recorded", "live"), default="recorded")
     mapping.add_argument("--repeats", type=int, default=5)
     mapping.add_argument("--record", action="store_true", help="Record guarded synthetic provider responses locally.")

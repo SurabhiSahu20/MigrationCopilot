@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+import json
 from typing import Any
 from uuid import uuid4
 
@@ -53,15 +54,31 @@ def get_export_columns(packs=None) -> dict[str, str]:
     }
 
 
-def active_packs(conn: Any):
-    """Return packs with staged raw_* sources or populated canonical tables in this workspace."""
+def active_packs(conn: Any, migration_id: str | None = None):
+    """Return confirmed active packs when domains are confirmed, otherwise inferred non-empty packs."""
+    query = (
+        "SELECT domains_confirmed, active_domains FROM migrations WHERE migration_id = ?"
+        if migration_id is not None
+        else "SELECT domains_confirmed, active_domains FROM migrations LIMIT 1"
+    )
+    row = conn.execute(query, [migration_id] if migration_id is not None else []).fetchone()
+    all_registered = ordered_packs()
+    if row and bool(row[0]):
+        raw_domains = row[1]
+        if isinstance(raw_domains, str):
+            confirmed = {str(d) for d in json.loads(raw_domains)}
+        elif isinstance(raw_domains, list):
+            confirmed = {str(d) for d in raw_domains}
+        else:
+            confirmed = set()
+        return [pack for pack in all_registered if pack.name in confirmed]
+
     staged = {
-        row[0]
-        for row in conn.execute(
+        r[0]
+        for r in conn.execute(
             "SELECT table_name FROM information_schema.tables WHERE starts_with(table_name, 'raw_')"
         ).fetchall()
     }
-    all_registered = ordered_packs()
     active = []
     for pack in all_registered:
         if any(spec.raw_table in staged for spec in pack.sources):
@@ -69,7 +86,7 @@ def active_packs(conn: Any):
             continue
         if any(conn.execute(f"SELECT 1 FROM {t.name} LIMIT 1").fetchone() is not None for t in pack.targets):
             active.append(pack)
-    return active or all_registered
+    return active
 
 
 _active_packs = active_packs
@@ -116,16 +133,18 @@ def source_money(conn: Any, migration_id: str):
         ).fetchall()
     }
     schemas, bindings, blockers = approved_projection(conn, migration_id)
+    active = active_packs(conn, migration_id)
+    active_raw = {spec.raw_table for p in active for spec in p.sources}
     facts: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
     void_orders: set[str] = set()
     money_fields = get_money_fields()
-    control_totals = get_control_totals()
+    control_totals = get_control_totals(active)
     metric_by_entity_field = {
         (ct.entity_table, ct.source_field): ct for ct in control_totals
     }
     target_tables = get_target_tables()
 
-    for spec in (s for p in ordered_packs() for s in p.sources):
+    for spec in (s for p in active for s in p.sources):
         table = spec.raw_table
         if table not in schemas:
             continue
@@ -193,7 +212,7 @@ def source_money(conn: Any, migration_id: str):
         """,
         [migration_id],
     ).fetchall():
-        if target in money_fields and column not in {source for source, _ in bindings[table].values()}:
+        if table in active_raw and target in money_fields and column not in {source for source, _ in bindings[table].values()}:
             blockers.append({"code": "UNAPPROVED_MONEY_COLUMNS", "table": table, "field": column})
 
     return facts, blockers, void_orders
@@ -473,8 +492,10 @@ def _summarize_domain_totals(
 
 def reconcile(conn: Any, migration_id: str) -> Reconciliation:
     """Reconcile source totals, verified package totals, approved adjustments, and exclusions."""
-    active = active_packs(conn)
+    active = active_packs(conn, migration_id)
     legacy, blockers, void_orders = source_money(conn, migration_id)
+    if not active:
+        blockers.append({"code": "NO_ACTIVE_DOMAINS"})
     package, excluded, orphans, upstream_held_rows = _verified_rows_with_upstream(
         conn, migration_id, void_orders, active_packs_list=active
     )

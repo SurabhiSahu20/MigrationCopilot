@@ -220,7 +220,7 @@ CORE_PACK = DomainPack(
             display_order=60,
         ),
     ),
-    signoff_roles=("controller", "admin", "specialist"),
+    signoff_roles=("controller", "admin"),
     depth=MigrationDepth.SNAPSHOT,
     vocab_path=Path(__file__).parent / "vocab.yaml",
     extra_ddl=(MERGE_LINEAGE_DDL,),

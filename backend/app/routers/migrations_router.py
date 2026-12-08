@@ -1,5 +1,7 @@
 """Migration session status and navigation tracking endpoints."""
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
 from app.models.api import MigrationStatus
@@ -19,14 +21,24 @@ async def get_migration_status(
     if conn is None:
         raise HTTPException(404, "Migration not found")
     row = conn.execute(
-        "SELECT current_step, stale_from_step, status FROM migrations WHERE migration_id = ?",
+        """
+        SELECT current_step, stale_from_step, status, domains_confirmed, active_domains
+        FROM migrations WHERE migration_id = ?
+        """,
         [migration_id]
     ).fetchone()
     
     if not row:
         raise HTTPException(status_code=404, detail="Migration not found")
     
-    current_step, stale_from_step, status_str = row
+    current_step, stale_from_step, status_str, raw_confirmed, raw_domains = row
+    domains_confirmed = bool(raw_confirmed)
+    if isinstance(raw_domains, str):
+        active_domains = [str(d) for d in json.loads(raw_domains)]
+    elif isinstance(raw_domains, list):
+        active_domains = [str(d) for d in raw_domains]
+    else:
+        active_domains = []
     
     reconciliation = reconcile(conn, migration_id) if current_step >= 6 else None
 
@@ -38,5 +50,7 @@ async def get_migration_status(
         "unexplained_dollars": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "unexplained_dollars_decimal": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "tier3_pending_count": reconciliation.tier3_pending_count if reconciliation else 0,
-        "privacy_wall_active": True
+        "privacy_wall_active": True,
+        "domains_confirmed": domains_confirmed,
+        "active_domains": active_domains if domains_confirmed else [],
     }

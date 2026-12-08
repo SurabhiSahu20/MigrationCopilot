@@ -1,78 +1,239 @@
 # Migration Copilot
 
-Team Underthinkers, NIT Raipur. A local dealership data-migration prototype that maps legacy schemas, verifies records with deterministic rules, and routes exceptions for human review.
+> **AI-Verified Dealership Data Migration: AI Proposes, Deterministic Code Verifies, Humans Approve Money.**
 
-## Install and run locally
+**Team Underthinkers** · National Institute of Technology, Raipur  
+Surabhi Sahu · Swara Mandale · Veerta Shrivastava  
+*Theme 1: AI & Automation — Intelligent Solutions for Operations*
 
-Use Python 3.10 or 3.11 and Node.js 20+ with npm. From the repository root, run:
+---
+
+## Overview
+
+Dealerships hesitate to switch off legacy Dealer Management Systems (DMS) to modern platforms like Tekion because messy spreadsheet exports, silent column drops, duplicate customer profiles, and post-launch accounting imbalances create massive operational and financial risk.
+
+**Migration Copilot** turns raw, cryptic legacy dealership exports into a **STAR-aligned, cryptographically signed Tekion-ready data package**, complete with a **Before & After Reconciliation Report** proving **zero unexplained dollars**.
+
+```
+[1. Ingest Files] ─▶ [2. Profile & Mask] ─▶ [3. AI Mapping] ─▶ [4. Rule Checks] ─▶ [5. Deduplicate]
+                                                                                          │
+  [7. Signed STAR Package & Report] ◀──┬── [No: Clean Record] ◀── [Safety Checkpoint] ◀───┘
+                                       └── [Yes: Touches Money / Fails Check] ─▶ [6. Human Review]
+```
+
+### Why Existing Cloud Tools Aren't Enough
+
+> *"Cloud tools move the bytes. Migration Copilot makes sure the bytes are right."*
+
+| What Dealers Need | Cloud Tools (AWS DMS / OCI) | Migration Copilot |
+| --- | --- | --- |
+| **Works with file exports** | Expects direct database connections | Reads standard CSV / XLSX vendor exports directly |
+| **Maps dealership meaning** | Converts database types, not domain meaning | AI maps cryptic dealership columns to STAR schema & quarantines unknowns |
+| **Checks domain rules** | Verifies file transfer only | Deterministic Python/DuckDB rules validate VINs, odometers, RO totals & GL balance |
+| **Merges duplicates** | Copies duplicate customers as-is | Deduplicates across Sales, Service & Accounting with full merge lineage |
+| **Proves financial accuracy** | No dealership sign-off report | Hard-gated, Ed25519-signed before/after controller reconciliation report |
+
+---
+
+## Core Architecture & Design Principles
+
+### 1. Safe Division of Work
+* **AI Proposes Schema Only:** The LLM (`Anthropic` or `Gemini` via tool-use, plus `recorded`, `fuzzy`, and `cached` modes) maps legacy column headers to canonical STAR targets using **masked metadata only** and strict Pydantic contracts. It never touches rows or financial values.
+* **Deterministic Code Verifies Every Row:** DuckDB + Python enforce ISO 3779 / 49 CFR 565 VIN check digits, odometer sequences, repair order sums, and double-entry accounting rules across 100% of records.
+* **Humans Approve Money:** Any exception or fix affecting repair totals, balances, or customer deposits is hard-blocked until a dealership **Controller** or **Admin** reviews it side-by-side and records a signed decision note.
+
+### 2. Privacy Wall (Zero PII Sent to AI)
+* Raw customer files stay strictly inside an **ephemeral in-memory DuckDB** (`:memory:`) workspace on the local host.
+* Before any AI call, column values are masked into structural metadata (types, null rates, regex patterns) and headers are sanitized against prompt injection.
+* Every outbound AI request (system prompt, tool schemas, messages, tool results) passes `assert_no_pii_in_payload()` before transmission and can be audited live in the UI's **Privacy Wall Inspector**.
+* Export staging is encrypted with **Fernet**, and temporary workspace state is wiped after confirmed bundle download.
+
+### 3. Three-Tier Deterministic Routing (Zero Silent Writes)
+* **Tier 1 — Auto-Apply to Staging:** Records passing all VIN, foreign-key, date, and financial rules cleanly are logged directly to the reconciliation ledger.
+* **Tier 2 — One-Click Approve:** Validator-approved deterministic normalizations (e.g., compact date formats) and non-financial fuzzy customer merges shown side-by-side for fast sign-off.
+* **Tier 3 — Human Review Queue:** Invalid VIN check digits, orphaned open ROs, broken RO line sums, unbalanced GL journals, inventory/cross-domain anomalies, and merges involving customer deposits/balances are **blocked from export** until resolved by a Controller/Admin.
+
+### 4. Pluggable Domain Packs & Cross-Domain Verification
+Beyond the core pipeline, the prototype organizes validation, control totals, and department sign-offs into modular domain packs (`backend/app/domains/`):
+* **`core`**: Unified customers (`customers_unified`), vehicles (`vehicles`), and `RULE_VIN_001` (ISO 3779 / 49 CFR 565 check digits).
+* **`service`**: Repair orders and RO lines (`RULE_ODO_002`, `RULE_RO_003`, `RULE_RO_008`, `RULE_FK_005_PRE`, `RULE_FK_005_POST`, `RULE_TYPE_006`).
+* **`accounting`**: General ledger headers and lines (`RULE_GL_004`, `RULE_TYPE_006`).
+* **`inventory`**: Vehicle inventory status mapping and valuation rules (`INV_001`–`INV_006`, `INV_STATUS_UNMAPPED`).
+* **`cross_domain`**: Multi-department consistency checks (`XD_001`–`XD_004`).
+
+---
+
+## End-to-End 7-Step Workflow
+
+| Step | Route | What Happens |
+| --- | --- | --- |
+| **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 25,000 rows & 128 cols each) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
+| **2. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
+| **3. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
+| **4. Rule Engine** | `/validation` & `/domains` | Materializes approved mappings into canonical DuckDB tables and executes deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
+| **5. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
+| **6. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
+| **7. Report & Sign-Off** | `/report` | Tracks 6 exact `Decimal` control totals (`ro_total`, `ro_line_total`, `gl_debits`, `gl_credits`, `customer_deposit`, `balance_due`). Enforces a hard `409` release gate until `unexplained_dollars == $0.00`, `tier3_pending_count == 0`, and all active domains are signed off. Exports an Ed25519-signed ZIP + PDF + JSON, then wipes temporary state. |
+
+---
+
+## Tech Stack
+
+* **Backend:** Python 3.10–3.13, FastAPI, DuckDB (in-memory `:memory:`), Pydantic v2 & `pydantic-settings`, `rapidfuzz`, `cryptography` (Ed25519 + Fernet), ReportLab (PDF), `openpyxl`, `anthropic` SDK + guarded Gemini transport.
+* **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Router, Lucide Icons, `openapi-typescript` generated API types, Vitest.
+* **Infrastructure:** Local shell launcher (`scripts/local-demo.sh`), Docker Compose (`docker-compose.yml`), Render demo deployment config (`render.yaml`, `deploy/`).
+
+---
+
+## Repository Structure
+
+```text
+MigrationCopilot-main/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                 # FastAPI entrypoint, CORS, CSRF/upload middleware
+│   │   ├── auth.py                 # Scrypt accounts, revocable sessions, RBAC, CSRF
+│   │   ├── config.py               # Environment & security settings
+│   │   ├── db/                     # In-memory DuckDB manager & STAR schema builder
+│   │   ├── domains/                # Pluggable packs: core, service, accounting, inventory, cross_domain
+│   │   ├── models/                 # Pydantic API, auth, and mapping contracts
+│   │   ├── routers/                # Upload, profile, mapping, validation, dedup, review, domains, report, evaluate, workspace
+│   │   ├── services/               # AI mapper, PII firewall, materializer, rule engine, dedup, router, reconciliation, report generator
+│   │   └── synthetic/              # Synthetic DMS generator, dialects A/B/C, evaluator, benchmarks
+│   ├── scripts/                    # CLI evaluation, scaling, OpenAPI export, user provisioning, Ed25519 verifier
+│   └── tests/                      # Backend pytest suite (API, RBAC, PII wall, release gate, golden snapshots, domain packs)
+├── frontend/
+│   └── src/
+│       ├── api/                    # Typed API client & OpenAPI-generated schema
+│       ├── components/             # Layout, DiffCard, TierBadge, ControlTotalsTable, SignOffStamp, PiiInspectorDrawer, QuarantineDrawer, EvaluationModal
+│       ├── context/                # AuthContext & role session state
+│       └── pages/                  # Login, Upload, Domains, Profile, Mapping, Validation, Dedup, ReviewQueue, Report
+├── demo/                           # 5-minute walkthrough guide & backup video
+├── docs/                           # PRD, TRD, App Flow, Errata & Decisions, AI Evaluation guide
+├── scripts/local-demo.sh           # One-command local setup, key generation & server launcher (macOS/Linux/WSL/Git Bash)
+├── docker-compose.yml              # Local containerized stack
+└── PROGRESS.md                     # Detailed verification log & benchmark measurements
+```
+
+---
+
+## Install & Run Locally
+
+> **Quick navigation:** [macOS / Linux / WSL / Git Bash](#macos--linux--wsl--git-bash) · [Windows (PowerShell)](#windows-powershell) · [Docker Compose](#running-with-docker-compose)
+
+Use **Python 3.10 to 3.13 (3.11 recommended)** and **Node.js 20+** with `npm`.  
+*(Note: Python 3.14 is not supported because the pinned `numpy==2.2.6` in `backend/constraints.txt` has no Windows build for 3.14.)*
+
+### macOS / Linux / WSL / Git Bash
+
+From the repository root:
 
 ```sh
 sh scripts/local-demo.sh
 ```
 
-The launcher installs Python and Node dependencies, creates a private `.env` with independent signing keys on first run, and starts both services. It prints the log directory and stops both services on Ctrl-C. For an existing `.env`, configure session, signing, and export storage keys using the key formats below.
+The launcher creates a Python virtual environment, installs backend and frontend dependencies, generates an ignored `.env` with independent private `SESSION_SECRET_KEY`, `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY`, and unique local demo passwords, generates the synthetic bundle if missing, and starts both servers:
+* **Frontend UI:** `http://127.0.0.1:5173`
+* **Backend API:** `http://127.0.0.1:8000` (Swagger docs at `/docs` in development)
 
-Open [Migration Copilot](http://127.0.0.1:5173), sign in as a specialist, and select **Load Synthetic Bundle**. The local API listens on port 8000.
+### Windows (PowerShell)
 
-### DOCKER
+`sh scripts/local-demo.sh` requires Git Bash or WSL. In plain **PowerShell**, run the setup steps directly from the repository root:
 
-After creating `.env` with private keys, run `docker compose up --build` from the repository root. Compose uses the same ports as the local launcher, so stop the launcher first if you are switching to Docker. For the local demo, set `DEMO_MODE=true` and use four unique demo passwords. Open `http://127.0.0.1:5173` with `VITE_API_BASE_URL=http://127.0.0.1:8000` so both services use the same hostname for cookies. Both published ports bind to loopback. Compose configures a single bridge gateway as an additional permitted peer for local demo authentication. If the bridge subnet overlaps another Docker network, set `COMPOSE_SUBNET` and `COMPOSE_GATEWAY` together in `.env`.
+1. **Create the virtual environment and install dependencies:**
+   ```powershell
+   py -3.11 -m venv venv
+   .\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+   npm --prefix frontend ci
+   ```
 
-Verified with Docker Compose 5.7.0 and Colima on Apple silicon from a clean Git snapshot plus the Compose gateway fix. The test used alternate loopback ports and exercised login, CSRF, synthetic ingest, cached mapping, validation, deduplication, routing, evaluation, and viewer access restrictions.
+2. **Generate `.env` with independent private keys and unique demo passwords** (only if `.env` does not exist yet):
+   ```powershell
+   .\venv\Scripts\python.exe -c "from pathlib import Path; from secrets import token_urlsafe; from cryptography.fernet import Fernet; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; p=Path('.env'); s=Ed25519PrivateKey.generate(); c=Path('.env.example').read_text(); vals={'SESSION_SECRET_KEY':token_urlsafe(32),'REPORT_SIGNING_KEY':s.private_bytes_raw().hex(),'REPORT_VERIFY_KEY':s.public_key().public_bytes_raw().hex(),'EXPORT_ENCRYPTION_KEY':Fernet.generate_key().decode(),**{f'DEMO_{r}_PASSWORD':token_urlsafe(24) for r in ('ADMIN','CONTROLLER','SPECIALIST','VIEWER')}}; [c:=c.replace(f'{k}=\n',f'{k}={v}\n') for k,v in vals.items()]; c=c.replace('DEMO_MODE=false','DEMO_MODE=true'); p.write_text(c,encoding='utf-8') if not p.exists() else print('.env already exists')"
+   ```
 
-### ACCOUNTS
+3. **Generate the synthetic dataset (if not already present) and start the Backend API (Terminal 1):**
+   ```powershell
+   cd backend
+   if (!(Test-Path synthetic_exports\ground_truth_manifest.json)) { ..\venv\Scripts\python.exe -m app.synthetic.generator }
+   ..\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file ..\.env
+   ```
 
-On first run the local launcher generates four unique demo passwords in the private `.env` file. Demo login is limited to loopback in development. The launcher preserves existing configuration. Replace retired demo passwords with independent random values of at least 16 characters.
+4. **Start the Frontend UI (Terminal 2, from the repository root):**
+   ```powershell
+   cd frontend
+   $env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+   npm run dev -- --host 127.0.0.1 --port 5173
+   ```
 
-For a provisioned instance, use `DEMO_MODE=false`. Create named accounts with a password prompt.
+Open `http://127.0.0.1:5173`, sign in with one of the demo roles (using the corresponding password generated in `.env`), and click **Load Synthetic Legacy DMS Bundle**.
+
+### Running with Docker Compose
+
+After creating `.env` with private keys (see [Signed Export and Workspace Wipe](#signed-export-and-workspace-wipe) or run `local-demo.sh` once):
+
+```sh
+docker compose up --build
+```
+
+Open `http://127.0.0.1:5173` with `VITE_API_BASE_URL=http://127.0.0.1:8000` so both services share the `127.0.0.1` hostname for session cookies. If the default bridge subnet overlaps another Docker network, override `COMPOSE_SUBNET` and `COMPOSE_GATEWAY` in `.env`.
+
+---
+
+## Accounts, Roles & Security
+
+| Role | Demo Persona | Permissions |
+| --- | --- | --- |
+| `specialist` | Alex Rivera | Upload files, run mapping/validation/dedup, resolve non-financial Tier 2 items. Blocked (`403`) from Tier 3 money approvals and final sign-off. |
+| `controller` | Sarah Jenkins | Full financial review authority, Tier 3 approvals/rejections with mandatory notes, GL correcting entries, final attestation, and package download. |
+| `admin` | Jordan Lee | Full operational, domain sign-off, release, and workspace wipe permissions. |
+| `viewer` | Dave Vance | Read-only aggregate reconciliation totals only; cannot view dedup details, audit notes, or download packages. |
+
+For provisioned (non-demo) environments, set `DEMO_MODE=false`, `APP_ENV=production`, an exact HTTPS `FRONTEND_ORIGIN`, and provision accounts with:
 
 ```sh
 (cd backend && ../venv/bin/python -m scripts.provision_user ../.auth-users.json YOUR_USERNAME controller)
 ```
 
-Set `AUTH_USERS_FILE` to the absolute path of the mode-0600 file. Use separate accounts for each person. Viewers see aggregate totals. Controllers and admins can release and download packages. Run a dedicated instance for each dealership.
+Set `AUTH_USERS_FILE` to the absolute path of the mode-`0600` file. Use **one backend worker** per instance because sessions, rate limits, and in-memory DuckDB workspaces live in process memory.
 
-### Deployment configuration
+---
 
-Use HTTPS, `APP_ENV=production`, `DEMO_MODE=false`, and the exact HTTPS `FRONTEND_ORIGIN`. Serve the UI and API on the same site for the strict session cookie. Production cookies are Secure and HttpOnly, expire after 30 minutes by default, and are revoked on logout. Mutating requests and downloads require the session’s CSRF header. Configure the reverse proxy to trust only its own forwarded headers and enforce a 16 MiB request-body cap. Use one backend worker per instance because sessions, rate limits, and workspaces are in memory.
+## Environment Configuration
 
-### Environment
+The launcher initializes `.env` from [.env.example](.env.example). Shell variables override `.env`.
 
-The launcher uses [.env.example](.env.example) to initialize backend settings. Shell variables override `.env`. The launcher passes `VITE_API_BASE_URL` from the shell, with a localhost default. Use the same host for the UI and API so the session cookie is sent.
-
-| Variables | Purpose |
+| Variable(s) | Purpose |
 | --- | --- |
-| `APP_ENV`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` | Runtime environment, allowed frontend origin, and API base URL |
-| `AI_MODE`, `AI_PROVIDER`, `MAX_AI_RETRIES` | Select `cached`, `fuzzy`, `recorded`, or `live` mapping and the live provider. |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Set credentials and model for the selected provider using the ignored local `.env`. |
-| `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT`, `AI_ADJUDICATION_ENABLED`, `AI_ADJUDICATION_LIMIT`, `AI_REVIEW_ASSIST_ENABLED` | Exact synthetic replay, mapping ablation, and opt-in reviewer features. |
-| `SESSION_SECRET_KEY`, `AUTH_USERS_FILE`, `DEMO_MODE`, `DEMO_*_PASSWORD` | Private session key, provisioned accounts, and unique local demo passwords. |
-| `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY` | Private Ed25519 seed, trusted public verification key, and separate private Fernet storage key. |
-| `AI_MAX_CALLS_PER_MIGRATION`, `AI_MAX_RESERVED_TOKENS`, `AI_MAX_ESTIMATED_USD` | AI admission limits. Set both model token rates for an estimated dollar cap. An invoice ceiling must be enforced by the provider. |
+| `APP_ENV`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` | Runtime mode (`development` / `production`), CORS origin, and API base URL |
+| `AI_PROVIDER`, `AI_MODE`, `MAX_AI_RETRIES` | Provider (`anthropic` or `gemini`) and mode (`cached`, `fuzzy`, `recorded`, or `live`) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Credentials and model IDs (defaults: `claude-sonnet-5-5`, `gemini-3.5-flash-lite`) |
+| `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT` | Deterministic synthetic replay directory and ablation variant (`S1`, `S2`, `S3`) |
+| `AI_MAX_CALLS_PER_MIGRATION`, `AI_MAX_RESERVED_TOKENS`, `AI_MAX_ESTIMATED_USD` | Per-migration AI call, token, and optional cost guardrails |
+| `AI_ADJUDICATION_ENABLED`, `AI_REVIEW_ASSIST_ENABLED` | Opt-in AI duplicate advice and reviewer guidance (never alters money autonomously) |
+| `SESSION_SECRET_KEY`, `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY` | Private session key, Ed25519 signing/verification keys, and Fernet export storage key |
+| `DEMO_MODE`, `DEMO_*_PASSWORD`, `AUTH_USERS_FILE` | Local loopback demo switcher vs. provisioned account store |
 
-### Checks and demo
+---
 
-```sh
-(cd backend && ../venv/bin/python -m pytest -q)
-(cd frontend && npx --no-install tsc --noEmit && npm run build)
+## Signed Export and Workspace Wipe
+
+The reconciliation engine verifies **zero unexplained dollars** across six `Decimal` control fields:
+```text
+unexplained_dollars = legacy_total
+                    - verified_total
+                    - approved_adjustments
+                    - explicitly_excluded_dollars
 ```
 
-Regenerate the API snapshot and frontend types after API contract changes.
+* Release (`POST /api/report/{id}/signoff`) returns HTTP `409` if any dollar remains unexplained, any Tier 3 item is pending, or any active domain pack lacks sign-off.
+* Exports are stored server-side as **Fernet ciphertext** in `EXPORT_DIR/<migration_id>/`. Authorized download (`controller` / `admin`) returns a ZIP containing:
+  * `star_package/*.csv` (with spreadsheet formula injection neutralization and exact decimal strings)
+  * `reconciliation_report.json` (control totals, merge lineage, quarantined fields & exceptions, domain/cross-domain sections, Ed25519 stamp)
+  * `reconciliation_report.pdf` (formatted multi-section before-and-after report with separate Ed25519 PDF digest binding)
+* After confirming download, `POST /api/workspace/{id}/wipe` clears the in-memory DuckDB workspace and temporary staging files while keeping the signed deliverable downloadable.
 
-```sh
-(cd backend && ../venv/bin/python -m scripts.export_openapi > openapi.json)
-npm --prefix frontend run generate:api
-```
-
-The [demo guide](demo/README.md) follows §9 of the [PRD](docs/01_PRD.pdf) and the [errata](docs/00_ERRATA_AND_DECISIONS.md). Use the [five-minute backup video](demo/migration-copilot-backup.mp4) when a live walkthrough is unavailable.
-
-### Signed export and workspace wipe
-
-The report uses six exact Decimal control totals and requires zero unexplained dollars and zero pending Tier 3 items before sign-off. Only controllers and admins can download the release. Full bundle download and explicit confirmation are required before wiping the workspace.
-
-The server stores new releases as Fernet ciphertext in `EXPORT_DIR/<migration_id>/`. An authorized download produces a readable ZIP containing STAR CSVs, a signed PDF, and JSON. Protect that copy as dealership data. Existing plaintext HMAC archives fall outside the new serving path. Apply the dealership’s retention policy to those copies.
-
-Generate independent keys in a private terminal if configuring an existing install. Distribute only the public verification key.
+### Generate Private Keys Manually
 
 ```sh
 venv/bin/python - <<'PY'
@@ -87,21 +248,56 @@ print("EXPORT_ENCRYPTION_KEY=" + Fernet.generate_key().decode())
 PY
 ```
 
-Verify a downloaded release with a trusted public key supplied through `REPORT_VERIFY_KEY`.
+### Verify a Downloaded Release Bundle
 
 ```sh
 venv/bin/python backend/scripts/verify_report.py /path/to/migration_package.zip
 ```
 
-Ed25519 authenticates the exact CSV bytes and canonical report sections. A separate Ed25519 signature binds the PDF to that manifest. The exporter neutralizes spreadsheet formula prefixes in text cells and preserves signed decimal money values.
+Ed25519 verification checks the exact `star_package/*.csv` bytes, canonical JSON sections, and PDF signature against `REPORT_VERIFY_KEY`, rejecting any tampered CSV, JSON, or PDF.
 
-### Custom uploads
+---
 
-Upload up to seven CSV or XLSX files per batch. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
+## Testing, Benchmarks & Evaluation
 
-### Synthetic evaluation
+### Run Test Suites & Builds
 
-See the [AI evaluation guide](docs/AI_EVALUATION.md) for the multi-dialect benchmark, duplicate ablation, scaling tests, and human-study protocol.
+```sh
+(cd backend && ../venv/bin/python -m pytest -q)
+(cd frontend && npx --no-install tsc --noEmit && npm run build)
+(cd frontend && npm test)
+```
+
+Regenerate the OpenAPI schema and TypeScript client types after backend API changes:
+
+```sh
+(cd backend && ../venv/bin/python -m scripts.export_openapi > openapi.json)
+npm --prefix frontend run generate:api
+```
+
+### CLI Benchmarks & In-App Metrics
+
+In the UI, after running mapping, validation, and deduplication on the synthetic bundle, open **Evaluation Metrics** in the sidebar (`GET /api/evaluate/{migration_id}`) to inspect mapping accuracy, fault precision/recall, and duplicate F1 alongside mapping mode provenance.
+
+Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/AI_EVALUATION.md) for full options and human-study scoring):
+
+```sh
+(cd backend && ../venv/bin/python -m scripts.evaluate_ai mapping --seeds 42 43 44)
+(cd backend && ../venv/bin/python -m scripts.evaluate_ai dedup)
+(cd backend && ../venv/bin/python -m scripts.evaluate_scale 10000)
+(cd backend && ../venv/bin/python -m scripts.evaluate_scale 100000)
+```
+
+### Recorded Prototype Benchmarks (from [PROGRESS.md](PROGRESS.md))
+* **Seed-42 Cached Regression:** 100% field mapping accuracy (55/55 outcomes), 100% validator precision & recall (41/41 injected faults), 1.000 duplicate F1 (45/45 pairs).
+* **Duplicate Scorer (Weighted RapidFuzz):** **70.69% F1** on 720 graded synthetic pairs (1.11% false-merge rate) and **98.16% F1** on 10,000 Febrl pairs (1.64% false-merge rate).
+* **Lexical Baseline (`S0`, Seeds 42–44):** 80.00% / 96.36% / 80.00% / 10.34% exact mapping accuracy across Original and Dialects A / B / C, with 90.24% validator recall on Dialect A.
+* **Offline Scaling (Ingest → Routing):** `0.74 s` (1k rows, 156 MiB RSS), `5.27 s` (10k rows, 178 MiB RSS), `50.59 s` (100k rows, 507 MiB RSS).
+* **Custom Upload Limits:** `MAX_FILES` is `7` in `upload_limits.py`, dynamically expanded in `upload_router.py` (`max(MAX_FILES, len(get_source_targets()))`) to **8 files** so all 8 source tables (including `raw_inventory`) can be uploaded; capped at 8 MiB/file, 16 MiB/request, 25,000 rows, 128 columns, and single-sheet XLSX.
+
+---
+
+## Known Limitations
 
 In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. Cached mode uses the existing synthetic fixture lookup.
 
@@ -109,6 +305,5 @@ The Controller or Admin can open **Exception investigator** in the Review Queue 
 
 After loading the built-in synthetic bundle, run mapping, validation, and deduplication. Open **Evaluation Metrics** in the sidebar to view the scores and targets. The read-only API is `GET /api/evaluate/{migration_id}`.
 
-Mapping accuracy uses the original proposals and quarantine outcomes, including target tables and columns. Fault precision and recall use distinct rule, entity, and record combinations. Dedup F1 uses proposed source-record pairs from merge lineage. The modal shows mapping provenance so cached results are labeled.
+---
 
-For a mixed live CLI run, `live_only_without_fallback` scores only accepted provider outputs against every labelled column. Fallback tables count as missing outcomes. The CLI leaves full-live metrics and downstream validator recall unavailable for that run.

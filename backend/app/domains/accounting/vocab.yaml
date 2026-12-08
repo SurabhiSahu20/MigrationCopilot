@@ -1,3 +1,5 @@
+# Known limitation: GL exports with a single signed AMOUNT column instead of
+# separate DR/CR columns are not supported yet.
 sources:
   raw_gl_journals:
     id_headers: [JRNL, JRNLID, JOURNALENTRYID]

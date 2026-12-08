@@ -6,7 +6,7 @@ from app.auth import DATA_ROLES, require_role
 from app.models.api import ValidationResponse
 from app.models.auth import User
 from app.services.domain_signoff import parse_related_domains
-from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
+from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.rule_engine import run_deterministic_rules, validation_summary
 from app.services.materializer import approved_projection
 
@@ -20,6 +20,7 @@ async def run_validation(
     """Execute 100% row scan across all deterministic validation rules."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 3:
         raise HTTPException(409, "Run mapping before validation.")
     # Check if raw tables exist
@@ -43,6 +44,7 @@ async def get_findings(
 ):
     """Retrieve deterministic rule findings with optional tier, rule, and domain filtering."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     step, stale = conn.execute("SELECT current_step, stale_from_step FROM migrations").fetchone()
     if stale == 4:
         raise HTTPException(409, "Re-run validation to view current findings.")

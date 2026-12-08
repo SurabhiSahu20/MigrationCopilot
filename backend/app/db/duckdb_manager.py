@@ -1,14 +1,43 @@
 """Per-workspace in-memory DuckDB connection manager & schema initializer."""
 
+from contextlib import contextmanager
 import duckdb
+from pathlib import Path
+import re
+import shutil
+import threading
+import time
+from typing import Any, Callable, Dict, Literal, Optional
 from fastapi import HTTPException
 from app.config import settings
 from app.domains import ordered_packs
-from typing import Dict, Optional
-import threading
 
 _lock = threading.Lock()
 _active_workspaces: Dict[str, duckdb.DuckDBPyConnection] = {}
+_workspace_meta: Dict[str, Dict[str, Any]] = {}
+_clock: Callable[[], float] = time.monotonic
+
+
+def set_workspace_clock(clock: Optional[Callable[[], float]]) -> None:
+    """Override the monotonic workspace access clock (intended for tests)."""
+    global _clock
+    with _lock:
+        _clock = clock or time.monotonic
+
+
+def _remove_temp_workspace_dir(migration_id: str) -> None:
+    """Remove temporary directory for a migration without touching exports."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", migration_id):
+        return
+    temp_root = Path(settings.TEMP_WORKSPACE_DIR).resolve()
+    export_root = Path(settings.EXPORT_DIR).resolve()
+    temporary = temp_root / migration_id
+    if temporary.is_symlink():
+        return
+    if temporary.is_relative_to(export_root) or export_root.is_relative_to(temporary):
+        return
+    if temporary.exists():
+        shutil.rmtree(temporary, ignore_errors=True)
 
 WORKFLOW_SCHEMA_DDL = """
 -- Core Workflow & Tracking Tables
@@ -25,7 +54,27 @@ CREATE TABLE IF NOT EXISTS migrations (
     dedup_run_id UUID,
     ai_calls INT NOT NULL DEFAULT 0,
     ai_reserved_tokens BIGINT NOT NULL DEFAULT 0,
-    ai_reserved_usd DECIMAL(24, 12) NOT NULL DEFAULT 0
+    ai_reserved_usd DECIMAL(24, 12) NOT NULL DEFAULT 0,
+    domains_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    active_domains JSON,
+    domains_confirmed_by VARCHAR,
+    domains_confirmed_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS source_classifications (
+    classification_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    file_name VARCHAR NOT NULL,
+    staging_table VARCHAR NOT NULL,
+    detected_raw_table VARCHAR,
+    detected_domain VARCHAR,
+    score DOUBLE,
+    verdict VARCHAR NOT NULL,
+    evidence_json JSON NOT NULL,
+    assigned_raw_table VARCHAR,
+    method VARCHAR NOT NULL,
+    row_count INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS mapping_proposals (
@@ -38,6 +87,7 @@ CREATE TABLE IF NOT EXISTS mapping_proposals (
     confidence DOUBLE NOT NULL,
     reasoning VARCHAR NOT NULL,
     transform_hint VARCHAR DEFAULT 'none',
+    source VARCHAR NOT NULL DEFAULT 'ai',
     status VARCHAR NOT NULL DEFAULT 'proposed_high_confidence',
     retry_count INT DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -65,7 +115,11 @@ CREATE TABLE IF NOT EXISTS mapping_runs (
     latency_ms DOUBLE,
     stop_reason VARCHAR,
     fallback_reason VARCHAR,
-    error_class VARCHAR
+    error_class VARCHAR,
+    lexical_resolved_count INT DEFAULT 0,
+    ai_resolved_count INT DEFAULT 0,
+    columns_sent_to_ai INT DEFAULT 0,
+    skipped_ai_call BOOLEAN DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS review_assistance_runs (
@@ -210,22 +264,153 @@ def build_schema_ddl() -> str:
 SCHEMA_DDL = build_schema_ddl()
 
 
-def get_workspace_db(migration_id: str) -> duckdb.DuckDBPyConnection:
-    """Get or initialize in-memory DuckDB connection for a given migration."""
+def _sweep_idle_locked(now: Optional[float] = None) -> list[tuple[str, duckdb.DuckDBPyConnection]]:
+    """Pop idle workspaces whose in_use == 0 and idle duration >= TTL (caller holds _lock)."""
+    current = _clock() if now is None else now
+    ttl = settings.WORKSPACE_IDLE_TTL_SECONDS
+    expired_ids = [
+        mid
+        for mid, meta in _workspace_meta.items()
+        if meta.get("in_use", 0) == 0 and (current - meta.get("last_accessed", current)) >= ttl
+    ]
+    evicted: list[tuple[str, duckdb.DuckDBPyConnection]] = []
+    for mid in expired_ids:
+        _workspace_meta.pop(mid, None)
+        conn = _active_workspaces.pop(mid, None)
+        if conn is not None:
+            evicted.append((mid, conn))
+    return evicted
+
+
+def _finalize_evictions(evicted: list[tuple[str, duckdb.DuckDBPyConnection]]) -> list[str]:
+    """Close evicted DuckDB connections and delete temp workspace dirs (never exports)."""
+    ids: list[str] = []
+    for mid, conn in evicted:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        _remove_temp_workspace_dir(mid)
+        ids.append(mid)
+    return ids
+
+
+def sweep_idle_workspaces(now: Optional[float] = None) -> list[str]:
+    """Evict all idle workspaces past WORKSPACE_IDLE_TTL_SECONDS without disturbing active requests."""
+    with _lock:
+        evicted = _sweep_idle_locked(now)
+    return _finalize_evictions(evicted)
+
+
+def acquire_workspace(migration_id: str) -> bool:
+    """Mark an active workspace in-flight so background sweep cannot evict it mid-request."""
     with _lock:
         if migration_id not in _active_workspaces:
-            if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
-                raise HTTPException(429, "Workspace capacity reached.")
-            # Ephemeral in-memory database to prevent customer PII at rest
-            conn = duckdb.connect(":memory:", config={"temp_directory": "", "memory_limit": "128MB", "threads": "2"})
-            conn.execute(build_schema_ddl())
-            conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
-            _active_workspaces[migration_id] = conn
-        return _active_workspaces[migration_id]
+            return False
+        meta = _workspace_meta.setdefault(migration_id, {"owner": None, "last_accessed": _clock(), "in_use": 0})
+        meta["in_use"] = meta.get("in_use", 0) + 1
+        meta["last_accessed"] = _clock()
+        return True
+
+
+def release_workspace(migration_id: str) -> None:
+    """Release an in-flight request reference and refresh last_accessed."""
+    with _lock:
+        meta = _workspace_meta.get(migration_id)
+        if meta is not None:
+            meta["in_use"] = max(0, meta.get("in_use", 0) - 1)
+            meta["last_accessed"] = _clock()
+
+
+@contextmanager
+def workspace_in_use(migration_id: str):
+    """Context manager guaranteeing a workspace cannot be evicted during an active operation."""
+    acquired = acquire_workspace(migration_id)
+    try:
+        yield
+    finally:
+        if acquired:
+            release_workspace(migration_id)
+
+
+def get_workspace_meta(migration_id: str) -> Optional[Dict[str, Any]]:
+    """Return a shallow copy of workspace lifecycle metadata, if active."""
+    with _lock:
+        meta = _workspace_meta.get(migration_id)
+        return dict(meta) if meta is not None else None
+
+
+def check_workspace_quota(owner: Optional[str]) -> None:
+    """Sweep idle workspaces first and raise HTTP 429 if user or global cap is exceeded."""
+    with _lock:
+        evicted = _sweep_idle_locked()
+    _finalize_evictions(evicted)
+    with _lock:
+        if owner is not None:
+            owned = sum(1 for meta in _workspace_meta.values() if meta.get("owner") == owner)
+            if owned >= settings.MAX_WORKSPACES_PER_USER:
+                raise HTTPException(
+                    429,
+                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Close or wait for an existing workspace to expire.",
+                )
+        if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
+            raise HTTPException(429, "Workspace capacity reached. Try again later.")
+
+
+def get_workspace_db(migration_id: str, *, owner: Optional[str] = None) -> duckdb.DuckDBPyConnection:
+    """Get or initialize in-memory DuckDB connection for a given migration."""
+    with _lock:
+        if migration_id in _active_workspaces:
+            meta = _workspace_meta.setdefault(migration_id, {"owner": owner, "last_accessed": _clock(), "in_use": 0})
+            meta["last_accessed"] = _clock()
+            return _active_workspaces[migration_id]
+        evicted = _sweep_idle_locked()
+    _finalize_evictions(evicted)
+
+    with _lock:
+        if migration_id in _active_workspaces:
+            meta = _workspace_meta.setdefault(migration_id, {"owner": owner, "last_accessed": _clock(), "in_use": 0})
+            meta["last_accessed"] = _clock()
+            return _active_workspaces[migration_id]
+        if owner is not None:
+            owned = sum(1 for meta in _workspace_meta.values() if meta.get("owner") == owner)
+            if owned >= settings.MAX_WORKSPACES_PER_USER:
+                raise HTTPException(
+                    429,
+                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Close or wait for an existing workspace to expire.",
+                )
+        if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
+            raise HTTPException(429, "Workspace capacity reached. Try again later.")
+        # Ephemeral in-memory database to prevent customer PII at rest
+        conn = duckdb.connect(
+            ":memory:",
+            config={"temp_directory": "", "memory_limit": settings.DUCKDB_MEMORY_LIMIT, "threads": "2"},
+        )
+        conn.execute(build_schema_ddl())
+        conn.execute("INSERT OR REPLACE INTO migrations (migration_id, current_step) VALUES (?, 1)", [migration_id])
+        _active_workspaces[migration_id] = conn
+        _workspace_meta[migration_id] = {"owner": owner, "last_accessed": _clock(), "in_use": 0}
+        return conn
+
+
+def purge_workspace(migration_id: str) -> Literal["purged", "not_found", "busy"]:
+    """Evict a specific workspace by ID if idle/unused (preserves encrypted exports)."""
+    with _lock:
+        if migration_id not in _active_workspaces:
+            return "not_found"
+        meta = _workspace_meta.get(migration_id, {})
+        if meta.get("in_use", 0) > 0:
+            return "busy"
+        _workspace_meta.pop(migration_id, None)
+        conn = _active_workspaces.pop(migration_id)
+    _finalize_evictions([(migration_id, conn)])
+    return "purged"
+
 
 def close_workspace_db(migration_id: str) -> bool:
     """Close and wipe in-memory DuckDB workspace."""
     with _lock:
+        _workspace_meta.pop(migration_id, None)
         if migration_id in _active_workspaces:
             conn = _active_workspaces.pop(migration_id)
             try:
@@ -235,6 +420,7 @@ def close_workspace_db(migration_id: str) -> bool:
             return True
         return False
 
+
 def list_workspaces() -> list[str]:
     """List currently active in-memory migration workspaces."""
     with _lock:
@@ -242,6 +428,10 @@ def list_workspaces() -> list[str]:
 
 
 def find_workspace_db(migration_id: str) -> Optional[duckdb.DuckDBPyConnection]:
-    """Look up an active workspace without recreating wiped state."""
+    """Look up an active workspace without recreating wiped state, refreshing last_accessed."""
     with _lock:
-        return _active_workspaces.get(migration_id)
+        conn = _active_workspaces.get(migration_id)
+        if conn is not None:
+            meta = _workspace_meta.setdefault(migration_id, {"owner": None, "last_accessed": _clock(), "in_use": 0})
+            meta["last_accessed"] = _clock()
+        return conn

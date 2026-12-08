@@ -19,6 +19,11 @@ from app.services.workspace import require_writable_workspace
 DOMAIN_MANIFEST_KEYS = ("control_totals", "record_counts", "findings_summary", "decisions")
 
 
+def pack_has_money_fields(pack: Any) -> bool:
+    """Return True if any target table in the domain pack defines an is_money field."""
+    return any(f.is_money for target in pack.targets for f in target.fields)
+
+
 def canonical_json(value: Any) -> bytes:
     """Serialize any JSON-compatible value canonically for SHA-256 hashing."""
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
@@ -222,7 +227,7 @@ def _cross_domain_overview(
 
 def get_domains_overview(conn: Any, migration_id: str, user_role: str) -> dict[str, Any]:
     """Return per-pack status, counts, findings, control totals, and sign-off state."""
-    active_names = {pack.name for pack in active_packs(conn)}
+    active_names = {pack.name for pack in active_packs(conn, migration_id)}
     current_step, stale_from_step = conn.execute(
         "SELECT current_step, stale_from_step FROM migrations WHERE migration_id = ?",
         [migration_id],
@@ -263,6 +268,7 @@ def get_domains_overview(conn: Any, migration_id: str, user_role: str) -> dict[s
                 "active": is_active,
                 "signoff_roles": list(pack.signoff_roles),
                 "can_user_sign": user_role in pack.signoff_roles,
+                "has_money_fields": pack_has_money_fields(pack),
                 "rows_loaded": rows_loaded,
                 "record_counts": rc,
                 "findings_by_tier": fs,
@@ -276,11 +282,12 @@ def get_domains_overview(conn: Any, migration_id: str, user_role: str) -> dict[s
             }
         )
 
+    active_cards = [card for card in cards if card["active"]]
     return {
         "migration_id": migration_id,
         "domains": cards,
         "cross_domain": _cross_domain_overview(conn, migration_id, reconciliation),
-        "all_active_domains_signed": all(card["signed"] for card in cards if card["active"]),
+        "all_active_domains_signed": bool(active_cards) and all(card["signed"] for card in active_cards),
     }
 
 
@@ -304,11 +311,16 @@ def sign_domain(conn: Any, migration_id: str, domain: str, user: User) -> dict[s
         raise HTTPException(404, f"Unknown domain pack: {domain}") from error
 
     if user.role not in pack.signoff_roles:
+        if pack_has_money_fields(pack):
+            raise HTTPException(
+                403,
+                f"Role '{user.role}' cannot sign off domain '{pack.name}': contains protected money fields and requires {', '.join(pack.signoff_roles)} sign-off.",
+            )
         raise HTTPException(
             403,
             f"Role '{user.role}' cannot sign off domain '{pack.name}' (requires {', '.join(pack.signoff_roles)}).",
         )
-    if pack.name not in {p.name for p in active_packs(conn)}:
+    if pack.name not in {p.name for p in active_packs(conn, migration_id)}:
         raise HTTPException(409, f"Domain '{pack.name}' has no loaded source or target data.")
 
     current_step, stale_from_step = conn.execute(
@@ -375,7 +387,9 @@ def verify_domain_signoffs_for_release(
     if reconciliation.domain_pending_tier3.get("cross_domain", 0) > 0:
         raise HTTPException(409, "Resolve all pending cross-domain Tier 3 blockers before final sign-off.")
     signoffs = active_domain_signoffs(conn, migration_id)
-    active = active_packs(conn)
+    active = active_packs(conn, migration_id)
+    if not active:
+        raise HTTPException(409, "No active domains found for final release.")
     unsigned = [pack.name for pack in active if pack.name not in signoffs]
     if unsigned:
         raise HTTPException(

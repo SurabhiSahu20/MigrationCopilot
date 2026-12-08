@@ -80,7 +80,7 @@ export const DedupPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2 text-xs text-[#14B8A6] font-semibold uppercase tracking-wider mb-1">
-            <span>Step 5 of 7</span>
+            <span>Step 6 of 8</span>
             <span>·</span>
             <span>Cross-Department Customer Deduplication</span>
           </div>
@@ -100,12 +100,12 @@ export const DedupPage: React.FC = () => {
             <span>{running ? 'Matching with rapidfuzz...' : 'Run Deduplication'}</span>
           </button>
 
-          {clusters.length > 0 && (
+          {(clusters.length > 0 || dedupResult !== null) && (
             <button
               onClick={() => navigate('/review-queue')}
               className="flex items-center space-x-1.5 px-4 py-2 bg-[#192744] hover:bg-[#243554] border border-[#14B8A6]/40 text-[#14B8A6] font-semibold text-xs rounded transition"
             >
-              <span>Proceed to Step 6: Review Queue</span>
+              <span>Proceed to Step 7: Review Queue</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -276,6 +276,11 @@ export const DedupPage: React.FC = () => {
             </div>
           </div>
         ))}
+        {dedupResult && clusters.length === 0 && (
+          <div className="rounded-xl border border-[#243554] bg-[#111C33] p-5 text-xs text-[#94A3B8]">
+            No customer tables are active in the confirmed domain set. Proceed directly to Step 7 (Review Queue).
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 """Ingestion service loading CSV/XLSX legacy DMS exports into in-memory DuckDB raw_* tables."""
 
+from dataclasses import asdict
 import os
 import json
 import re
@@ -12,6 +13,11 @@ import duckdb
 from app.db.duckdb_manager import get_workspace_db
 from app.synthetic.generator import generate_synthetic_bundle
 from app.services.materializer import quote_identifier
+from app.services.upload_classification import (
+    ClassificationOutcome,
+    classify_columns,
+    parse_upload_with_metadata,
+)
 from fastapi import HTTPException
 
 def sanitize_identifier(name: str) -> str:
@@ -116,50 +122,237 @@ def get_staged_tables(conn: duckdb.DuckDBPyConnection) -> List[Dict[str, Any]]:
         })
     return staged
 
-def ingest_synthetic_bundle(migration_id: str, bundle_dir: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Generate (if needed) and load the full synthetic dataset into the workspace DuckDB."""
+def next_unassigned_table_name(occupied: set[str]) -> str:
+    """Return the next unused raw_unassigned_<n> staging table name."""
+    index = 1
+    while f"raw_unassigned_{index}" in occupied:
+        index += 1
+    return f"raw_unassigned_{index}"
+
+
+def record_source_classification(
+    conn: duckdb.DuckDBPyConnection,
+    migration_id: str,
+    *,
+    file_name: str,
+    staging_table: str,
+    outcome: ClassificationOutcome,
+    assigned_raw_table: Optional[str],
+    method: str,
+    row_count: int,
+) -> Dict[str, Any]:
+    """Persist a file's classification verdict, full sorted candidates, and assignment."""
+    classification_id = f"cls_{uuid.uuid4().hex[:12]}"
+    candidates_payload = [asdict(cand) for cand in outcome.candidates]
+    evidence = {
+        "candidates": candidates_payload,
+        "suggested_raw_table": outcome.suggested_raw_table,
+        "missing_required": list(outcome.missing_required),
+        "collision": outcome.collision,
+    }
+    conn.execute(
+        """
+        INSERT INTO source_classifications (
+            classification_id, migration_id, file_name, staging_table,
+            detected_raw_table, detected_domain, score, verdict,
+            evidence_json, assigned_raw_table, method, row_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?)
+        """,
+        [
+            classification_id,
+            migration_id,
+            file_name,
+            staging_table,
+            outcome.detected_raw_table,
+            outcome.detected_domain,
+            outcome.score,
+            outcome.verdict,
+            json.dumps(evidence),
+            assigned_raw_table,
+            method,
+            int(row_count),
+        ],
+    )
+    return {
+        "classification_id": classification_id,
+        "migration_id": migration_id,
+        "file_name": file_name,
+        "staging_table": staging_table,
+        "detected_raw_table": outcome.detected_raw_table,
+        "detected_domain": outcome.detected_domain,
+        "score": outcome.score,
+        "verdict": outcome.verdict,
+        "candidates": candidates_payload,
+        "suggested_raw_table": outcome.suggested_raw_table,
+        "missing_required": list(outcome.missing_required),
+        "collision": outcome.collision,
+        "assigned_raw_table": assigned_raw_table,
+        "method": method,
+        "row_count": int(row_count),
+    }
+
+
+def get_source_classifications(conn: duckdb.DuckDBPyConnection, migration_id: str) -> List[Dict[str, Any]]:
+    """Retrieve persisted source_classifications rows for a migration."""
+    rows = conn.execute(
+        """
+        SELECT classification_id, migration_id, file_name, staging_table,
+               detected_raw_table, detected_domain, score, verdict,
+               evidence_json, assigned_raw_table, method, row_count
+        FROM source_classifications
+        WHERE migration_id = ?
+        ORDER BY created_at, classification_id
+        """,
+        [migration_id],
+    ).fetchall()
+    result: List[Dict[str, Any]] = []
+    for row in rows:
+        evidence = json.loads(row[8]) if isinstance(row[8], str) else (row[8] or {})
+        result.append(
+            {
+                "classification_id": row[0],
+                "migration_id": row[1],
+                "file_name": row[2],
+                "staging_table": row[3],
+                "detected_raw_table": row[4],
+                "detected_domain": row[5],
+                "score": float(row[6]) if row[6] is not None else None,
+                "verdict": row[7],
+                "candidates": evidence.get("candidates", []),
+                "suggested_raw_table": evidence.get("suggested_raw_table"),
+                "missing_required": evidence.get("missing_required", []),
+                "collision": bool(evidence.get("collision", False)),
+                "exclude_reason": evidence.get("exclude_reason"),
+                "assigned_raw_table": row[9],
+                "method": row[10],
+                "row_count": int(row[11]),
+            }
+        )
+    return result
+
+
+def ingest_synthetic_bundle(
+    migration_id: str,
+    bundle_dir: Optional[str] = None,
+    *,
+    owner: Optional[str] = None,
+    explicit_assignments: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Generate (if needed), classify by headers only, and stage synthetic CSVs into DuckDB."""
     default_dir = bundle_dir is None
     if not bundle_dir:
         bundle_dir = os.path.join(os.path.dirname(__file__), "..", "..", "synthetic_exports")
-    
+
     # Generate bundle if missing or stale (missing legacy_inventory.csv)
     if not os.path.exists(os.path.join(bundle_dir, "ground_truth_manifest.json")) or (
         default_dir and not os.path.exists(os.path.join(bundle_dir, "legacy_inventory.csv"))
     ):
         generate_synthetic_bundle(bundle_dir, seed=42)
-    
-    conn = get_workspace_db(migration_id)
-    files = [
-        "legacy_customers_sales.csv",
-        "legacy_customers_service.csv",
-        "legacy_customers_accounting.csv",
-        "legacy_vehicles.csv",
-        "legacy_inventory.csv",
-        "legacy_repair_orders.csv",
-        "legacy_ro_lines.csv",
-        "legacy_gl_journals.csv",
-    ]
-    
-    staged_results = []
+
+    conn = get_workspace_db(migration_id, owner=owner)
+    files = sorted(
+        f for f in os.listdir(bundle_dir) if f.lower().endswith(".csv")
+    )
+
+    parsed_files: List[tuple[str, pd.DataFrame, ClassificationOutcome]] = []
     for f in files:
         f_path = os.path.join(bundle_dir, f)
-        if os.path.exists(f_path):
-            raw_table = map_filename_to_raw_table(f)
-            with open(f_path, "rb") as file_handle:
-                res = ingest_csv_content(conn, file_handle.read(), raw_table)
-                staged_results.append(res)
-    
+        with open(f_path, "rb") as file_handle:
+            parsed = parse_upload_with_metadata(file_handle.read(), f)
+        frame = parsed.frame
+        if "_raw_row_num" in frame.columns:
+            # Preserve exact column list if present; score headers ignoring filename.
+            header_cols = [c for c in frame.columns if c != "_raw_row_num"]
+        else:
+            header_cols = list(frame.columns)
+        outcome = classify_columns(header_cols)
+        parsed_files.append((f, frame, outcome))
+
+    # Flag intra-batch auto-detect collisions as AMBIGUOUS (needs review)
+    auto_counts: Dict[str, int] = {}
+    for f, _frame, outcome in parsed_files:
+        if not (explicit_assignments and f in explicit_assignments):
+            if outcome.verdict == "DETECTED" and outcome.detected_raw_table:
+                auto_counts[outcome.detected_raw_table] = auto_counts.get(outcome.detected_raw_table, 0) + 1
+
+    conn.execute("DELETE FROM source_classifications WHERE migration_id = ?", [migration_id])
+    occupied: set[str] = set()
+    staged_results: List[Dict[str, Any]] = []
+    staged_by_file: Dict[str, Dict[str, Any]] = {}
+
+    for f, frame, outcome in parsed_files:
+        assigned_explicit = explicit_assignments.get(f) if explicit_assignments else None
+        is_collision = (
+            assigned_explicit is None
+            and outcome.verdict == "DETECTED"
+            and outcome.detected_raw_table is not None
+            and auto_counts.get(outcome.detected_raw_table, 0) > 1
+        )
+        effective_outcome = (
+            ClassificationOutcome(
+                verdict="AMBIGUOUS",
+                detected_raw_table=outcome.detected_raw_table,
+                detected_domain=outcome.detected_domain,
+                score=outcome.score,
+                candidates=outcome.candidates,
+                suggested_raw_table=outcome.suggested_raw_table,
+                missing_required=outcome.missing_required,
+                collision=True,
+            )
+            if is_collision
+            else outcome
+        )
+
+        if assigned_explicit is not None:
+            staging_table = assigned_explicit
+            assigned_raw_table = assigned_explicit
+            method = "explicit_assignment"
+        elif effective_outcome.verdict == "DETECTED" and effective_outcome.detected_raw_table:
+            staging_table = effective_outcome.detected_raw_table
+            assigned_raw_table = effective_outcome.detected_raw_table
+            method = "header_vocab"
+        else:
+            staging_table = next_unassigned_table_name(occupied)
+            assigned_raw_table = None
+            method = "header_vocab"
+
+        occupied.add(staging_table)
+        res = ingest_dataframe_to_raw_table(conn, frame, staging_table)
+        record_source_classification(
+            conn,
+            migration_id,
+            file_name=f,
+            staging_table=staging_table,
+            outcome=effective_outcome,
+            assigned_raw_table=assigned_raw_table,
+            method=method,
+            row_count=res["row_count"],
+        )
+        staged_results.append(res)
+        staged_by_file[f] = res
+
     # Bind the evaluation labels to the synthetic inputs loaded in this workspace.
     with open(os.path.join(bundle_dir, "ground_truth_manifest.json"), encoding="utf-8") as fixture:
         manifest = json.load(fixture)
-    loaded = {table["table_name"]: table for table in staged_results}
-    complete = len(loaded) == len(manifest["tables"]) and all(
-        (stage := loaded.get(map_filename_to_raw_table(name))) is not None
-        and stage["row_count"] == table["row_count"] and stage["columns"] == table["columns"]
+    complete = len(staged_by_file) == len(manifest["tables"]) and all(
+        (stage := staged_by_file.get(name)) is not None
+        and stage["row_count"] == table["row_count"]
+        and stage["columns"] == table["columns"]
         for name, table in manifest["tables"].items()
     )
-    conn.execute("""
-        UPDATE migrations SET current_step = 2, synthetic_manifest = ?,
-            mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
-    """, [json.dumps(manifest) if complete else None, migration_id])
+    conn.execute(
+        """
+        UPDATE migrations
+        SET current_step = 2,
+            synthetic_manifest = ?,
+            mapping_benchmark = NULL,
+            mapping_mode = NULL,
+            domains_confirmed = FALSE,
+            active_domains = NULL,
+            domains_confirmed_by = NULL,
+            domains_confirmed_at = NULL
+        WHERE migration_id = ?
+        """,
+        [json.dumps(manifest) if complete else None, migration_id],
+    )
     return staged_results

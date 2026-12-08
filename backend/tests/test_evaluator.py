@@ -19,6 +19,7 @@ def synthetic_migration(monkeypatch):
         assert signed_in.status_code == 200
         client.headers["X-CSRF-Token"] = signed_in.headers["X-CSRF-Token"]
         migration_id = client.post("/api/upload/synthetic").json()["migration_id"]
+        assert client.post(f"/api/domains/{migration_id}/confirm").status_code == 200
         try:
             yield client, migration_id
         finally:

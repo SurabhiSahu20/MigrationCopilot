@@ -231,15 +231,22 @@ def _unique_key_rows(rows: list[dict[str, Any]], key_field: str) -> list[dict[st
     return retained
 
 
-def materialize_raw_to_canonical(conn: Any, migration_id: str) -> None:
-    """Materialize all staged raw_* tables into canonical target tables per pack order."""
+def materialize_raw_to_canonical(conn: Any, migration_id: str, *, packs=None) -> None:
+    """Materialize staged raw_* tables for active packs and clear inactive canonical tables."""
     schemas, bindings, _ = approved_projection(conn, migration_id)
     targets = get_target_tables()
     defaults = get_materializer_defaults()
+    active_list = list(ordered_packs() if packs is None else packs)
     projected_by_source: dict[str, list[dict[str, Any]]] = {}
     batches: dict[str, tuple[list[str], list[list[Any]]]] = {}
 
-    for pack in ordered_packs():
+    all_canonical_tables = {
+        spec.target_table for p in ordered_packs() for spec in p.sources if spec.materialize
+    } | {
+        extra for p in ordered_packs() for spec in p.sources for extra in spec.extra_targets
+    }
+
+    for pack in active_list:
         for spec in pack.sources:
             rows = source_rows(conn, spec.raw_table, bindings[spec.raw_table]) if spec.raw_table in schemas else []
             projected_by_source[spec.raw_table] = rows
@@ -255,13 +262,15 @@ def materialize_raw_to_canonical(conn: Any, migration_id: str) -> None:
 
     conn.begin()
     try:
+        for table_name in sorted(all_canonical_tables - batches.keys()):
+            conn.execute(f"DELETE FROM {table_name}")
         for target, (fields, rows) in batches.items():
             conn.execute(f"DELETE FROM {target}")
             if rows:
                 columns = ", ".join(fields)
                 marks = ", ".join("?" for _ in fields)
                 conn.executemany(f"INSERT INTO {target} ({columns}) VALUES ({marks})", rows)
-        for pack in ordered_packs():
+        for pack in active_list:
             if pack.post_materialize is not None:
                 pack.post_materialize(conn, migration_id, projected_by_source, bindings)
         conn.commit()

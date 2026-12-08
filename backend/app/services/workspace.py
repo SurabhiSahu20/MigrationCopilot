@@ -1,5 +1,6 @@
 """Publish immutable signed packages and tear down temporary workspaces."""
 
+import json
 import os
 import re
 import shutil
@@ -66,6 +67,24 @@ def require_writable_workspace(conn, migration_id):
         "SELECT status FROM migrations WHERE migration_id = ?", [migration_id]
     ).fetchone() == ("SIGNED",):
         raise HTTPException(409, "This migration is signed. Start a new migration to change the source.")
+
+
+def require_domains_confirmed(conn, migration_id: str) -> list[str]:
+    """Enforce that domains have been confirmed for this migration and return active domain names."""
+    row = conn.execute(
+        "SELECT domains_confirmed, active_domains FROM migrations WHERE migration_id = ?",
+        [migration_id],
+    ).fetchone()
+    if not row or not bool(row[0]):
+        raise HTTPException(409, "Confirm domains first.")
+    raw_domains = row[1]
+    if isinstance(raw_domains, str):
+        parsed = json.loads(raw_domains)
+    elif isinstance(raw_domains, list):
+        parsed = raw_domains
+    else:
+        parsed = []
+    return [str(d) for d in parsed]
 
 
 def invalidate_downstream(conn, migration_id):

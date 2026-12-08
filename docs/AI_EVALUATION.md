@@ -31,6 +31,36 @@ The duplicate benchmark compares the weighted scorer with optional provider advi
 
 Gemini stays synthetic-only unless an operator explicitly enables non-synthetic masked requests after confirming eligible billing and data-use terms. Google’s unpaid terms generally permit using submissions and responses to improve products. Paid terms differ and still allow limited logging. Google documents `gemini-3.5-flash-lite` as a model identifier. [Gemini terms](https://ai.google.dev/gemini-api/terms) [Gemini model reference](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
 
+## S4 hybrid mapper
+
+`AI_MAPPING_VARIANT` adds an opt-in `S4` hybrid mode while keeping `S3` as the default. Switch between them in `.env` or environment variables:
+
+```sh
+AI_MAPPING_VARIANT=S4
+LEXICAL_CONFIDENT_THRESHOLD=0.85
+```
+
+In `S4`, each staged table first runs `lexical_match_table`:
+
+- Headers meeting `LEXICAL_CONFIDENT_THRESHOLD` (strict positive score margin over the runner-up and locally compatible transform hints) are accepted locally with `source="lexical"`, and their claimed canonical targets are passed to the AI in both the system prompt and `get_masked_table_profile` tool reply (`already_claimed_targets`) so duplicate targets are rejected.
+- Only unresolved columns' masked profiles are sent to the `S3` AI loop; if every column resolves lexically, the AI call is skipped completely (`skipped_ai_call=true`, 0 tokens).
+- Money guard & prompt-injection defense: lexical money matches below `LEXICAL_CONFIDENT_THRESHOLD` go to the AI, AI-proposed money targets initialize as `needs_review` and are excluded from bulk `confirm-all` (requiring explicit human confirmation), and Dialect C's instruction-like header is quarantined by both lexical/fallback and AI paths.
+- Per-column provenance (`lexical`, `ai`, `fallback`) is persisted on `mapping_proposals.source`, and S4 telemetry (`lexical_resolved_count`, `ai_resolved_count`, `columns_sent_to_ai`, `skipped_ai_call`) is recorded in `mapping_runs`.
+
+### Measured offline S4 metrics (zero AI calls)
+
+Measured offline via `(cd backend && ../venv/bin/python -m app.synthetic.mapping_benchmark --variant S4)` across dialects `seed42`, `A`, `B`, and `C` for seeds `42`, `43`, and `44` at `LEXICAL_CONFIDENT_THRESHOLD=0.85`:
+
+| Dataset (seeds 42–44) | Lexical resolved / total | Lexical coverage | Confident-match precision | Columns sent to AI |
+| --- | ---: | ---: | ---: | ---: |
+| `seed42` (per seed) | 45 / 66 | 68.18% | 100.00% (45 / 45) | 21 |
+| Dialect `A` (per seed) | 44 / 66 | 66.67% | 100.00% (44 / 44) | 22 |
+| Dialect `B` (per seed) | 45 / 66 | 68.18% | 100.00% (45 / 45) | 21 |
+| Dialect `C` (per seed) | 0 / 69 | 0.00% | N/A (0 / 0) | 69 |
+| **Overall (12 runs)** | **402 / 801** | **50.19%** | **100.00% (402 / 402)** | **399** |
+
+What is **not** measured: live S4 end-to-end provider accuracy and live token/cost savings are not measured because live provider API calls were disabled during verification.
+
 ## Human study
 
 - Have two raters independently score the same 40 randomly selected, labelled findings. Record rubric clarity from 1 to 5 and whether the suggestion matches the ground truth. Use 1 for unusable guidance, 3 for understandable guidance that requires source lookup, and 5 for clear, actionable guidance.
