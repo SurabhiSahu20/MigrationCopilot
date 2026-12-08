@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import MappingTransformPreview, MappingResponse, StatusResponse
 from app.models.auth import User
-from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
+from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.services.materializer import get_money_fields, get_target_tables, projected_field, quote_identifier, transform
+from app.services.materializer import get_money_fields, projected_field, quote_identifier, transform
+from app.services.materializer import get_money_fields, projected_field
 
 router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
 
@@ -31,6 +33,7 @@ async def run_mapping(
     """Trigger provider tool-use agent (or fallback) to map all staged legacy tables."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
@@ -47,8 +50,9 @@ async def get_mappings(
 ):
     """Retrieve mapping proposals and quarantined columns for the active migration."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     
-    prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, status FROM mapping_proposals WHERE migration_id = ?"
+    prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, COALESCE(source, 'ai'), status FROM mapping_proposals WHERE migration_id = ?"
     params = [migration_id]
     if table:
         prop_query += " AND legacy_table = ?"
@@ -68,6 +72,8 @@ async def get_mappings(
             "transform_hint": r[7],
             "status": r[8],
             "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in get_money_fields()
+            "source": r[8],
+            "status": r[9]
         })
         
     quar_query = "SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ?"
@@ -145,6 +151,7 @@ async def update_proposal(
     """Confirm or manually remap a column proposal."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     proposal = conn.execute("""
         SELECT legacy_table, target_table, target_column, status FROM mapping_proposals
         WHERE migration_id = ? AND proposal_id = ?
@@ -173,6 +180,7 @@ async def resolve_quarantine(
     """Resolve a quarantined column with a STAR field, custom name, or preservation."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     record = conn.execute("""
         SELECT legacy_table, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ? AND quarantine_id = ?
     """, [migration_id, quarantine_id]).fetchone()
@@ -221,5 +229,16 @@ async def confirm_all_high_confidence(
         conn.execute("""
             UPDATE mapping_proposals SET status = 'confirmed' WHERE proposal_id IN (SELECT unnest(?))
         """, [eligible])
+    require_domains_confirmed(conn, migration_id)
+    money_fields = sorted(get_money_fields())
+    placeholders = ", ".join("?" for _ in money_fields)
+    money_clause = f"AND NOT (COALESCE(source, 'ai') = 'ai' AND target_column IN ({placeholders}))" if money_fields else ""
+    changed = conn.execute(f"""
+        UPDATE mapping_proposals
+        SET status = 'confirmed'
+        WHERE migration_id = ? AND confidence >= 0.85 AND status <> 'confirmed' {money_clause}
+        RETURNING proposal_id
+    """, [migration_id, *money_fields]).fetchall()
+    if changed:
         invalidate_downstream(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

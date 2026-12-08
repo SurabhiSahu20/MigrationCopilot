@@ -1,6 +1,47 @@
 {
   "components": {
     "schemas": {
+      "AdminPurgeRequest": {
+        "properties": {
+          "idle_only": {
+            "default": true,
+            "title": "Idle Only",
+            "type": "boolean"
+          },
+          "migration_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Migration Id"
+          }
+        },
+        "title": "AdminPurgeRequest",
+        "type": "object"
+      },
+      "AdminPurgeResponse": {
+        "properties": {
+          "purged_count": {
+            "title": "Purged Count",
+            "type": "integer"
+          },
+          "status": {
+            "const": "purged",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "purged_count"
+        ],
+        "title": "AdminPurgeResponse",
+        "type": "object"
+      },
       "AutoAppliedRecord": {
         "additionalProperties": true,
         "properties": {
@@ -28,6 +69,35 @@
           "verified_amount"
         ],
         "title": "AutoAppliedRecord",
+        "type": "object"
+      },
+      "AvailableSourceTarget": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "raw_table": {
+            "title": "Raw Table",
+            "type": "string"
+          },
+          "target_table": {
+            "title": "Target Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_table",
+          "domain",
+          "display_name",
+          "target_table"
+        ],
+        "title": "AvailableSourceTarget",
         "type": "object"
       },
       "Body_upload_files_api_upload_files_post": {
@@ -69,6 +139,111 @@
           "files"
         ],
         "title": "Body_upload_files_api_upload_files_post",
+        "type": "object"
+      },
+      "ClassificationCandidate": {
+        "additionalProperties": true,
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "matched_alias_headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Alias Headers",
+            "type": "array"
+          },
+          "matched_id_headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Id Headers",
+            "type": "array"
+          },
+          "matched_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Required",
+            "type": "array"
+          },
+          "missing_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required",
+            "type": "array"
+          },
+          "raw_table": {
+            "title": "Raw Table",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "raw_table",
+          "domain",
+          "score",
+          "matched_id_headers",
+          "matched_required",
+          "matched_alias_headers",
+          "missing_required"
+        ],
+        "title": "ClassificationCandidate",
+        "type": "object"
+      },
+      "ConfirmDomainsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "active_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Domains",
+            "type": "array"
+          },
+          "domains_confirmed": {
+            "title": "Domains Confirmed",
+            "type": "boolean"
+          },
+          "domains_confirmed_at": {
+            "title": "Domains Confirmed At",
+            "type": "string"
+          },
+          "domains_confirmed_by": {
+            "title": "Domains Confirmed By",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "rule_plan": {
+            "$ref": "#/components/schemas/RulePlanPreview"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "migration_id",
+          "domains_confirmed",
+          "domains_confirmed_by",
+          "domains_confirmed_at",
+          "rule_plan"
+        ],
+        "title": "ConfirmDomainsResponse",
         "type": "object"
       },
       "ControlBlocker": {
@@ -418,6 +593,38 @@
         "title": "CrossDomainReportSection",
         "type": "object"
       },
+      "CrossDomainRulePlanEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "related_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Domains",
+            "type": "array"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "will_run": {
+            "title": "Will Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rule_id",
+          "will_run",
+          "reason"
+        ],
+        "title": "CrossDomainRulePlanEntry",
+        "type": "object"
+      },
       "DecideRequest": {
         "properties": {
           "account_code": {
@@ -749,6 +956,98 @@
         "title": "DedupResponse",
         "type": "object"
       },
+      "DomainClassificationResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "active_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Domains",
+            "type": "array"
+          },
+          "available_targets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AvailableSourceTarget"
+            },
+            "title": "Available Targets",
+            "type": "array"
+          },
+          "can_confirm": {
+            "title": "Can Confirm",
+            "type": "boolean"
+          },
+          "collision_count": {
+            "title": "Collision Count",
+            "type": "integer"
+          },
+          "domains_confirmed": {
+            "title": "Domains Confirmed",
+            "type": "boolean"
+          },
+          "domains_confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domains Confirmed At"
+          },
+          "domains_confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domains Confirmed By"
+          },
+          "excluded_files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExcludedSourceFile"
+            },
+            "title": "Excluded Files",
+            "type": "array"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceClassification"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "rule_plan": {
+            "$ref": "#/components/schemas/RulePlanPreview"
+          },
+          "unassigned_count": {
+            "title": "Unassigned Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "migration_id",
+          "domains_confirmed",
+          "can_confirm",
+          "unassigned_count",
+          "collision_count",
+          "rule_plan"
+        ],
+        "title": "DomainClassificationResponse",
+        "type": "object"
+      },
       "DomainFindingsSummary": {
         "additionalProperties": true,
         "properties": {
@@ -864,6 +1163,85 @@
           "decisions"
         ],
         "title": "DomainReportSection",
+        "type": "object"
+      },
+      "DomainRulePlanEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "assigned_tables": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Assigned Tables",
+            "type": "array"
+          },
+          "control_totals": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Control Totals",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "source_assigned",
+              "dependency",
+              "not_present"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "requires_money_approval": {
+            "default": false,
+            "title": "Requires Money Approval",
+            "type": "boolean"
+          },
+          "rule_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Rule Ids",
+            "type": "array"
+          },
+          "signoff_roles": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Signoff Roles",
+            "type": "array"
+          },
+          "skipped_rule_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Rule Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "domain",
+          "display_name",
+          "active",
+          "reason"
+        ],
+        "title": "DomainRulePlanEntry",
         "type": "object"
       },
       "DomainSignoffRequest": {
@@ -1020,6 +1398,11 @@
           },
           "findings_by_tier": {
             "$ref": "#/components/schemas/DomainFindingsSummary"
+          },
+          "has_money_fields": {
+            "default": false,
+            "title": "Has Money Fields",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -1600,6 +1983,63 @@
         "title": "EvaluationRule",
         "type": "object"
       },
+      "ExcludedSourceFile": {
+        "additionalProperties": true,
+        "properties": {
+          "classification_id": {
+            "title": "Classification Id",
+            "type": "string"
+          },
+          "detected_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Domain"
+          },
+          "detected_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Raw Table"
+          },
+          "exclude_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude Reason"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "classification_id",
+          "file_name",
+          "row_count"
+        ],
+        "title": "ExcludedSourceFile",
+        "type": "object"
+      },
       "FinancialExclusion": {
         "additionalProperties": true,
         "properties": {
@@ -1848,6 +2288,15 @@
             "default": false,
             "title": "Requires Explicit Confirmation",
             "type": "boolean"
+          "source": {
+            "default": "ai",
+            "enum": [
+              "lexical",
+              "ai",
+              "fallback"
+            ],
+            "title": "Source",
+            "type": "string"
           },
           "status": {
             "title": "Status",
@@ -1982,6 +2431,28 @@
       "MappingRunEvent": {
         "additionalProperties": true,
         "properties": {
+          "ai_resolved_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Resolved Count"
+          },
+          "columns_sent_to_ai": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns Sent To Ai"
+          },
           "error_class": {
             "anyOf": [
               {
@@ -2030,6 +2501,17 @@
             "title": "Legacy Table",
             "type": "string"
           },
+          "lexical_resolved_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexical Resolved Count"
+          },
           "mode": {
             "title": "Mode",
             "type": "string"
@@ -2059,6 +2541,17 @@
           "revision_count": {
             "title": "Revision Count",
             "type": "integer"
+          },
+          "skipped_ai_call": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Ai Call"
           },
           "stop_reason": {
             "anyOf": [
@@ -2213,6 +2706,13 @@
               }
             ],
             "title": "Ai Provider"
+          "active_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Domains",
+            "type": "array"
           },
           "current_step": {
             "title": "Current Step",
@@ -2221,6 +2721,9 @@
           "live_ai_available": {
             "default": false,
             "title": "Live Ai Available",
+          "domains_confirmed": {
+            "default": false,
+            "title": "Domains Confirmed",
             "type": "boolean"
           },
           "migration_id": {
@@ -2588,6 +3091,34 @@
           "resolution_status"
         ],
         "title": "QuarantinedColumn",
+        "type": "object"
+      },
+      "ReassignClassificationRequest": {
+        "properties": {
+          "raw_table": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Raw Table",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "raw_table"
+        ],
+        "title": "ReassignClassificationRequest",
         "type": "object"
       },
       "ReconciliationSummary": {
@@ -3380,6 +3911,55 @@
         "title": "RoutingResponse",
         "type": "object"
       },
+      "RulePlanPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "active_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Domains",
+            "type": "array"
+          },
+          "cross_domain_rules": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CrossDomainRulePlanEntry"
+            },
+            "title": "Cross Domain Rules",
+            "type": "array"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DomainRulePlanEntry"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "total_active_cross_domain_rules": {
+            "default": 0,
+            "title": "Total Active Cross Domain Rules",
+            "type": "integer"
+          },
+          "total_active_rules": {
+            "default": 0,
+            "title": "Total Active Rules",
+            "type": "integer"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "RulePlanPreview",
+        "type": "object"
+      },
       "SignoffRequest": {
         "properties": {
           "attested": {
@@ -3399,6 +3979,136 @@
           "attested"
         ],
         "title": "SignoffRequest",
+        "type": "object"
+      },
+      "SourceClassification": {
+        "additionalProperties": true,
+        "properties": {
+          "assigned_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Raw Table"
+          },
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClassificationCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "classification_id": {
+            "title": "Classification Id",
+            "type": "string"
+          },
+          "collision": {
+            "default": false,
+            "title": "Collision",
+            "type": "boolean"
+          },
+          "detected_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Domain"
+          },
+          "detected_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Raw Table"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "header_vocab",
+              "explicit_assignment",
+              "human_override"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "missing_required": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required",
+            "type": "array"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "staging_table": {
+            "title": "Staging Table",
+            "type": "string"
+          },
+          "suggested_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Raw Table"
+          },
+          "verdict": {
+            "enum": [
+              "DETECTED",
+              "AMBIGUOUS",
+              "UNRECOGNIZED"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "classification_id",
+          "migration_id",
+          "file_name",
+          "staging_table",
+          "verdict",
+          "method",
+          "row_count"
+        ],
+        "title": "SourceClassification",
         "type": "object"
       },
       "StagedTableInfo": {
@@ -3485,6 +4195,14 @@
       "UploadResponse": {
         "additionalProperties": true,
         "properties": {
+          "classifications": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceClassification"
+            },
+            "title": "Classifications",
+            "type": "array"
+          },
           "migration_id": {
             "title": "Migration Id",
             "type": "string"
@@ -3494,6 +4212,14 @@
               "$ref": "#/components/schemas/StagedTableInfo"
             },
             "title": "Tables",
+            "type": "array"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
             "type": "array"
           }
         },
@@ -4088,6 +4814,197 @@
           }
         },
         "summary": "List Domains",
+        "tags": [
+          "Domains"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}/classification": {
+      "get": {
+        "description": "Return file classification evidence, collisions, excluded files, and rule-plan preview.",
+        "operationId": "get_domain_classification_api_domains__migration_id__classification_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainClassificationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Domain Classification",
+        "tags": [
+          "Domains"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}/classification/{classification_id}": {
+      "patch": {
+        "description": "Assign a source file to a canonical raw_* table or exclude it from the migration.",
+        "operationId": "patch_domain_classification_api_domains__migration_id__classification__classification_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "classification_id",
+            "required": true,
+            "schema": {
+              "title": "Classification Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReassignClassificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainClassificationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Domain Classification",
+        "tags": [
+          "Domains"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}/confirm": {
+      "post": {
+        "description": "Confirm detected domains to unlock downstream profiling, mapping, and validation.",
+        "operationId": "confirm_migration_domains_api_domains__migration_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmDomainsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Migration Domains",
+        "tags": [
+          "Domains"
+        ]
+      }
+    },
+    "/api/domains/{migration_id}/unconfirm": {
+      "post": {
+        "description": "Unlock domain confirmation for edits without dropping staged files.",
+        "operationId": "unconfirm_migration_domains_api_domains__migration_id__unconfirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainClassificationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unconfirm Migration Domains",
         "tags": [
           "Domains"
         ]
@@ -5323,6 +6240,47 @@
         "summary": "Run Validation",
         "tags": [
           "Validation Engine"
+        ]
+      }
+    },
+    "/api/workspace/admin/purge": {
+      "post": {
+        "description": "Admin-only cleanup of idle workspaces or one workspace by ID without disclosing other IDs.",
+        "operationId": "admin_purge_workspaces_api_workspace_admin_purge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPurgeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPurgeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Purge Workspaces",
+        "tags": [
+          "Workspace"
         ]
       }
     },

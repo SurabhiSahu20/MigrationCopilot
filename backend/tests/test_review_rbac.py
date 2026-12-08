@@ -31,6 +31,9 @@ async def test_review_queue_rbac_and_decisions():
         spec_cookies = spec_login.cookies
         client.headers["X-CSRF-Token"] = spec_login.headers["X-CSRF-Token"]
 
+        confirm_dom = await client.post(f"/api/domains/{migration_id}/confirm", cookies=spec_cookies)
+        assert confirm_dom.status_code == 200
+
         # Fetch queue
         queue_res = await client.get(f"/api/review/{migration_id}/queue", cookies=spec_cookies)
         assert queue_res.status_code == 200

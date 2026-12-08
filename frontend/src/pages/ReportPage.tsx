@@ -112,7 +112,7 @@ export function ReportPage() {
     <div className="mx-auto max-w-7xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#14B8A6]">Step 7 of 7</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#14B8A6]">Step 8 of 8</p>
           <h1 className="mt-1 text-xl font-semibold">Reconciliation &amp; Sign-Off</h1>
         </div>
         {canManage && !report.signoff && (

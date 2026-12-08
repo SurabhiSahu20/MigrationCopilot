@@ -124,6 +124,10 @@ async def test_live_profile_aliases_are_sent_only_as_tool_data(monkeypatch):
     conn = get_workspace_db(mid)
     conn.execute(f'CREATE TABLE {table} ("{original}" VARCHAR)')
     conn.execute(f'INSERT INTO {table} VALUES (?)', ["PrivateName"])
+    conn.execute(
+        "UPDATE migrations SET domains_confirmed = TRUE, active_domains = '[\"core\"]' WHERE migration_id = ?",
+        [mid],
+    )
     profile = ToolUseBlock(type="tool_use", id="profile", name="get_masked_table_profile", input={})
     proposal = ToolUseBlock(type="tool_use", id="submit", name="submit_mapping_proposal", input={
         "legacy_table": table, "quarantined": [], "mappings": [{

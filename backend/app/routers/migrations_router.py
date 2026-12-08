@@ -1,5 +1,7 @@
 """Migration session status and navigation tracking endpoints."""
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
 from app.config import settings
@@ -21,14 +23,24 @@ async def get_migration_status(
     if conn is None:
         raise HTTPException(404, "Migration not found")
     row = conn.execute(
-        "SELECT current_step, stale_from_step, status FROM migrations WHERE migration_id = ?",
+        """
+        SELECT current_step, stale_from_step, status, domains_confirmed, active_domains
+        FROM migrations WHERE migration_id = ?
+        """,
         [migration_id]
     ).fetchone()
     
     if not row:
         raise HTTPException(status_code=404, detail="Migration not found")
     
-    current_step, stale_from_step, status_str = row
+    current_step, stale_from_step, status_str, raw_confirmed, raw_domains = row
+    domains_confirmed = bool(raw_confirmed)
+    if isinstance(raw_domains, str):
+        active_domains = [str(d) for d in json.loads(raw_domains)]
+    elif isinstance(raw_domains, list):
+        active_domains = [str(d) for d in raw_domains]
+    else:
+        active_domains = []
     
     reconciliation = reconcile(conn, migration_id) if current_step >= 6 else None
 
@@ -43,4 +55,6 @@ async def get_migration_status(
         "privacy_wall_active": True,
         "live_ai_available": settings.AI_MODE == "live" and live_available() and workspace_can_use_provider(conn, migration_id),
         "ai_provider": settings.AI_PROVIDER,
+        "domains_confirmed": domains_confirmed,
+        "active_domains": active_domains if domains_confirmed else [],
     }

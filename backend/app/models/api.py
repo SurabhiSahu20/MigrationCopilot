@@ -30,6 +30,8 @@ class MigrationStatus(StatusResponse):
     privacy_wall_active: bool
     live_ai_available: bool = False
     ai_provider: Literal["anthropic", "gemini"] | None = None
+    domains_confirmed: bool = False
+    active_domains: list[str] = []
 
 
 class StagedTableInfo(APIResponse):
@@ -38,9 +40,39 @@ class StagedTableInfo(APIResponse):
     columns: list[str]
 
 
+class ClassificationCandidate(APIResponse):
+    raw_table: str
+    domain: str
+    score: float
+    matched_id_headers: list[str]
+    matched_required: list[str]
+    matched_alias_headers: list[str]
+    missing_required: list[str]
+
+
+class SourceClassification(APIResponse):
+    classification_id: str
+    migration_id: str
+    file_name: str
+    staging_table: str
+    detected_raw_table: str | None = None
+    detected_domain: str | None = None
+    score: float | None = None
+    verdict: Literal["DETECTED", "AMBIGUOUS", "UNRECOGNIZED"]
+    candidates: list[ClassificationCandidate] = []
+    suggested_raw_table: str | None = None
+    missing_required: list[str] = []
+    collision: bool = False
+    assigned_raw_table: str | None = None
+    method: Literal["header_vocab", "explicit_assignment", "human_override"]
+    row_count: int
+
+
 class UploadResponse(APIResponse):
     migration_id: str
     tables: list[StagedTableInfo]
+    warnings: list[str] = []
+    classifications: list[SourceClassification] = []
 
 
 class OutboundMappingRequest(APIResponse):
@@ -61,6 +93,10 @@ class MappingRunEvent(APIResponse):
     stop_reason: str | None
     fallback_reason: str | None
     error_class: str | None
+    lexical_resolved_count: int | None = None
+    ai_resolved_count: int | None = None
+    columns_sent_to_ai: int | None = None
+    skipped_ai_call: bool | None = None
 
 
 class ProfileResponse(APIResponse):
@@ -83,6 +119,7 @@ class MappingProposal(APIResponse):
     confidence: float
     reasoning: str
     transform_hint: str
+    source: Literal["lexical", "ai", "fallback"] = "ai"
     status: str
     requires_explicit_confirmation: bool = False
 
@@ -348,6 +385,7 @@ class DomainStatusCard(APIResponse):
     active: bool
     signoff_roles: list[str]
     can_user_sign: bool
+    has_money_fields: bool = False
     rows_loaded: int
     record_counts: DomainRecordCounts
     findings_by_tier: DomainFindingsSummary
@@ -385,6 +423,76 @@ class DomainSignoffResponse(DomainSignoffStamp):
     migration_id: str
     display_name: str
     superseded: bool = False
+
+
+class ExcludedSourceFile(APIResponse):
+    classification_id: str
+    file_name: str
+    detected_raw_table: str | None = None
+    detected_domain: str | None = None
+    row_count: int
+    exclude_reason: str | None = None
+
+
+class AvailableSourceTarget(APIResponse):
+    raw_table: str
+    domain: str
+    display_name: str
+    target_table: str
+
+
+class DomainRulePlanEntry(APIResponse):
+    domain: str
+    display_name: str
+    active: bool
+    reason: Literal["source_assigned", "dependency", "not_present"]
+    assigned_tables: list[str] = []
+    rule_ids: list[str] = []
+    skipped_rule_ids: list[str] = []
+    control_totals: list[str] = []
+    signoff_roles: list[str] = []
+    requires_money_approval: bool = False
+
+
+class CrossDomainRulePlanEntry(APIResponse):
+    rule_id: str
+    related_domains: list[str] = []
+    will_run: bool
+    reason: str
+
+
+class RulePlanPreview(APIResponse):
+    active_domains: list[str] = []
+    domains: list[DomainRulePlanEntry] = []
+    cross_domain_rules: list[CrossDomainRulePlanEntry] = []
+    warnings: list[str] = []
+    total_active_rules: int = 0
+    total_active_cross_domain_rules: int = 0
+
+
+class DomainClassificationResponse(APIResponse):
+    migration_id: str
+    domains_confirmed: bool
+    active_domains: list[str] = []
+    domains_confirmed_by: str | None = None
+    domains_confirmed_at: str | None = None
+    can_confirm: bool
+    unassigned_count: int
+    collision_count: int
+    files: list[SourceClassification] = []
+    excluded_files: list[ExcludedSourceFile] = []
+    available_targets: list[AvailableSourceTarget] = []
+    rule_plan: RulePlanPreview
+
+
+class ConfirmDomainsResponse(APIResponse):
+    migration_id: str
+    domains_confirmed: bool
+    active_domains: list[str] = []
+    domains_confirmed_by: str
+    domains_confirmed_at: str
+    warnings: list[str] = []
+    rule_plan: RulePlanPreview
 
 
 class DomainReportSection(APIResponse):

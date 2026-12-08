@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     AI_MODE: Literal["live", "recorded", "cached", "fuzzy"] = "cached"
     AI_REPLAY_DIR: str = "./ai_recordings"
     AI_RECORD_SYNTHETIC: bool = False
-    AI_MAPPING_VARIANT: Literal["S1", "S2", "S3"] = "S3"
+    AI_MAPPING_VARIANT: Literal["S1", "S2", "S3", "S4"] = "S3"
+    LEXICAL_CONFIDENT_THRESHOLD: float = Field(default=0.85, ge=0.5, le=1.0)
     AI_ADJUDICATION_ENABLED: bool = False
     AI_REVIEW_ASSIST_ENABLED: bool = False
     AI_ADJUDICATION_LIMIT: int = Field(default=25, ge=0, le=100)
@@ -44,6 +45,10 @@ class Settings(BaseSettings):
     SESSION_TTL_SECONDS: int = Field(default=1800, ge=60, le=14400)
     LOGIN_ATTEMPTS_PER_MINUTE: int = Field(default=10, ge=1, le=60)
     MAX_ACTIVE_WORKSPACES: int = Field(default=12, ge=1, le=64)
+    MAX_WORKSPACES_PER_USER: int = Field(default=3, ge=1, le=64)
+    WORKSPACE_IDLE_TTL_SECONDS: int = Field(default=7200, ge=300, le=86400)
+    WORKSPACE_SWEEP_INTERVAL_SECONDS: int = Field(default=60, ge=1, le=3600)
+    DUCKDB_MEMORY_LIMIT: str = "384MB"
 
     @property
     def frontend_origins(self) -> list[str]:

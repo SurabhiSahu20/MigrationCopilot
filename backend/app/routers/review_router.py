@@ -14,6 +14,7 @@ from app.services.domain_signoff import parse_related_domains, supersede_depende
 from app.services.reconciliation import reconcile, record_amounts
 from app.services.validators.financials import validate_gl_journals, validate_ro_line_sums
 from app.services.workspace import active_workspace, require_writable_workspace
+from app.services.workspace import active_workspace, require_domains_confirmed, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
 from app.services.exception_investigator import Investigation, investigate
 from app.services.reviewer_assist import ReviewAssistance, suggest_review
@@ -72,6 +73,7 @@ async def run_routing(
     """Execute 3-tier deterministic routing on validation and dedup findings."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
     if step < 5:
         raise HTTPException(409, "Complete validation and deduplication before routing.")

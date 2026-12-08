@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.auth import DATA_ROLES, require_role
 from app.models.api import ProfileResponse
 from app.models.auth import User
-from app.services.workspace import active_workspace
+from app.services.workspace import active_workspace, require_domains_confirmed
 from app.services.ingestion import get_staged_tables
-from app.services.reconciliation import records
+from app.services.reconciliation import active_packs, records
 from app.services.masking import (
     build_masked_table_profile,
     collect_raw_pii_set,
@@ -24,7 +24,9 @@ async def get_profile(
 ):
     """Generate allowlist-only masked column profiles and verify zero outbound PII."""
     conn = active_workspace(migration_id)
-    staged = get_staged_tables(conn)
+    require_domains_confirmed(conn, migration_id)
+    allowed_raw = {spec.raw_table for pack in active_packs(conn, migration_id) for spec in pack.sources}
+    staged = [s for s in get_staged_tables(conn) if s["table_name"] in allowed_raw]
     if not staged:
         raise HTTPException(
             status_code=404,
@@ -61,7 +63,9 @@ async def get_profile(
         "outbound_requests": outbound,
         "mapping_runs": records(conn, """
             SELECT legacy_table, mode, turn, revision_count, request_hash, input_tokens, output_tokens,
-                latency_ms, stop_reason, fallback_reason, error_class FROM mapping_runs
+                latency_ms, stop_reason, fallback_reason, error_class,
+                lexical_resolved_count, ai_resolved_count, columns_sent_to_ai, skipped_ai_call
+            FROM mapping_runs
             WHERE migration_id = ? ORDER BY legacy_table, turn, request_hash NULLS LAST
         """, [migration_id]),
         "tables": table_profiles,

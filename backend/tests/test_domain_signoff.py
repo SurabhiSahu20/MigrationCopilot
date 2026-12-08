@@ -16,6 +16,7 @@ from conftest import confirm_api_mappings
 
 from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, find_workspace_db
+from app.domains import ordered_packs
 from app.main import app
 from app.services.ingestion import ingest_dataframe_to_raw_table
 from app.services.report_generator import REPORT_JSON, verify_bundle
@@ -56,6 +57,8 @@ def migration(tmp_path, monkeypatch):
 
 
 def run_pipeline(client, migration_id, *, confirm_all_proposals=False):
+    confirm_domains_res = client.post(f"/api/domains/{migration_id}/confirm")
+    assert confirm_domains_res.status_code == 200, confirm_domains_res.text
     for step in ("mapping", "validation", "dedup", "routing"):
         response = client.post(f"/api/{step}/{migration_id}/run")
         assert response.status_code == 200, response.text
@@ -126,6 +129,16 @@ def test_domains_overview_after_upload_and_after_pipeline(migration):
             close_workspace_db(mid2)
 
 
+def test_all_registered_money_packs_require_controller_or_admin_signoff():
+    for pack in ordered_packs():
+        has_money = any(f.is_money for target in pack.targets for f in target.fields)
+        if has_money:
+            assert "specialist" not in pack.signoff_roles, (
+                f"Pack '{pack.name}' carries protected money fields and must not list 'specialist' in signoff_roles."
+            )
+            assert set(pack.signoff_roles) <= {"controller", "admin"}
+
+
 def test_domain_signoff_rejects_unauthorized_roles_and_allows_configured_roles(migration):
     client, mid, conn = migration
     run_pipeline(client, mid)
@@ -138,17 +151,15 @@ def test_domain_signoff_rejects_unauthorized_roles_and_allows_configured_roles(m
         assert client.post(f"/api/domains/{mid}/{dom}/signoff", json={"attested": True}).status_code == 403
 
     login(client, "specialist")
-    assert client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True}).status_code == 403
-    core_resp = client.post(f"/api/domains/{mid}/core/signoff", json={"attested": True})
-    service_resp = client.post(f"/api/domains/{mid}/service/signoff", json={"attested": True})
-    inv_resp = client.post(f"/api/domains/{mid}/inventory/signoff", json={"attested": True})
-    assert core_resp.status_code == 200, core_resp.text
-    assert service_resp.status_code == 200, service_resp.text
-    assert inv_resp.status_code == 200, inv_resp.text
+    for dom in ("core", "service", "accounting", "inventory"):
+        resp = client.post(f"/api/domains/{mid}/{dom}/signoff", json={"attested": True})
+        assert resp.status_code == 403
+        assert "protected money fields" in resp.json()["detail"].lower()
 
     login(client, "controller")
-    acct_resp = client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True})
-    assert acct_resp.status_code == 200, acct_resp.text
+    for dom in ("core", "service", "inventory", "accounting"):
+        resp = client.post(f"/api/domains/{mid}/{dom}/signoff", json={"attested": True})
+        assert resp.status_code == 200, resp.text
 
     with TestClient(app) as client2:
         login(client2, "controller")
@@ -202,6 +213,8 @@ def test_domain_signoff_blocked_by_own_tier3_not_other_domains(migration):
             decide_tier3(client3, mid3, conn3, domain="inventory")
             assert client3.post(f"/api/domains/{mid3}/accounting/signoff", json={"attested": True}).status_code == 409
             login(client3, "specialist")
+            assert client3.post(f"/api/domains/{mid3}/inventory/signoff", json={"attested": True}).status_code == 403
+            login(client3, "controller")
             inv_sign = client3.post(f"/api/domains/{mid3}/inventory/signoff", json={"attested": True})
             assert inv_sign.status_code == 200, inv_sign.text
         finally:

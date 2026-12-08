@@ -3,6 +3,7 @@ import { Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext }
 import { useAuth } from '../context/AuthContext';
 import { EvaluationModal } from './EvaluationModal';
 import { formatDollars } from './ControlTotalsTable';
+import { DomainBadge } from './DomainBadge';
 import { migrationApi } from '../api/client';
 import { MigrationStatus, RoleType } from '../api/types';
 import {
@@ -27,6 +28,8 @@ interface MigrationContext {
   migrationId: string | null;
   availableStep: number;
   liveAIProvider?: string;
+  domainsConfirmed: boolean;
+  activeDomains: string[];
   setActiveMigration: (id: string) => void;
   clearActiveMigration: (id: string) => void;
   refreshStatus: () => Promise<void>;
@@ -52,6 +55,7 @@ export const Layout: React.FC = () => {
 
   const setActiveMigration = (id: string) => {
     localStorage.setItem('active_migration_id', id);
+    sessionStorage.removeItem('workspace_expired_notice');
     setStatus(null);
     setStatusError(false);
     setMigrationId(id);
@@ -63,6 +67,15 @@ export const Layout: React.FC = () => {
     setMigrationId(null);
     setStatus(null);
   };
+
+  const handleWorkspaceExpired = useCallback(() => {
+    localStorage.removeItem('active_migration_id');
+    sessionStorage.setItem('workspace_expired_notice', 'This workspace expired after inactivity. Start a new migration.');
+    setStatus(null);
+    setStatusError(false);
+    setMigrationId(null);
+    navigate('/upload', { replace: true });
+  }, [navigate]);
 
   const refreshStatus = useCallback(async () => {
     const request = ++statusRequest.current;
@@ -78,13 +91,18 @@ export const Layout: React.FC = () => {
       if (request !== statusRequest.current) return;
       setStatus(null);
       if ((error as { status?: number }).status === 404) {
-        localStorage.removeItem('active_migration_id');
-        setMigrationId(null);
+        handleWorkspaceExpired();
       } else {
         setStatusError(true);
       }
     }
-  }, [migrationId]);
+  }, [migrationId, handleWorkspaceExpired]);
+
+  useEffect(() => {
+    const onExpired = () => handleWorkspaceExpired();
+    window.addEventListener('migration:workspace-expired', onExpired);
+    return () => window.removeEventListener('migration:workspace-expired', onExpired);
+  }, [handleWorkspaceExpired]);
 
   useEffect(() => {
     void refreshStatus();
@@ -100,17 +118,19 @@ export const Layout: React.FC = () => {
   const tier3Count = status?.tier3_pending_count ?? 0;
   const unexplainedDollars = status?.unexplained_dollars_decimal;
   const currentStep = status?.current_step ?? 0;
+  const domainsConfirmed = Boolean(status?.domains_confirmed);
+  const activeDomains = status?.active_domains ?? [];
   const availableStep = Math.max(1, Math.min(currentStep + 1, status?.stale_from_step ?? 7));
 
   const steps = [
-    { id: 'upload', displayNum: 1, pipelineStep: 1, isOverview: false, name: 'Ingest Files', path: '/upload', icon: FileSpreadsheet },
-    { id: 'domains', displayNum: 2, pipelineStep: 1, isOverview: true, name: 'Domains', path: '/domains', icon: Layers },
-    { id: 'profile', displayNum: 3, pipelineStep: 2, isOverview: false, name: 'Profile & Mask', path: '/profile', icon: ShieldCheck },
-    { id: 'mapping', displayNum: 4, pipelineStep: 3, isOverview: false, name: 'AI Mapping', path: '/mapping', icon: Cpu },
-    { id: 'validation', displayNum: 5, pipelineStep: 4, isOverview: false, name: 'Rule Engine', path: '/validation', icon: CheckCircle2 },
-    { id: 'dedup', displayNum: 6, pipelineStep: 5, isOverview: false, name: 'Deduplication', path: '/dedup', icon: Users },
-    { id: 'review', displayNum: 7, pipelineStep: 6, isOverview: false, name: 'Review Queue', path: '/review-queue', icon: GitPullRequest, badge: tier3Count > 0 ? `${tier3Count}` : undefined },
-    { id: 'report', displayNum: 8, pipelineStep: 7, isOverview: false, name: 'Report & Sign-Off', path: '/report', icon: FileCheck },
+    { id: 'upload', displayNum: 1, pipelineStep: 1, requiresConfirmedDomains: false, name: 'Ingest Files', path: '/upload', icon: FileSpreadsheet },
+    { id: 'domains', displayNum: 2, pipelineStep: 2, requiresConfirmedDomains: false, name: 'Domains', path: '/domains', icon: Layers },
+    { id: 'profile', displayNum: 3, pipelineStep: 2, requiresConfirmedDomains: true, name: 'Profile & Mask', path: '/profile', icon: ShieldCheck },
+    { id: 'mapping', displayNum: 4, pipelineStep: 3, requiresConfirmedDomains: true, name: 'AI Mapping', path: '/mapping', icon: Cpu },
+    { id: 'validation', displayNum: 5, pipelineStep: 4, requiresConfirmedDomains: true, name: 'Rule Engine', path: '/validation', icon: CheckCircle2 },
+    { id: 'dedup', displayNum: 6, pipelineStep: 5, requiresConfirmedDomains: true, name: 'Deduplication', path: '/dedup', icon: Users },
+    { id: 'review', displayNum: 7, pipelineStep: 6, requiresConfirmedDomains: true, name: 'Review Queue', path: '/review-queue', icon: GitPullRequest, badge: tier3Count > 0 ? `${tier3Count}` : undefined },
+    { id: 'report', displayNum: 8, pipelineStep: 7, requiresConfirmedDomains: false, name: 'Report & Sign-Off', path: '/report', icon: FileCheck },
   ];
 
   const handleRoleChange = async (event: React.FormEvent) => {
@@ -137,7 +157,7 @@ export const Layout: React.FC = () => {
 
   const liveAIProvider = status?.live_ai_available ? (status.ai_provider === "gemini" ? "Gemini" : "Claude") : undefined;
   const activeStep = steps.find((step) => step.path === location.pathname);
-  const staleStep = steps.find((step) => !step.isOverview && step.pipelineStep === status?.stale_from_step);
+  const staleStep = steps.find((step) => step.requiresConfirmedDomains && step.pipelineStep === status?.stale_from_step);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#0A1120] text-[#F1F5F9] md:flex-row">
@@ -163,9 +183,24 @@ export const Layout: React.FC = () => {
               Pipeline Steps
             </div>
             {steps.filter(step => user?.role !== 'viewer' || step.id === 'domains' || step.id === 'report').map((step) => {
-              const locked = step.isOverview ? !migrationId : (step.pipelineStep !== 7 && step.pipelineStep > availableStep);
-              const blocked = !step.isOverview && step.pipelineStep === 6 && tier3Count > 0;
-              const passed = !step.isOverview && step.pipelineStep <= currentStep && !blocked && !locked;
+              const locked =
+                step.id === 'upload' || step.id === 'report'
+                  ? false
+                  : step.id === 'domains'
+                    ? !migrationId
+                    : !migrationId || !domainsConfirmed || step.pipelineStep > availableStep;
+              const blocked = step.requiresConfirmedDomains && step.pipelineStep === 6 && tier3Count > 0;
+              const isStale = Boolean(status?.stale_from_step && step.requiresConfirmedDomains && step.pipelineStep >= status.stale_from_step);
+              const passed =
+                step.id === 'upload'
+                  ? currentStep >= 2
+                  : step.id === 'domains'
+                    ? domainsConfirmed
+                    : step.id === 'profile'
+                      ? domainsConfirmed && currentStep >= 3 && !blocked && !locked && !isStale
+                      : step.id === 'report'
+                        ? currentStep >= 7
+                        : domainsConfirmed && step.pipelineStep <= currentStep && !blocked && !locked && !isStale;
               const Icon = locked ? Lock : blocked ? ShieldAlert : passed ? CheckCircle2 : step.icon;
               const label = locked ? 'Pending' : blocked ? 'Blocked' : passed ? 'Passed' :
                 activeStep?.id === step.id ? 'In progress' : 'Ready';
@@ -252,13 +287,22 @@ export const Layout: React.FC = () => {
 
             <button
               onClick={() => navigate('/profile')}
-              disabled={!migrationId || user?.role === 'viewer'}
-              className="flex items-center space-x-1.5 bg-[#14B8A6]/10 border border-[#14B8A6]/30 px-2.5 py-1 rounded text-xs text-[#14B8A6] hover:bg-[#14B8A6]/20 transition"
-              title="Click to inspect outbound metadata payload"
+              disabled={!migrationId || !domainsConfirmed || user?.role === 'viewer'}
+              className="flex items-center space-x-1.5 bg-[#14B8A6]/10 border border-[#14B8A6]/30 px-2.5 py-1 rounded text-xs text-[#14B8A6] enabled:hover:bg-[#14B8A6]/20 transition disabled:opacity-50"
+              title={domainsConfirmed ? 'Click to inspect outbound metadata payload' : 'Confirm domains first to inspect outbound profile'}
             >
               <Shield className="w-3.5 h-3.5" />
               <span className="font-medium">Privacy Wall Active</span>
             </button>
+
+            {domainsConfirmed && activeDomains.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Confirmed active domains">
+                <span className="text-[11px] text-[#94A3B8]">Active:</span>
+                {activeDomains.map((dom) => (
+                  <DomainBadge key={dom} domain={dom} />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right: Unexplained Dollars Pill & User Role */}
@@ -312,16 +356,32 @@ export const Layout: React.FC = () => {
               <p className="mt-2 text-sm text-[#94A3B8]">A migration specialist can start a migration. Signed reports will appear on the Report &amp; Sign-Off page.</p>
             </div>
           ) : user?.role === 'viewer' && location.pathname !== '/report' && location.pathname !== '/domains' ? <Navigate to="/report" replace /> :
-            !migrationId && activeStep && (activeStep.isOverview || (activeStep.pipelineStep > 1 && activeStep.pipelineStep < 7)) ? <Navigate to="/upload" replace /> :
-              activeStep && !activeStep.isOverview && activeStep.pipelineStep > 1 && activeStep.pipelineStep < 7 && !status ? (
+            !migrationId && activeStep && (activeStep.id === 'domains' || activeStep.requiresConfirmedDomains) ? <Navigate to="/upload" replace /> :
+              activeStep && activeStep.requiresConfirmedDomains && !status ? (
                 statusError ? <div role="alert" className="flex items-center gap-3 text-sm text-[#F87171]">
                   Migration status could not be loaded.
                   <button onClick={refreshStatus} className="rounded border border-[#243554] px-3 py-1 text-[#F1F5F9]">Retry</button>
                 </div> : <p role="status" className="text-sm text-[#94A3B8]">Loading migration status…</p>
-              ) : activeStep && !activeStep.isOverview && activeStep.pipelineStep > availableStep && activeStep.pipelineStep < 7 ? (
+              ) : activeStep && activeStep.requiresConfirmedDomains && status && !domainsConfirmed ? (
+                <div role="status" className="mx-auto max-w-xl rounded-xl border border-[#F59E0B]/40 bg-[#111C33] p-6 space-y-3">
+                  <p className="text-sm font-semibold text-[#FBBF24]">
+                    Confirm detected domains before continuing to {activeStep.name}.
+                  </p>
+                  <p className="text-xs text-[#94A3B8]">
+                    Review the header-detected source classifications and lock in active domains in Step 2 first.
+                  </p>
+                  <NavLink
+                    to="/domains"
+                    className="inline-flex items-center gap-1.5 rounded bg-[#14B8A6] px-4 py-2 text-xs font-semibold text-[#0A1120] hover:bg-[#0D9488]"
+                  >
+                    Go to Step 2: Review &amp; Confirm Domains
+                  </NavLink>
+                </div>
+              ) : activeStep && activeStep.requiresConfirmedDomains && activeStep.pipelineStep > availableStep ? (
                 <p role="status" className="text-sm text-[#94A3B8]">Complete the previous pipeline step to continue.</p>
               ) : <Outlet context={{
                 migrationId, availableStep, liveAIProvider, setActiveMigration, clearActiveMigration, refreshStatus,
+                migrationId, domainsConfirmed, activeDomains, setActiveMigration, clearActiveMigration, refreshStatus,
                 openDemoRoleSwitcher: demoMode ? openRoleDialog : undefined,
               }} />}
 

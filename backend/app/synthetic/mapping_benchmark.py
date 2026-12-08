@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from decimal import Decimal
+import argparse
 import json
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -10,12 +11,13 @@ from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, get_workspace_db
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.services.dedup import run_customer_deduplication
-from app.services.ingestion import ingest_synthetic_bundle
+from app.services.ingestion import get_source_classifications, ingest_synthetic_bundle
+from app.services.lexical_mapping import lexical_match_table
 from app.services.materializer import DATE_FIELDS, INTEGER_FIELDS, MONEY_FIELDS, quote_identifier, transform
 from app.services.transforms import NEW_HINT_FIELDS
 from app.services.reconciliation import records
 from app.services.rule_engine import run_deterministic_rules
-from app.synthetic.dialects import INJECTION_HEADER, generate_dialect
+from app.synthetic.dialects import DIALECTS, INJECTION_HEADER, generate_dialect
 from app.synthetic.evaluator import TARGET_TABLES, assess_findings, classification_metrics
 
 
@@ -112,19 +114,43 @@ def fingerprint(response):
     return {**targets, **{(p["legacy_table"], p["legacy_column"]): None for p in response["quarantined"]}}
 
 
+def _header_detection_summary(conn, mid: str) -> dict:
+    """Summarize pure header-vocab detection outcomes per ingested synthetic dialect."""
+    rows = get_source_classifications(conn, mid)
+    total = len(rows)
+    detected = sum(1 for r in rows if r["verdict"] == "DETECTED")
+    ambiguous = sum(1 for r in rows if r["verdict"] == "AMBIGUOUS")
+    unrecognized = sum(1 for r in rows if r["verdict"] == "UNRECOGNIZED")
+    return {
+        "total_files": total,
+        "detected": detected,
+        "ambiguous": ambiguous,
+        "unrecognized": unrecognized,
+        "detection_rate": round(detected / total, 4) if total else 0.0,
+    }
+
+
+def _dialect_assignments(truth: dict) -> dict[str, str]:
+    return {f"{leg}.csv": leg.replace("legacy_", "raw_", 1) for leg in truth["ground_truth_mappings"]}
+
+
 async def evaluate_mapping(dialect, seed, variant, mode, repeats, input_price=None, output_price=None):
     original = settings.AI_MODE, settings.AI_MAPPING_VARIANT
     settings.AI_MODE = "fuzzy" if variant == "S0" else mode
     settings.AI_MAPPING_VARIANT = "S3" if variant == "S0" else variant
     observations, fingerprints = [], []
+    detection_summary = None
     try:
         with TemporaryDirectory(prefix="migration-dialect-") as path:
             truth = generate_dialect(path, dialect, seed)
+            assignments = _dialect_assignments(truth)
             for slot in range(repeats):
                 mid = f"benchmark-{uuid4().hex}"
                 conn = get_workspace_db(mid)
                 try:
-                    ingest_synthetic_bundle(mid, path)
+                    ingest_synthetic_bundle(mid, path, explicit_assignments=assignments)
+                    if detection_summary is None:
+                        detection_summary = _header_detection_summary(conn, mid)
                     response = await run_ai_mapping_all_tables(conn, mid, replay_slot=slot)
                     intended = "fuzzy" if variant == "S0" else mode
                     sufficient = response["mapping_mode"] == intended
@@ -159,7 +185,105 @@ async def evaluate_mapping(dialect, seed, variant, mode, repeats, input_price=No
     keys = set().union(*(set(run) for run in fingerprints))
     stable = sum(all(run.get(key, "missing") == baseline.get(key, "missing") for run in fingerprints) for key in keys)
     events = [event for observation in observations for event in observation["telemetry"] if event["provider_calls"]]
-    return {"dataset": dialect, "seed": seed, "system": variant, "runs": observations,
+    return {"dataset": dialect, "seed": seed, "system": variant, "header_detection": detection_summary,
+            "runs": observations,
             "table_revision_rate": sum(e["revisions"] > 0 for e in events) / len(events) if events else None,
             "table_convergence_rate": sum(e["converged"] for e in events) / len(events) if events else None,
             "all_run_column_stability": stable / len(keys) if keys and len(fingerprints) >= 2 else None}
+
+
+def evaluate_s4_offline(
+    dialects: tuple[str, ...] | list[str] = DIALECTS,
+    seeds: tuple[int, ...] | list[int] = (42, 43, 44),
+    threshold: float | None = None,
+) -> dict:
+    """Measure S4 offline lexical coverage and confident-match precision without live AI calls."""
+    cutoff = settings.LEXICAL_CONFIDENT_THRESHOLD if threshold is None else threshold
+    per_run = []
+    total_cols = total_resolved = total_correct = total_tables = total_skipped = total_sent = 0
+    for dialect in dialects:
+        for seed in seeds:
+            mid = f"s4-offline-{dialect}-{seed}-{uuid4().hex[:8]}"
+            with TemporaryDirectory(prefix="migration-s4-") as path:
+                truth = generate_dialect(path, dialect, seed)
+                conn = get_workspace_db(mid)
+                try:
+                    ingest_synthetic_bundle(mid, path, explicit_assignments=_dialect_assignments(truth))
+                    det = _header_detection_summary(conn, mid)
+                    run_cols = run_resolved = run_correct = run_tables = run_skipped = run_sent = 0
+                    for leg_table, col_map in truth["ground_truth_mappings"].items():
+                        raw_table = leg_table.replace("legacy_", "raw_", 1)
+                        res = lexical_match_table(raw_table, col_map.keys(), threshold=cutoff, conn=conn)
+                        run_tables += 1
+                        run_cols += len(col_map)
+                        run_resolved += len(res.resolved)
+                        run_sent += len(res.unresolved)
+                        if not res.unresolved:
+                            run_skipped += 1
+                        for match in res.resolved:
+                            exp_col = col_map[match.legacy_column]
+                            exp_target = (
+                                None
+                                if exp_col == "quarantined"
+                                else ("gl_journals" if exp_col == "entry_date" else TARGET_TABLES[leg_table])
+                            )
+                            if exp_col != "quarantined" and match.target_table == exp_target and match.target_column == exp_col:
+                                run_correct += 1
+                    per_run.append({
+                        "dataset": dialect,
+                        "seed": seed,
+                        "header_detection": det,
+                        "total_columns": run_cols,
+                        "lexical_resolved": run_resolved,
+                        "columns_sent_to_ai": run_sent,
+                        "lexical_coverage": round(run_resolved / run_cols, 4) if run_cols else 0.0,
+                        "confident_precision": round(run_correct / run_resolved, 4) if run_resolved else None,
+                        "correct_lexical": run_correct,
+                        "tables_total": run_tables,
+                        "tables_skipped_ai": run_skipped,
+                    })
+                    total_cols += run_cols
+                    total_resolved += run_resolved
+                    total_correct += run_correct
+                    total_tables += run_tables
+                    total_skipped += run_skipped
+                    total_sent += run_sent
+                finally:
+                    close_workspace_db(mid)
+    return {
+        "variant": "S4",
+        "threshold": cutoff,
+        "live_measured": False,
+        "live_accuracy": None,
+        "note": "Offline lexical coverage and confident-match precision only; live S4 AI accuracy is not measured.",
+        "overall": {
+            "total_columns": total_cols,
+            "lexical_resolved": total_resolved,
+            "columns_sent_to_ai": total_sent,
+            "lexical_coverage": round(total_resolved / total_cols, 4) if total_cols else 0.0,
+            "confident_precision": round(total_correct / total_resolved, 4) if total_resolved else None,
+            "correct_lexical": total_correct,
+            "tables_total": total_tables,
+            "tables_skipped_ai": total_skipped,
+        },
+        "runs": per_run,
+    }
+
+
+def _cli() -> None:
+    parser = argparse.ArgumentParser(description="Offline mapping benchmark runner.")
+    parser.add_argument("--variant", choices=("S0", "S1", "S2", "S3", "S4"), default="S4")
+    parser.add_argument("--dialects", choices=DIALECTS, nargs="+", default=list(DIALECTS))
+    parser.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44])
+    parser.add_argument("--threshold", type=float, default=None)
+    args = parser.parse_args()
+    if args.variant == "S4":
+        print(json.dumps(evaluate_s4_offline(args.dialects, args.seeds, args.threshold), indent=2))
+        return
+    import asyncio
+    results = [asyncio.run(evaluate_mapping(d, s, args.variant, "recorded", 1)) for d in args.dialects for s in args.seeds]
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    _cli()

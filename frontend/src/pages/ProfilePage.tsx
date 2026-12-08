@@ -65,9 +65,9 @@ export const ProfilePage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2 text-xs text-[#14B8A6] font-semibold uppercase tracking-wider mb-1">
-            <span>Step 2 of 7</span>
+            <span>Step 3 of 8</span>
             <span>·</span>
-            <span>Profiling & PII Masking Wall</span>
+            <span>Profiling &amp; PII Masking Wall</span>
           </div>
           <h1 className="text-2xl font-bold text-[#F1F5F9]">Dataset Profiling & Privacy Wall</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
@@ -89,7 +89,7 @@ export const ProfilePage: React.FC = () => {
             onClick={() => navigate('/mapping')}
             className="flex items-center space-x-1.5 px-4 py-2 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition"
           >
-            <span>Proceed to Step 3: AI Mapping</span>
+            <span>Proceed to Step 4: AI Mapping</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

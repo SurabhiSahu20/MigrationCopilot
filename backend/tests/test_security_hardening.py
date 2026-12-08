@@ -18,7 +18,7 @@ from app.main import app
 from app.services.ai_provider import ProviderPolicyError, reserve_workspace_call
 from app.services.masking import PIILeakageBlockedError, assert_no_pii_in_payload, collect_raw_pii_set
 from app.services.report_generator import spreadsheet_safe
-from app.services.upload_classification import classify_headers, parse_upload
+from app.services.upload_classification import classify_columns, parse_upload
 
 
 def signed_in(client, role="specialist"):
@@ -84,25 +84,65 @@ def test_us_generator_headers_and_atomic_collision(tmp_path):
                    check=True, capture_output=True)
     a = tmp_path / "dialect_A"
     b = tmp_path / "dialect_B"
-    assert classify_headers(parse_upload((a / "SVCROLN.csv").read_bytes(), "products.csv").columns) == ["raw_ro_lines"]
-    assert classify_headers(parse_upload((a / "CUSTMAST.csv").read_bytes(), "whatever.csv").columns) == ["raw_customers_sales"]
-    assert classify_headers(parse_upload((b / "Customers.csv").read_bytes(), "whatever.csv").columns) == ["raw_customers_sales"]
-    assert classify_headers(["PRODUCT_ID", "PRICE"]) == []
+    svc_out = classify_columns(parse_upload((a / "SVCROLN.csv").read_bytes(), "products.csv").columns)
+    assert svc_out.verdict == "DETECTED"
+    assert svc_out.detected_raw_table == "raw_ro_lines"
+
+    cust_a_out = classify_columns(parse_upload((a / "CUSTMAST.csv").read_bytes(), "whatever.csv").columns)
+    assert cust_a_out.verdict == "AMBIGUOUS"
+    assert cust_a_out.suggested_raw_table == "raw_customers_sales"
+    assert [c.raw_table for c in cust_a_out.candidates] == [
+        "raw_customers_sales",
+        "raw_customers_service",
+        "raw_customers_accounting",
+    ]
+
+    cust_b_out = classify_columns(parse_upload((b / "Customers.csv").read_bytes(), "whatever.csv").columns)
+    assert cust_b_out.verdict == "AMBIGUOUS"
+    assert cust_b_out.suggested_raw_table == "raw_customers_sales"
+    assert {c.raw_table for c in cust_b_out.candidates} == {
+        "raw_customers_sales",
+        "raw_customers_service",
+        "raw_customers_accounting",
+    }
+
+    assert classify_columns(["PRODUCT_ID", "PRICE"]).verdict == "UNRECOGNIZED"
+
     before = set(list_workspaces())
     with TestClient(app) as client:
         signed_in(client)
+        # Intra-batch collision marks both files ambiguous (staged as raw_unassigned_*) rather than rejecting the batch.
         files = [("files", ("first.csv", (a / "SVCROLN.csv").read_bytes(), "text/csv")),
                  ("files", ("second.csv", (b / "RepairOrderLines.csv").read_bytes(), "text/csv"))]
-        assert client.post("/api/upload/files", files=files).status_code == 409
-        assert set(list_workspaces()) == before
+        collided = client.post("/api/upload/files", files=files)
+        assert collided.status_code == 200, collided.text
+        try:
+            col_cls = collided.json()["classifications"]
+            assert all(c["verdict"] == "AMBIGUOUS" and c["collision"] is True for c in col_cls)
+            assert {c["staging_table"] for c in col_cls} == {"raw_unassigned_1", "raw_unassigned_2"}
+        finally:
+            close_workspace_db(collided.json()["migration_id"])
+
+        # Explicit assignment resolves ambiguous CUSTMAST.csv; incremental collision on existing raw_ro_lines still returns 409.
         response = client.post("/api/upload/files", files=files[:1])
         assert response.status_code == 200, response.text
         migration = response.json()["migration_id"]
         try:
             assert response.json()["tables"][0]["table_name"] == "raw_ro_lines"
             assert client.post("/api/upload/files", data={"migration_id": migration}, files=files[1:]).status_code == 409
+            cust_explicit = client.post(
+                "/api/upload/files",
+                data={"migration_id": migration, "assignments": ["raw_customers_sales"]},
+                files=[("files", ("CUSTMAST.csv", (a / "CUSTMAST.csv").read_bytes(), "text/csv"))],
+            )
+            assert cust_explicit.status_code == 200, cust_explicit.text
+            cust_cls = [c for c in cust_explicit.json()["classifications"] if c["file_name"] == "CUSTMAST.csv"][0]
+            assert cust_cls["verdict"] == "AMBIGUOUS"
+            assert cust_cls["method"] == "explicit_assignment"
+            assert cust_cls["assigned_raw_table"] == "raw_customers_sales"
         finally:
             close_workspace_db(migration)
+    assert set(list_workspaces()) == before
 
 
 def test_upload_and_workbook_limits(monkeypatch):

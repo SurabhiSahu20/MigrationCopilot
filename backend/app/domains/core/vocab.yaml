@@ -1,17 +1,20 @@
 sources:
   raw_customers_sales:
-    id_headers: [CUSTNO, CUSTOMERID, SLSCUSTID, SVCCUSTNO, ACCTCUSTID]
-    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+    id_headers: [SLSCUSTID, CUSTNO, CUSTOMERID, CUSTID, UNIFIEDCUSTOMERID]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM, FULLNAME]
     exclude_if_present: [SVCCUSTNO, ACCTCUSTID]
   raw_customers_service:
-    id_headers: [SVCCUSTNO]
-    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+    id_headers: [SVCCUSTNO, CUSTNO, CUSTOMERID, CUSTID, UNIFIEDCUSTOMERID]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM, FULLNAME]
+    exclude_if_present: [SLSCUSTID, ACCTCUSTID]
   raw_customers_accounting:
-    id_headers: [ACCTCUSTID]
-    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM]
+    id_headers: [ACCTCUSTID, CUSTNO, CUSTOMERID, CUSTID, UNIFIEDCUSTOMERID]
+    required_any: [CUSTNM, CSTFNAME, FIRSTNAME, FULLNM, FULLNAME]
+    exclude_if_present: [SLSCUSTID, SVCCUSTNO]
   raw_vehicles:
-    id_headers: [VIN, VINNUMBER, VINREF, VHID17]
-    required_any: [MODYR, MODELYEAR, YR, VEHMK, MAKE, MK, MILEAGE, ODOM]
+    id_headers: [VIN, VINNUMBER, VINREF, VHID17, VIN17, VHID]
+    required_any: [MODYR, MODELYEAR, YR, VEHMK, MAKE, MK, MILEAGE, ODOM, CURRENTODOMETER]
+    exclude_if_present: [STKNO, STOCKNO, STOCKNUMBER, STOCKNUM, STKNUM]
 
 aliases:
   unified_customer_id: [cust no, customer number, owner ref, owner]

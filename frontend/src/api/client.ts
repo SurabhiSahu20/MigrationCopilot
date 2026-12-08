@@ -15,6 +15,9 @@ import {
   ReportSignoff,
   DomainsOverviewResponse,
   DomainSignoffResponse,
+  DomainClassificationResponse,
+  ConfirmDomainsResponse,
+  ReassignClassificationRequest,
   ReviewDecision,
   ReviewAssistance,
   ReviewQueueResponse,
@@ -71,6 +74,12 @@ export async function apiRequest<T>(
     }
     const error = new Error(errorDetail);
     (error as any).status = res.status;
+    if (res.status === 404 && typeof window !== 'undefined') {
+      const activeMigration = window.localStorage.getItem('active_migration_id');
+      if (activeMigration && endpoint.includes(activeMigration)) {
+        window.dispatchEvent(new CustomEvent('migration:workspace-expired', { detail: { migrationId: activeMigration } }));
+      }
+    }
     throw error;
   }
 
@@ -159,6 +168,31 @@ export const validationApi = {
 export const domainsApi = {
   list: (migrationId: string) =>
     apiRequest<DomainsOverviewResponse>(`/api/domains/${migrationId}`),
+  getClassification: (migrationId: string) =>
+    apiRequest<DomainClassificationResponse>(`/api/domains/${migrationId}/classification`),
+  reassignClassification: (
+    migrationId: string,
+    classificationId: string,
+    rawTable: string,
+    reason?: string
+  ) =>
+    apiRequest<DomainClassificationResponse>(
+      `/api/domains/${migrationId}/classification/${classificationId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(
+          (reason ? { raw_table: rawTable, reason } : { raw_table: rawTable }) satisfies ReassignClassificationRequest
+        ),
+      }
+    ),
+  confirm: (migrationId: string) =>
+    apiRequest<ConfirmDomainsResponse>(`/api/domains/${migrationId}/confirm`, {
+      method: 'POST',
+    }),
+  unconfirm: (migrationId: string) =>
+    apiRequest<DomainClassificationResponse>(`/api/domains/${migrationId}/unconfirm`, {
+      method: 'POST',
+    }),
   signoff: (migrationId: string, domain: string) =>
     apiRequest<DomainSignoffResponse>(`/api/domains/${migrationId}/${domain}/signoff`, {
       method: 'POST',
