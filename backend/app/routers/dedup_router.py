@@ -2,12 +2,11 @@
 
 from typing import Optional
 import asyncio
-import json
-from collections import defaultdict
 from uuid import uuid4
 
 from app.config import settings
-from app.services.duplicate_adjudicator import adjudicate
+from app.services.duplicate_adjudicator import DuplicatePairAdvice, adjudicate, local_advice
+from app.services.ai_provider import live_available
 from app.services.masking import collect_raw_pii_set
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
@@ -31,24 +30,29 @@ async def run_dedup(
     if step < 4 or step >= 6:
         raise HTTPException(409, "Run validation before deduplication.")
     
-    pairs = [] if settings.AI_ADJUDICATION_ENABLED else None
+    pairs = []
     run_id = str(uuid4())
     result = run_customer_deduplication(conn, migration_id, advisory_pairs=pairs)
     conn.execute("UPDATE migrations SET dedup_run_id = ? WHERE migration_id = ?", [run_id, migration_id])
     conn.execute("DELETE FROM duplicate_advice WHERE migration_id = ?", [migration_id])
     if pairs:
-        raw_tokens = collect_raw_pii_set(conn)
-        selected = pairs[:max(0, settings.AI_ADJUDICATION_LIMIT)]
-        results = await asyncio.gather(*(adjudicate(evidence, raw_tokens, workspace=(conn, migration_id)) for _, evidence in selected))
+        live = settings.AI_ADJUDICATION_ENABLED and settings.AI_MODE == "live" and live_available()
+        raw_tokens = collect_raw_pii_set(conn) if live else set()
+
+        async def advise(evidence, index):
+            if live and index < settings.AI_ADJUDICATION_LIMIT:
+                return await adjudicate(evidence, raw_tokens, workspace=(conn, migration_id))
+            return local_advice(evidence)
+
+        results = await asyncio.gather(*(advise(pair[-1], index) for index, pair in enumerate(pairs)))
         current, generation = conn.execute("SELECT current_step, CAST(dedup_run_id AS VARCHAR) FROM migrations").fetchone()
-        if current == 5 and generation == run_id:
-            by_cluster = defaultdict(list)
-            for (cluster, _), (advice, source) in zip(selected, results):
-                by_cluster[cluster].append({**advice.model_dump(), "source": source})
-            if by_cluster:
-                conn.executemany("INSERT INTO duplicate_advice VALUES (?, ?, ?)", [
-                    (migration_id, cluster, json.dumps(advice)) for cluster, advice in by_cluster.items()
-                ])
+        if current in (5, 6) and generation == run_id:
+            recommendations = []
+            for (first, second, score, cluster, evidence), (advice, source) in zip(pairs, results):
+                row = DuplicatePairAdvice(first_id=first, second_id=second, score=score, proposed_cluster=cluster,
+                                          evidence=evidence, source=source, recommendation=advice)
+                recommendations.append((migration_id, cluster or "", row.model_dump_json()))
+            conn.executemany("INSERT INTO duplicate_advice VALUES (?, ?, ?)", recommendations)
     return result
 
 @router.get("/{migration_id}/clusters", response_model=DedupClustersResponse, response_model_exclude_unset=True)
@@ -120,10 +124,20 @@ async def get_clusters(
             ]
         })
         
+    advice = []
+    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] >= 5:
+        for (payload,) in conn.execute(
+            "SELECT advice_json FROM duplicate_advice WHERE migration_id = ? ORDER BY rowid", [migration_id]
+        ).fetchall():
+            try:
+                advice.append(DuplicatePairAdvice.model_validate_json(payload))
+            except ValueError:
+                continue  # Older runs stored cluster-level advice. Re-run to see pair evidence.
     return {
         "migration_id": migration_id,
         "cluster_count": len(clusters),
-        "clusters": clusters
+        "clusters": clusters,
+        "advice": advice,
     }
 
 @router.get("/{migration_id}/lineage")

@@ -5,7 +5,7 @@ import { formatDollars } from './ControlTotalsTable';
  * payload on right, delta variance badge, and approve/reject controls.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { DomainBadge } from './DomainBadge';
 import { TierBadge } from './TierBadge';
-import { ReviewAssistance, ReviewDecision, ReviewItem } from '../api/types';
+import { PairAdvice } from './PairAdvice';
+import { DecisionPreview, DuplicatePairAdvice, ReviewAssistance, ReviewDecision, ReviewItem } from '../api/types';
 
 import { reviewApi } from '../api/client';
 
@@ -117,6 +118,10 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
   const [actionType, setActionType] = useState('HOLD_FOR_SOURCE_CORRECTION');
   const [accountCode, setAccountCode] = useState('');
   const [amount, setAmount] = useState('');
+  const [preview, setPreview] = useState<{ key: string; result?: DecisionPreview; error?: string }>();
+  useEffect(() => { setPreview(undefined); }, [item.status, actionType, amount, accountCode]);
+  const previewKey = JSON.stringify([actionType, accountCode, amount, item.status]);
+  const currentPreview = preview?.key === previewKey ? preview : undefined;
 
   const isResolved = item.status !== 'PENDING';
   const isGL = item.rule_id === 'RULE_GL_004';
@@ -142,6 +147,30 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
   const canApplyFix = isHistoricalWarning || isDateNormalization || isMerge || isGL ||
     item.rule_id === 'RULE_RO_008' || (item.rule_id === 'RULE_RO_003' && !!roLines?.length && roLines.every(line => line.total != null));
 
+  function decisionRequest(decision: ReviewDecision['decision']): ReviewDecision {
+    return {
+      decision,
+      note: note.trim(),
+      ...(isGL && decision === 'APPROVED' && { action_type: actionType }),
+      ...(isCorrecting && decision === 'APPROVED' && {
+        resolved_amount: amount.trim(),
+        account_code: accountCode.trim(),
+      }),
+    };
+  }
+
+  async function previewDecision(decision: ReviewDecision['decision']) {
+    setPreview({ key: previewKey });
+    try {
+      const result = await reviewApi.preview(item.migration_id, item.review_id, decisionRequest(decision));
+      setPreview(previous => previous?.key === previewKey ? { key: previewKey, result } : previous);
+    } catch (error) {
+      setPreview(previous => previous?.key === previewKey ? {
+        key: previewKey, error: error instanceof Error ? error.message : 'Preview failed.',
+      } : previous);
+    }
+  }
+
   const handleDecide = async (decision: ReviewDecision['decision']) => {
     if (!canDecide || submitting || (decision === 'REJECTED' ? !canReject : !canApplyFix)) return;
     if ((requiresController || decision === 'REJECTED') && !noteValid) {
@@ -156,15 +185,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
     setDecisionError('');
     setSubmitting(true);
     try {
-      await onDecide(item.review_id, {
-        decision,
-        note: note.trim(),
-        ...(isGL && decision === 'APPROVED' && { action_type: actionType }),
-        ...(isCorrecting && decision === 'APPROVED' && {
-          resolved_amount: amount.trim(),
-          account_code: accountCode.trim(),
-        }),
-      });
+      await onDecide(item.review_id, decisionRequest(decision));
     } catch (error) {
       setDecisionError(error instanceof Error ? error.message : 'Decision failed.');
     } finally {
@@ -299,8 +320,11 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
           <summary>Duplicate advice · human review required</summary>
           <ul className="mt-2 space-y-1">
             {proposed.duplicate_advice.map((entry, index) => (
-              <li key={index}>{String(entry.source)} · {String(entry.decision).replace(/_/g, ' ')}
-                {' · '}{Array.isArray(entry.rationale_codes) && entry.rationale_codes.join(', ').replace(/_/g, ' ')}</li>
+              <li key={entry.first_id && entry.second_id ? `${entry.first_id}:${entry.second_id}` : index}>
+                {entry.evidence && entry.recommendation
+                  ? <PairAdvice pair={entry as DuplicatePairAdvice} />
+                  : <>{String(entry.source)} · {String(entry.decision).replace(/_/g, ' ')}</>}
+              </li>
             ))}
           </ul>
         </details>
@@ -372,6 +396,39 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
               </label>
             </div>
           )}
+
+          {canReject && <div className="mb-3 flex flex-wrap gap-3 text-xs">
+            {canApplyFix && <button type="button" onClick={() => void previewDecision('APPROVED')}
+              disabled={!!currentPreview && !currentPreview.result && !currentPreview.error}
+              className="text-[#5EEAD4] underline disabled:opacity-50">Preview {approveLabel.toLowerCase()}</button>}
+            <button type="button" onClick={() => void previewDecision('REJECTED')}
+              disabled={!!currentPreview && !currentPreview.result && !currentPreview.error}
+              className="text-[#5EEAD4] underline disabled:opacity-50">Preview exclusion</button>
+          </div>}
+          {currentPreview && <div className="mb-3 rounded border border-[#243554] bg-[#192744] p-3 text-xs" role="status">
+            {currentPreview.error ?? (currentPreview.result ? <>
+              <p className="font-semibold">Preview · {currentPreview.result.outcome.replace(/_/g, ' ').toLowerCase()}</p>
+              <p>{currentPreview.result.record_ref} would leave the pending queue. Tier 3 pending: {currentPreview.result.tier3_before} → {currentPreview.result.tier3_after}.</p>
+              <ul className="mt-1 text-[#CBD5E1]">
+                {currentPreview.result.amounts.map(row => <li key={`${row.field}.${row.metric}`}>
+                  {row.field !== 'Migration' && `${row.field.replace(/_/g, ' ')} · `}
+                  {row.metric.replace(/_/g, ' ')}: {formatDollars(row.before)} → {formatDollars(row.after)}
+                </li>)}
+              </ul>
+              {currentPreview.result.findings.length > 0 && <>
+                <p className="mt-2 font-semibold">Projected financial rule changes</p>
+                <ul className="text-[#CBD5E1]">
+                  {currentPreview.result.findings.map(finding => (
+                    <li key={`${finding.rule}.${finding.record_ref}`}>
+                      {finding.rule} · {finding.record_ref} · {finding.effect}
+                      {finding.before_variance != null && ` · ${formatDollars(finding.before_variance)}`}
+                      {finding.after_variance != null && ` → ${formatDollars(finding.after_variance)}`}
+                    </li>
+                  ))}
+                </ul>
+              </>}
+            </> : 'Calculating decision preview…')}
+          </div>}
 
           {/* Decision note */}
           <div className="flex items-start space-x-3">

@@ -31,7 +31,6 @@ def run():
         os.environ.update(
             APP_ENV="production",
             DEMO_MODE="false",
-            AI_MODE="cached",
             AUTH_USERS_FILE=accounts.name,
             FRONTEND_ORIGIN=os.environ["RENDER_EXTERNAL_URL"],
             REPORT_SIGNING_KEY=signing_seed.hex(),

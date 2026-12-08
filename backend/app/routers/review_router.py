@@ -12,8 +12,11 @@ from app.models.auth import User
 from app.db.duckdb_manager import find_workspace_db, list_workspaces
 from app.services.domain_signoff import parse_related_domains, supersede_dependent_domain_signoffs
 from app.services.reconciliation import reconcile, record_amounts
+from app.services.validators.financials import validate_gl_journals, validate_ro_line_sums
+from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.workspace import active_workspace, require_domains_confirmed, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
+from app.services.exception_investigator import Investigation, investigate
 from app.services.reviewer_assist import ReviewAssistance, suggest_review
 
 router = APIRouter(tags=["Review Queue"])
@@ -35,6 +38,31 @@ class ReviewDecision(BaseModel):
 
 class DecideRequest(ReviewDecision):
     review_id: str
+
+
+class PreviewAmount(BaseModel):
+    field: str
+    metric: str
+    before: str
+    after: str
+
+
+class PreviewFinding(BaseModel):
+    rule: str
+    record_ref: str
+    effect: Literal["resolved", "introduced", "changed"]
+    before_variance: str | None = None
+    after_variance: str | None = None
+
+
+class DecisionPreview(BaseModel):
+    review_id: str
+    outcome: str
+    record_ref: str
+    tier3_before: int
+    tier3_after: int
+    amounts: list[PreviewAmount]
+    findings: list[PreviewFinding]
 
 
 @router.post("/api/routing/{migration_id}/run", response_model=RoutingResponse, response_model_exclude_unset=True)
@@ -172,6 +200,29 @@ async def assist_review(
         raise
 
 
+@router.post("/api/review/{migration_id}/investigate", response_model=Investigation)
+async def investigate_queue(
+    migration_id: str, domain: str | None = Query(None),
+    user: User = Depends(require_role(["controller", "admin"])),
+):
+    conn = active_workspace(migration_id)
+    if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 6:
+        raise HTTPException(409, "Complete routing before investigating exceptions.")
+    return await investigate(conn, migration_id, domain)
+
+
+@router.post("/api/review/{migration_id}/{review_id}/preview", response_model=DecisionPreview)
+async def preview_review(
+    migration_id: str, review_id: str, req: ReviewDecision,
+    user: User = Depends(require_role(["controller", "admin"])),
+):
+    conn = active_workspace(migration_id).cursor()
+    try:
+        return apply_review(conn, migration_id, review_id, req, user, preview=True)
+    finally:
+        conn.close()
+
+
 # The previous route used a migration ID at the same path. Accept its
 # explicit review_id body and keep older API clients working.
 @router.post("/api/review/{review_id}/decide", response_model=ReviewDecisionResponse, response_model_exclude_unset=True)
@@ -192,7 +243,7 @@ async def decide_review_item(
     raise HTTPException(404, "Review item not found.")
 
 
-def apply_review(conn, migration_id, review_id, req, user):
+def apply_review(conn, migration_id, review_id, req, user, *, preview=False):
     require_writable_workspace(conn, migration_id)
     item = conn.execute("""
         SELECT tier, item_type, domain, related_domains, entity_table, record_ref, rule_id, touches_money,
@@ -216,12 +267,15 @@ def apply_review(conn, migration_id, review_id, req, user):
     if state != "PENDING":
         raise HTTPException(409, "This review item has already been decided.")
 
-    note = req.decision_note.strip()
+    note = "Decision preview" if preview else req.decision_note.strip()
     if (tier == 3 or touches_money or req.decision == "REJECTED") and len(note) < 5:
         raise HTTPException(422, "Enter a decision note of at least five characters.")
 
     conn.begin()
     try:
+        if preview:
+            previous_reconciliation = reconcile(conn, migration_id)
+            before_findings = scoped_financial_findings(conn, migration_id, req, rule, ref)
         before = record_amounts(conn, table, ref)
         legacy_amount, verified_amount, action = apply_decision(
             conn, req, item_type, table, ref, rule, json.loads(proposal), note, user.username
@@ -253,14 +307,61 @@ def apply_review(conn, migration_id, review_id, req, user):
             include_dependents=(req.decision == "REJECTED" or action == "APPROVED_WITH_ADJUSTMENT"),
             related_domains=parse_related_domains(related_domains),
         )
-        conn.commit()
-    except Exception:
+        if preview:
+            after_findings = scoped_financial_findings(conn, migration_id, req, rule, ref)
+            result = summarize_preview(previous_reconciliation, reconcile(conn, migration_id), review_id, ref, action,
+                                       before_findings, after_findings)
+        else:
+            conn.commit()
+    except BaseException:
         conn.rollback()
         raise
+
+    if preview:
+        conn.rollback()
+        return result
 
     unexplained = reconcile(conn, migration_id).unexplained_dollars
     return {"status": "success", "review_id": review_id, "decision": req.decision,
             "reviewer": user.username, "unexplained_dollars": str(unexplained)}
+
+
+def scoped_financial_findings(conn, migration_id, req, rule, ref):
+    if req.decision != "APPROVED":
+        return {}
+    findings = []
+    if rule == "RULE_RO_003":
+        findings = validate_ro_line_sums(conn, migration_id, order_id=ref, update_totals=False)
+    elif rule == "RULE_RO_008":
+        parent = conn.execute("SELECT ro_id FROM ro_lines WHERE ro_line_id = ?", [ref]).fetchone()
+        if parent:
+            findings = validate_ro_line_sums(conn, migration_id, order_id=parent[0], update_totals=False)
+    elif rule == "RULE_GL_004" and req.action_type == "CONTROLLER_CORRECTING_ENTRY":
+        findings = validate_gl_journals(conn, migration_id, journal_id=ref, update_totals=False)
+    return {(finding["rule_id"], finding["record_ref"]): finding["delta_amount"] for finding in findings}
+
+
+def summarize_preview(before, after, review_id, ref, action, before_findings, after_findings):
+    original = {row["field"]: row for row in before.control_totals}
+    amounts = [
+        PreviewAmount(field=row["field"], metric=metric, before=original[row["field"]][metric], after=value)
+        for row in after.control_totals for metric, value in row.items()
+        if metric != "field" and Decimal(original[row["field"]][metric]) != Decimal(value)
+    ]
+    amounts.insert(0, PreviewAmount(field="Migration", metric="unexplained_dollars",
+                                    before=str(before.unexplained_dollars), after=str(after.unexplained_dollars)))
+    findings = []
+    for key in sorted(before_findings.keys() | after_findings.keys()):
+        previous, projected = before_findings.get(key), after_findings.get(key)
+        if previous != projected:
+            findings.append(PreviewFinding(
+                rule=key[0], record_ref=key[1],
+                effect="introduced" if previous is None else "resolved" if projected is None else "changed",
+                before_variance=str(previous) if previous is not None else None,
+                after_variance=str(projected) if projected is not None else None,
+            ))
+    return DecisionPreview(review_id=review_id, record_ref=ref, outcome=action, tier3_before=before.tier3_pending_count,
+                           tier3_after=after.tier3_pending_count, amounts=amounts, findings=findings)
 
 
 def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor):

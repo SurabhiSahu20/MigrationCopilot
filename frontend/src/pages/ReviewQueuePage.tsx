@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { reviewApi } from '../api/client';
 import { AutoAppliedRecord, ReviewDecision, ReviewItem } from '../api/types';
 import { DiffCard } from '../components/DiffCard';
+import { ExceptionInvestigator } from '../components/ExceptionInvestigator';
 
 type TabKey = 'tier1' | 'tier2' | 'tier3' | 'resolved';
 
@@ -125,6 +126,15 @@ export const ReviewQueuePage: React.FC = () => {
   }, [filteredItems.length, focusedIdx]);
 
   const focusedId = filteredItems[focusedIdx]?.review_id;
+  const [investigationTarget, setInvestigationTarget] = useState<string>();
+  useEffect(() => {
+    if (!investigationTarget) return;
+    const index = filteredItems.findIndex(item => item.review_id === investigationTarget);
+    if (index === -1) return;
+    setFocusedIdx(index);
+    containerRef.current?.querySelector(`[data-review-id="${investigationTarget}"]`)?.scrollIntoView({ block: 'nearest' });
+    setInvestigationTarget(undefined);
+  }, [filteredItems, investigationTarget]);
   const handleDecide = async (reviewId: string, decision: ReviewDecision) => {
     if (!migrationId) return;
     await reviewApi.decide(reviewId, decision);
@@ -261,6 +271,14 @@ export const ReviewQueuePage: React.FC = () => {
           );
         })}
       </div>
+
+      {migrationId && (user?.role === 'controller' || user?.role === 'admin') && (tier3Count + tier2Count > 0) &&
+        <ExceptionInvestigator key={`${migrationId}:${domainFilter}:${tier3Count}:${tier2Count}`}
+          migrationId={migrationId} domain={domainFilter} items={domainScopedItems}
+          onOpen={item => {
+            setSelection({ tab: item.tier === 3 ? 'tier3' : 'tier2', locationKey: location.key });
+            setInvestigationTarget(item.review_id);
+          }} />}
 
       {/* Tabs */}
       <div className="flex space-x-1 border-b border-[#243554]">

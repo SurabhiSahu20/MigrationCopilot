@@ -682,6 +682,55 @@
         "title": "DecideRequest",
         "type": "object"
       },
+      "DecisionPreview": {
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewAmount"
+            },
+            "title": "Amounts",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "tier3_after": {
+            "title": "Tier3 After",
+            "type": "integer"
+          },
+          "tier3_before": {
+            "title": "Tier3 Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_id",
+          "outcome",
+          "record_ref",
+          "tier3_before",
+          "tier3_after",
+          "amounts",
+          "findings"
+        ],
+        "title": "DecisionPreview",
+        "type": "object"
+      },
       "DedupCluster": {
         "additionalProperties": true,
         "properties": {
@@ -797,6 +846,14 @@
       "DedupClustersResponse": {
         "additionalProperties": true,
         "properties": {
+          "advice": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DuplicatePairAdvice"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
           "cluster_count": {
             "title": "Cluster Count",
             "type": "integer"
@@ -1435,6 +1492,103 @@
         "title": "DomainsOverviewResponse",
         "type": "object"
       },
+      "DuplicateAdvice": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "enum": [
+              "merge",
+              "keep_separate",
+              "escalate"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "rationale_codes": {
+            "items": {
+              "enum": [
+                "name_variant",
+                "contact_agreement",
+                "shared_vehicle",
+                "suffix_conflict",
+                "evidence_conflict",
+                "insufficient_evidence"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Rationale Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "confidence",
+          "rationale_codes"
+        ],
+        "title": "DuplicateAdvice",
+        "type": "object"
+      },
+      "DuplicatePairAdvice": {
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/PairEvidence"
+          },
+          "first_id": {
+            "title": "First Id",
+            "type": "string"
+          },
+          "proposed_cluster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Cluster"
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/DuplicateAdvice"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "second_id": {
+            "title": "Second Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "guard",
+              "deterministic"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_id",
+          "second_id",
+          "score",
+          "proposed_cluster",
+          "evidence",
+          "source",
+          "recommendation"
+        ],
+        "title": "DuplicatePairAdvice",
+        "type": "object"
+      },
       "EvaluationClassification": {
         "additionalProperties": true,
         "properties": {
@@ -1937,6 +2091,93 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "Investigation": {
+        "properties": {
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/InvestigationGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "deterministic"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "groups",
+          "group_count"
+        ],
+        "title": "Investigation",
+        "type": "object"
+      },
+      "InvestigationGroup": {
+        "properties": {
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "entity_table": {
+            "title": "Entity Table",
+            "type": "string"
+          },
+          "missing_line_count": {
+            "default": 0,
+            "title": "Missing Line Count",
+            "type": "integer"
+          },
+          "repeated_variance_count": {
+            "default": 0,
+            "title": "Repeated Variance Count",
+            "type": "integer"
+          },
+          "review_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review Ids",
+            "type": "array"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "source_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule",
+          "entity_table",
+          "count",
+          "review_ids",
+          "source_fields",
+          "checks"
+        ],
+        "title": "InvestigationGroup",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -2038,6 +2279,10 @@
             "title": "Reasoning",
             "type": "string"
           },
+          "requires_explicit_confirmation": {
+            "default": false,
+            "title": "Requires Explicit Confirmation",
+            "type": "boolean"
           "source": {
             "default": "ai",
             "enum": [
@@ -2335,6 +2580,38 @@
         "title": "MappingRunEvent",
         "type": "object"
       },
+      "MappingTransformPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "sampled": {
+            "title": "Sampled",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "sampled",
+          "changed",
+          "failed"
+        ],
+        "title": "MappingTransformPreview",
+        "type": "object"
+      },
       "MaskedColumnProfile": {
         "properties": {
           "column_name": {
@@ -2499,6 +2776,170 @@
           "request"
         ],
         "title": "OutboundMappingRequest",
+        "type": "object"
+      },
+      "PairEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "address_abbreviation_only": {
+            "title": "Address Abbreviation Only",
+            "type": "boolean"
+          },
+          "address_exact": {
+            "default": false,
+            "title": "Address Exact",
+            "type": "boolean"
+          },
+          "departments": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "enum": [
+                  "SALES",
+                  "SERVICE",
+                  "ACCOUNTING"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "SALES",
+                  "SERVICE",
+                  "ACCOUNTING"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Departments",
+            "type": "array"
+          },
+          "email_exact": {
+            "title": "Email Exact",
+            "type": "boolean"
+          },
+          "nickname_equivalent": {
+            "title": "Nickname Equivalent",
+            "type": "boolean"
+          },
+          "phone_exact": {
+            "title": "Phone Exact",
+            "type": "boolean"
+          },
+          "phone_last_four_only": {
+            "title": "Phone Last Four Only",
+            "type": "boolean"
+          },
+          "shared_vin_count": {
+            "minimum": 0.0,
+            "title": "Shared Vin Count",
+            "type": "integer"
+          },
+          "suffix_mismatch": {
+            "title": "Suffix Mismatch",
+            "type": "boolean"
+          },
+          "surname_edit_distance": {
+            "minimum": 0.0,
+            "title": "Surname Edit Distance",
+            "type": "integer"
+          },
+          "surname_transposition": {
+            "title": "Surname Transposition",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "surname_edit_distance",
+          "surname_transposition",
+          "nickname_equivalent",
+          "address_abbreviation_only",
+          "phone_exact",
+          "phone_last_four_only",
+          "email_exact",
+          "suffix_mismatch",
+          "shared_vin_count",
+          "departments"
+        ],
+        "title": "PairEvidence",
+        "type": "object"
+      },
+      "PreviewAmount": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "metric",
+          "before",
+          "after"
+        ],
+        "title": "PreviewAmount",
+        "type": "object"
+      },
+      "PreviewFinding": {
+        "properties": {
+          "after_variance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Variance"
+          },
+          "before_variance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Variance"
+          },
+          "effect": {
+            "enum": [
+              "resolved",
+              "introduced",
+              "changed"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "record_ref": {
+            "title": "Record Ref",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "record_ref",
+          "effect"
+        ],
+        "title": "PreviewFinding",
         "type": "object"
       },
       "ProfileResponse": {
@@ -4813,7 +5254,7 @@
     },
     "/api/mapping/{migration_id}/confirm-all": {
       "post": {
-        "description": "One-click approval of all proposals with confidence >= 0.85.",
+        "description": "Confirm high-confidence proposals eligible for bulk review.",
         "operationId": "confirm_all_high_confidence_api_mapping__migration_id__confirm_all_post",
         "parameters": [
           {
@@ -4911,6 +5352,57 @@
           }
         },
         "summary": "Update Proposal",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
+    "/api/mapping/{migration_id}/proposal/{proposal_id}/preview": {
+      "get": {
+        "operationId": "preview_mapping_api_mapping__migration_id__proposal__proposal_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingTransformPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Mapping",
         "tags": [
           "AI Mapping"
         ]
@@ -5149,6 +5641,64 @@
         ]
       }
     },
+    "/api/review/{migration_id}/investigate": {
+      "post": {
+        "operationId": "investigate_queue_api_review__migration_id__investigate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Investigation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Investigate Queue",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
     "/api/review/{migration_id}/queue": {
       "get": {
         "description": "Retrieve items in the review queue with optional tier, status, and domain filters.",
@@ -5286,6 +5836,67 @@
           }
         },
         "summary": "Assist Review",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/review/{migration_id}/{review_id}/preview": {
+      "post": {
+        "operationId": "preview_review_api_review__migration_id___review_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Review",
         "tags": [
           "Review Queue"
         ]

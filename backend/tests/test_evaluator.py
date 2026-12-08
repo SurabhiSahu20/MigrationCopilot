@@ -3,6 +3,8 @@ import json
 from fastapi.testclient import TestClient
 import pytest
 
+from conftest import confirm_api_mappings
+
 from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, find_workspace_db
 from app.main import app
@@ -29,7 +31,7 @@ def run_benchmark_pipeline(client, migration_id):
         response = client.post(f"/api/{stage}/{migration_id}/run")
         assert response.status_code == 200, response.text
         if stage == "mapping":
-            assert client.post(f"/api/mapping/{migration_id}/confirm-all").status_code == 200
+            confirm_api_mappings(client, migration_id)
 
 
 def test_synthetic_benchmark_matches_ground_truth(synthetic_migration):

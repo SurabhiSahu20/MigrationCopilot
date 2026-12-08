@@ -62,7 +62,7 @@ class UnionFind:
         if root_i != root_j:
             self.parent[root_i] = root_j
 
-def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str, *, advisory_pairs=None) -> Dict[str, Any]:
+def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str, *, advisory_pairs=None, advice_limit=25) -> Dict[str, Any]:
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
     active = active_packs(conn, migration_id)
     active_names = {p.name for p in active}
@@ -132,6 +132,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
 
     suffix_groups = {key: surname(rec)[1] for key, rec in records_by_id.items()}
     uncertain = []
+    guarded = []
     for id_a, id_b in sorted(candidate_pairs):
         rec_a, rec_b = records_by_id[id_a], records_by_id[id_b]
         score = weighted_score(rec_a, rec_b)
@@ -139,11 +140,13 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
             continue
         # Different suffixes never enter the same component, even via a third record.
         if suffix_groups[id_a] != suffix_groups[id_b]:
+            if advisory_pairs is not None and len(guarded) < advice_limit:
+                guarded.append((id_a, id_b, score, describe_pair(rec_a, rec_b)))
             continue
         uf.union(id_a, id_b)
         matched_pairs_info[id_a, id_b] = round(score, 2)
-        if advisory_pairs is not None and score < 90.0:
-            uncertain.append((id_a, id_b, describe_pair(rec_a, rec_b)))
+        if advisory_pairs is not None and score < 90.0 and len(uncertain) < advice_limit:
+            uncertain.append((id_a, id_b, score, describe_pair(rec_a, rec_b)))
 
     # 4. Group into transitive clusters
     clusters_by_root: Dict[str, List[str]] = {}
@@ -261,7 +264,10 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         })
 
     if advisory_pairs is not None:
-        advisory_pairs.extend((cluster_ids[uf.find(first)], evidence) for first, _, evidence in uncertain)
+        advisory_pairs.extend(
+            (first, second, round(score, 2), cluster_ids[uf.find(first)] if not evidence.suffix_mismatch else None, evidence)
+            for first, second, score, evidence in (guarded + uncertain)[:advice_limit]
+        )
 
     conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM validation_findings WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST'", [migration_id])

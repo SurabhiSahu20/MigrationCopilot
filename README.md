@@ -299,9 +299,11 @@ Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/A
 
 ## Known Limitations
 
-- **Mapping modes:** The default demo runs in `cached` mode, a synthetic-only lookup table, so results are repeatable offline. The live Anthropic and Gemini paths are implemented and covered by mocked tests. Live Gemini produced partial results due to rate-limit/validation fallbacks (see [PROGRESS.md](PROGRESS.md)), and live Claude runs are not yet benchmarked.
-- **Synthetic data only:** All benchmarks use synthetic dealership fixtures or public Febrl benchmark data. The 100% seed-42 figures are a cached fixture regression, not a measure of real-world dealership accuracy.
-- **In-memory state & hosted demo:** Active DuckDB workspaces, sessions, and rate limits live in process memory (single backend worker), so a server restart clears active migrations. A hosted demo on a free Render instance (`render.yaml`) may take about a minute to wake from sleep and will clear in-memory workspaces on restart.
+In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. Cached mode uses the existing synthetic fixture lookup.
+
+The Controller or Admin can open **Exception investigator** in the Review Queue to see recurring rule failures, shared source mappings, and suggested checks. **Preview** uses the same resolution logic as a decision, rolls back its changes, and displays the projected reconciliation impact. The Deduplication page shows pair evidence even offline. Set `AI_REVIEW_ASSIST_ENABLED=true` and `AI_ADJUDICATION_ENABLED=true` with `AI_MODE=live` to enable provider-ranked checks and duplicate recommendations. Provider failures use rule-based guidance. The Render demo defaults to cached mode. A workspace owner can set the same AI flags and a private provider key in Render to enable live AI for synthetic data.
+
+After loading the built-in synthetic bundle, run mapping, validation, and deduplication. Open **Evaluation Metrics** in the sidebar to view the scores and targets. The read-only API is `GET /api/evaluate/{migration_id}`.
 
 ---
 
