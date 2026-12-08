@@ -2,6 +2,7 @@
 
 ## Live AI for synthetic uploads and demo visibility · 2026-12-08
 
+- Render commit `4c196da` showed all four AI feature cards. A manually uploaded synthetic vehicle CSV produced two live Gemini suggestions for manufacturer code and odometer reading. All 84 backend tests, four frontend tests, TypeScript and the production build passed.
 - The Upload page explains and links to the four AI-assisted features. Mapping shows a live suggestion count when the provider generates proposals, deduplication identifies live advice, and the Review Queue surfaces investigation and per-finding guidance.
 - Users can opt in to live Gemini for their own synthetic CSV/XLSX uploads. An unmarked batch disables Gemini for the migration. The uploaded-file flag is separate from built-in evaluation ground truth. Provider budget checks and the Privacy Wall still run on the outbound wire body.
 - Prepared a Vercel frontend configuration that proxies uncached API requests to Render. The backend accepts a single explicitly configured Vercel HTTPS origin for session and CSRF checks. Vercel dashboard access is required to link the project and register the production origin.
