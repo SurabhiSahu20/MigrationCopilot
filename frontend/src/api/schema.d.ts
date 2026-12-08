@@ -152,6 +152,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/domains/{migration_id}/classification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Domain Classification
+         * @description Return file classification evidence, collisions, excluded files, and rule-plan preview.
+         */
+        get: operations["get_domain_classification_api_domains__migration_id__classification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/domains/{migration_id}/classification/{classification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Domain Classification
+         * @description Assign a source file to a canonical raw_* table or exclude it from the migration.
+         */
+        patch: operations["patch_domain_classification_api_domains__migration_id__classification__classification_id__patch"];
+        trace?: never;
+    };
+    "/api/domains/{migration_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Migration Domains
+         * @description Confirm detected domains to unlock downstream profiling, mapping, and validation.
+         */
+        post: operations["confirm_migration_domains_api_domains__migration_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/domains/{migration_id}/unconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unconfirm Migration Domains
+         * @description Unlock domain confirmation for edits without dropping staged files.
+         */
+        post: operations["unconfirm_migration_domains_api_domains__migration_id__unconfirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/domains/{migration_id}/{domain}/signoff": {
         parameters: {
             query?: never;
@@ -622,6 +702,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** AvailableSourceTarget */
+        AvailableSourceTarget: {
+            /** Display Name */
+            display_name: string;
+            /** Domain */
+            domain: string;
+            /** Raw Table */
+            raw_table: string;
+            /** Target Table */
+            target_table: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** Body_upload_files_api_upload_files_post */
         Body_upload_files_api_upload_files_post: {
             /**
@@ -650,6 +743,30 @@ export interface components {
             raw_table: string;
             /** Score */
             score: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ConfirmDomainsResponse */
+        ConfirmDomainsResponse: {
+            /**
+             * Active Domains
+             * @default []
+             */
+            active_domains: string[];
+            /** Domains Confirmed */
+            domains_confirmed: boolean;
+            /** Domains Confirmed At */
+            domains_confirmed_at: string;
+            /** Domains Confirmed By */
+            domains_confirmed_by: string;
+            /** Migration Id */
+            migration_id: string;
+            rule_plan: components["schemas"]["RulePlanPreview"];
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
         } & {
             [key: string]: unknown;
         };
@@ -777,6 +894,22 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CrossDomainRulePlanEntry */
+        CrossDomainRulePlanEntry: {
+            /** Reason */
+            reason: string;
+            /**
+             * Related Domains
+             * @default []
+             */
+            related_domains: string[];
+            /** Rule Id */
+            rule_id: string;
+            /** Will Run */
+            will_run: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** DecideRequest */
         DecideRequest: {
             /** Account Code */
@@ -872,6 +1005,46 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DomainClassificationResponse */
+        DomainClassificationResponse: {
+            /**
+             * Active Domains
+             * @default []
+             */
+            active_domains: string[];
+            /**
+             * Available Targets
+             * @default []
+             */
+            available_targets: components["schemas"]["AvailableSourceTarget"][];
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Collision Count */
+            collision_count: number;
+            /** Domains Confirmed */
+            domains_confirmed: boolean;
+            /** Domains Confirmed At */
+            domains_confirmed_at?: string | null;
+            /** Domains Confirmed By */
+            domains_confirmed_by?: string | null;
+            /**
+             * Excluded Files
+             * @default []
+             */
+            excluded_files: components["schemas"]["ExcludedSourceFile"][];
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["SourceClassification"][];
+            /** Migration Id */
+            migration_id: string;
+            rule_plan: components["schemas"]["RulePlanPreview"];
+            /** Unassigned Count */
+            unassigned_count: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DomainFindingsSummary */
         DomainFindingsSummary: {
             /**
@@ -918,6 +1091,52 @@ export interface components {
             signoff?: components["schemas"]["DomainSignoffStamp"] | null;
             /** Unexplained Dollars */
             unexplained_dollars: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DomainRulePlanEntry */
+        DomainRulePlanEntry: {
+            /** Active */
+            active: boolean;
+            /**
+             * Assigned Tables
+             * @default []
+             */
+            assigned_tables: string[];
+            /**
+             * Control Totals
+             * @default []
+             */
+            control_totals: string[];
+            /** Display Name */
+            display_name: string;
+            /** Domain */
+            domain: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "source_assigned" | "dependency" | "not_present";
+            /**
+             * Requires Money Approval
+             * @default false
+             */
+            requires_money_approval: boolean;
+            /**
+             * Rule Ids
+             * @default []
+             */
+            rule_ids: string[];
+            /**
+             * Signoff Roles
+             * @default []
+             */
+            signoff_roles: string[];
+            /**
+             * Skipped Rule Ids
+             * @default []
+             */
+            skipped_rule_ids: string[];
         } & {
             [key: string]: unknown;
         };
@@ -1179,6 +1398,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ExcludedSourceFile */
+        ExcludedSourceFile: {
+            /** Classification Id */
+            classification_id: string;
+            /** Detected Domain */
+            detected_domain?: string | null;
+            /** Detected Raw Table */
+            detected_raw_table?: string | null;
+            /** Exclude Reason */
+            exclude_reason?: string | null;
+            /** File Name */
+            file_name: string;
+            /** Row Count */
+            row_count: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** FinancialExclusion */
         FinancialExclusion: {
             /** Amount */
@@ -1342,8 +1578,18 @@ export interface components {
         };
         /** MigrationStatus */
         MigrationStatus: {
+            /**
+             * Active Domains
+             * @default []
+             */
+            active_domains: string[];
             /** Current Step */
             current_step: number;
+            /**
+             * Domains Confirmed
+             * @default false
+             */
+            domains_confirmed: boolean;
             /** Migration Id */
             migration_id: string;
             /** Privacy Wall Active */
@@ -1415,6 +1661,13 @@ export interface components {
             sample_pattern: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ReassignClassificationRequest */
+        ReassignClassificationRequest: {
+            /** Raw Table */
+            raw_table: string;
+            /** Reason */
+            reason?: string | null;
         };
         /** ReconciliationSummary */
         ReconciliationSummary: {
@@ -1705,6 +1958,41 @@ export interface components {
             tier3_queue_count: number;
             /** Unexplained Dollars */
             unexplained_dollars: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RulePlanPreview */
+        RulePlanPreview: {
+            /**
+             * Active Domains
+             * @default []
+             */
+            active_domains: string[];
+            /**
+             * Cross Domain Rules
+             * @default []
+             */
+            cross_domain_rules: components["schemas"]["CrossDomainRulePlanEntry"][];
+            /**
+             * Domains
+             * @default []
+             */
+            domains: components["schemas"]["DomainRulePlanEntry"][];
+            /**
+             * Total Active Cross Domain Rules
+             * @default 0
+             */
+            total_active_cross_domain_rules: number;
+            /**
+             * Total Active Rules
+             * @default 0
+             */
+            total_active_rules: number;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
         } & {
             [key: string]: unknown;
         };
@@ -2149,6 +2437,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DomainsOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_domain_classification_api_domains__migration_id__classification_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainClassificationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_domain_classification_api_domains__migration_id__classification__classification_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                classification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReassignClassificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainClassificationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_migration_domains_api_domains__migration_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmDomainsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unconfirm_migration_domains_api_domains__migration_id__unconfirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainClassificationResponse"];
                 };
             };
             /** @description Validation Error */

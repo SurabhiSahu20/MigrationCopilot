@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.auth import DATA_ROLES, require_role
 from app.models.api import ProfileResponse
 from app.models.auth import User
-from app.services.workspace import active_workspace
+from app.services.workspace import active_workspace, require_domains_confirmed
 from app.services.ingestion import get_staged_tables
 from app.services.reconciliation import records
 from app.services.masking import (
@@ -24,6 +24,7 @@ async def get_profile(
 ):
     """Generate allowlist-only masked column profiles and verify zero outbound PII."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     staged = get_staged_tables(conn)
     if not staged:
         raise HTTPException(

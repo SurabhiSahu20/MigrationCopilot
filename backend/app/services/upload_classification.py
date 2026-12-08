@@ -166,6 +166,38 @@ def verdict_from_candidates(
     return "AMBIGUOUS"
 
 
+def evaluate_required_groups(
+    col_keys: list[tuple[str, set[str]]],
+    rule: dict,
+) -> tuple[list[str], list[str], float]:
+    """Evaluate required_any and required_all_groups against tokenized column headers."""
+    req_groups: list[tuple[str, set[str]]] = []
+    required_any = [str(h) for h in rule.get("required_any", ())]
+    if required_any:
+        req_groups.append((" / ".join(required_any), {header_key(h) for h in required_any}))
+    for group in rule.get("required_all_groups", ()):
+        items = [str(h) for h in group]
+        req_groups.append((" / ".join(items), {header_key(h) for h in items}))
+
+    matched_req: list[str] = []
+    missing_req: list[str] = []
+    matched_req_set: set[str] = set()
+    satisfied = 0
+    for label, gkeys in req_groups:
+        hits = [col for col, keys in col_keys if keys & gkeys]
+        if hits:
+            satisfied += 1
+            for col in hits:
+                if col not in matched_req_set:
+                    matched_req_set.add(col)
+                    matched_req.append(col)
+        else:
+            missing_req.append(label)
+
+    req_ratio = (satisfied / len(req_groups)) if req_groups else 1.0
+    return matched_req, missing_req, req_ratio
+
+
 def score_headers(
     columns,
     *,
@@ -194,30 +226,8 @@ def score_headers(
             if not matched_ids:
                 continue
 
-            req_groups: list[tuple[str, set[str]]] = []
-            required_any = [str(h) for h in rule.get("required_any", ())]
-            if required_any:
-                req_groups.append((" / ".join(required_any), {header_key(h) for h in required_any}))
-            for group in rule.get("required_all_groups", ()):
-                items = [str(h) for h in group]
-                req_groups.append((" / ".join(items), {header_key(h) for h in items}))
-
-            matched_req: list[str] = []
-            missing_req: list[str] = []
-            matched_req_set: set[str] = set()
-            satisfied = 0
-            for label, gkeys in req_groups:
-                hits = [col for col, keys in col_keys if keys & gkeys]
-                if hits:
-                    satisfied += 1
-                    for col in hits:
-                        if col not in matched_req_set:
-                            matched_req_set.add(col)
-                            matched_req.append(col)
-                else:
-                    missing_req.append(label)
-
-            req_ratio = (satisfied / len(req_groups)) if req_groups else 1.0
+            matched_req, missing_req, req_ratio = evaluate_required_groups(col_keys, rule)
+            matched_req_set = set(matched_req)
 
             matched_id_set = set(matched_ids)
             alias_keys = _supporting_alias_keys(pack, raw_table)

@@ -36,6 +36,7 @@ def migration(tmp_path, monkeypatch):
     with TestClient(app) as client:
         login(client, "controller")
         migration_id = client.post("/api/upload/synthetic").json()["migration_id"]
+        assert client.post(f"/api/domains/{migration_id}/confirm").status_code == 200
         try:
             yield client, migration_id, find_workspace_db(migration_id)
         finally:

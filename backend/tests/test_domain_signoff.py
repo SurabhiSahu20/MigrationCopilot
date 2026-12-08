@@ -55,6 +55,8 @@ def migration(tmp_path, monkeypatch):
 
 
 def run_pipeline(client, migration_id, *, confirm_all_proposals=False):
+    confirm_domains_res = client.post(f"/api/domains/{migration_id}/confirm")
+    assert confirm_domains_res.status_code == 200, confirm_domains_res.text
     for step in ("mapping", "validation", "dedup", "routing"):
         response = client.post(f"/api/{step}/{migration_id}/run")
         assert response.status_code == 200, response.text

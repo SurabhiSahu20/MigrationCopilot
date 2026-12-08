@@ -222,6 +222,7 @@ def get_source_classifications(conn: duckdb.DuckDBPyConnection, migration_id: st
                 "suggested_raw_table": evidence.get("suggested_raw_table"),
                 "missing_required": evidence.get("missing_required", []),
                 "collision": bool(evidence.get("collision", False)),
+                "exclude_reason": evidence.get("exclude_reason"),
                 "assigned_raw_table": row[9],
                 "method": row[10],
                 "row_count": int(row[11]),

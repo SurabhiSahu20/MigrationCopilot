@@ -23,6 +23,9 @@ async def test_synthetic_ingest_and_profile_flow():
         assert len(ingest_data["tables"]) >= 6
         migration_id = ingest_data["migration_id"]
 
+        confirm_res = await client.post(f"/api/domains/{migration_id}/confirm", cookies=cookies)
+        assert confirm_res.status_code == 200
+
         # 3. Fetch profile and verify PII firewall pass
         profile_res = await client.get(f"/api/profile/{migration_id}", cookies=cookies)
         assert profile_res.status_code == 200

@@ -27,6 +27,8 @@ class MigrationStatus(StatusResponse):
     unexplained_dollars_decimal: str
     tier3_pending_count: int
     privacy_wall_active: bool
+    domains_confirmed: bool = False
+    active_domains: list[str] = []
 
 
 class StagedTableInfo(APIResponse):
@@ -409,6 +411,76 @@ class DomainSignoffResponse(DomainSignoffStamp):
     migration_id: str
     display_name: str
     superseded: bool = False
+
+
+class ExcludedSourceFile(APIResponse):
+    classification_id: str
+    file_name: str
+    detected_raw_table: str | None = None
+    detected_domain: str | None = None
+    row_count: int
+    exclude_reason: str | None = None
+
+
+class AvailableSourceTarget(APIResponse):
+    raw_table: str
+    domain: str
+    display_name: str
+    target_table: str
+
+
+class DomainRulePlanEntry(APIResponse):
+    domain: str
+    display_name: str
+    active: bool
+    reason: Literal["source_assigned", "dependency", "not_present"]
+    assigned_tables: list[str] = []
+    rule_ids: list[str] = []
+    skipped_rule_ids: list[str] = []
+    control_totals: list[str] = []
+    signoff_roles: list[str] = []
+    requires_money_approval: bool = False
+
+
+class CrossDomainRulePlanEntry(APIResponse):
+    rule_id: str
+    related_domains: list[str] = []
+    will_run: bool
+    reason: str
+
+
+class RulePlanPreview(APIResponse):
+    active_domains: list[str] = []
+    domains: list[DomainRulePlanEntry] = []
+    cross_domain_rules: list[CrossDomainRulePlanEntry] = []
+    warnings: list[str] = []
+    total_active_rules: int = 0
+    total_active_cross_domain_rules: int = 0
+
+
+class DomainClassificationResponse(APIResponse):
+    migration_id: str
+    domains_confirmed: bool
+    active_domains: list[str] = []
+    domains_confirmed_by: str | None = None
+    domains_confirmed_at: str | None = None
+    can_confirm: bool
+    unassigned_count: int
+    collision_count: int
+    files: list[SourceClassification] = []
+    excluded_files: list[ExcludedSourceFile] = []
+    available_targets: list[AvailableSourceTarget] = []
+    rule_plan: RulePlanPreview
+
+
+class ConfirmDomainsResponse(APIResponse):
+    migration_id: str
+    domains_confirmed: bool
+    active_domains: list[str] = []
+    domains_confirmed_by: str
+    domains_confirmed_at: str
+    warnings: list[str] = []
+    rule_plan: RulePlanPreview
 
 
 class DomainReportSection(APIResponse):

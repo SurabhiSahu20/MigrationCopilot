@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import MappingResponse, StatusResponse
 from app.models.auth import User
-from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
+from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
 from app.services.materializer import get_money_fields, projected_field
 
@@ -30,6 +30,7 @@ async def run_mapping(
     """Trigger provider tool-use agent (or fallback) to map all staged legacy tables."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_%'").fetchone()[0]
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
@@ -46,6 +47,7 @@ async def get_mappings(
 ):
     """Retrieve mapping proposals and quarantined columns for the active migration."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     
     prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, COALESCE(source, 'ai'), status FROM mapping_proposals WHERE migration_id = ?"
     params = [migration_id]
@@ -111,6 +113,7 @@ async def update_proposal(
     """Confirm or manually remap a column proposal."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     proposal = conn.execute("""
         SELECT legacy_table, target_table, target_column, status FROM mapping_proposals
         WHERE migration_id = ? AND proposal_id = ?
@@ -139,6 +142,7 @@ async def resolve_quarantine(
     """Resolve a quarantined column: either assign a STAR target or preserve in audit pack."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     record = conn.execute("""
         SELECT legacy_table, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ? AND quarantine_id = ?
     """, [migration_id, quarantine_id]).fetchone()
@@ -166,6 +170,7 @@ async def confirm_all_high_confidence(
     """One-click approval of all proposals with confidence >= 0.85."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     money_fields = sorted(get_money_fields())
     placeholders = ", ".join("?" for _ in money_fields)
     money_clause = f"AND NOT (COALESCE(source, 'ai') = 'ai' AND target_column IN ({placeholders}))" if money_fields else ""

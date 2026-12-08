@@ -31,6 +31,9 @@ async def test_ai_mapper_and_quarantine():
         cookies = login_res.cookies
         client.headers["X-CSRF-Token"] = login_res.headers["X-CSRF-Token"]
 
+        confirm_domains_res = await client.post(f"/api/domains/{migration_id}/confirm", cookies=cookies)
+        assert confirm_domains_res.status_code == 200
+
         # Get mappings
         get_res = await client.get(f"/api/mapping/{migration_id}", cookies=cookies)
         assert get_res.status_code == 200

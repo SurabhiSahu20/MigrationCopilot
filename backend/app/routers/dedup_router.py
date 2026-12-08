@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import DedupClustersResponse, DedupResponse
 from app.models.auth import User
-from app.services.workspace import active_workspace, require_writable_workspace
+from app.services.workspace import active_workspace, require_domains_confirmed, require_writable_workspace
 from app.services.dedup import run_customer_deduplication
 
 router = APIRouter(prefix="/api/dedup", tags=["Deduplication"])
@@ -26,6 +26,7 @@ async def run_dedup(
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
+    require_domains_confirmed(conn, migration_id)
     step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
     if step < 4 or step >= 6:
         raise HTTPException(409, "Run validation before deduplication.")
@@ -61,6 +62,7 @@ async def get_clusters(
 ):
     """Retrieve deduplicated customer clusters with match score and survivorship details."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     query = """
         SELECT 
             u.unified_customer_id,
@@ -134,6 +136,7 @@ async def get_lineage(
 ):
     """Retrieve full audit-proof merge lineage tracking old legacy IDs to unified IDs."""
     conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
     rows = conn.execute("""
         SELECT lineage_id, unified_customer_id, legacy_source_table, legacy_customer_id, match_score, match_method, status, approved_by
         FROM merge_lineage
