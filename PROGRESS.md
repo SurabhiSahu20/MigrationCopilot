@@ -2,6 +2,7 @@
 
 ## CSV uploads and custom quarantine mappings · 2026-12-08
 
+- Render commit `ad697ae` staged the synthetic customers CSV with 60 rows through the browser upload button and saved `LEGACY_FLAG_X` as `migration_flag`. All 82 backend tests, four frontend tests, TypeScript and the production build passed. The signed release regression verified original custom values and the archive signature.
 - Render now uses the authenticated, bounded file ingestion route. CSV supports UTF-8 and Windows-1252 along with comma, semicolon, pipe, and tab separators. Additional batches from the upload screen stay in the same migration, and the staged list shows every accepted table.
 - Uploaded data uses deterministic mapping on the hosted Gemini setup. Live Gemini remains limited to the built-in synthetic bundle.
 - A reviewer can resolve a quarantined source field to a custom name. Custom mappings survive rerunning the mapper. Original values and source row numbers are included in the signed reconciliation JSON. Canonical STAR CSVs and financial release checks remain in place.
