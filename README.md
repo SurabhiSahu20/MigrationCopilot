@@ -7,7 +7,13 @@ Surabhi Sahu · Swara Mandale · Veerta Shrivastava
 *Theme 1: AI & Automation — Intelligent Solutions for Operations*
 
 ---
+### 🚀 Live Demo
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?logo=render&logoColor=white)](https://migration-copilot-demo.onrender.com/login)
 
+**[Open the live demo → migration-copilot-demo.onrender.com](https://migration-copilot-demo.onrender.com/login)**
+
+> The demo runs on a free Render instance, so the first load can take up to a minute while it wakes up. Sign in with the demo credentials shared in the presentation, then click **Load Synthetic Legacy DMS Bundle** to walk through the pipeline. The hosted demo uses the cached synthetic mapping mode.
+---
 ## Overview
 
 Dealerships hesitate to switch off legacy Dealer Management Systems (DMS) to modern platforms like Tekion because messy spreadsheet exports, silent column drops, duplicate customer profiles, and post-launch accounting imbalances create massive operational and financial risk.
