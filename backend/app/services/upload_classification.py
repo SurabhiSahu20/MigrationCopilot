@@ -508,23 +508,6 @@ def parse_upload_with_metadata(content: bytes, filename: str) -> ParsedUpload:
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(413, "A file exceeds the allowed size.")
     if filename.lower().endswith(".csv"):
-        try:
-            try:
-                text = content.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                text = content.decode("cp1252")
-            if "\x00" in text:
-                raise ValueError("Unexpected null byte.")
-            try:
-                delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;|\t").delimiter
-            except csv.Error:
-                header = text.splitlines()[0] if text else ""
-                delimiter = max(",;|\t", key=lambda candidate: len(
-                    next(csv.reader([header], delimiter=candidate), ())
-                ))
-            return frame_from_rows(csv.reader(StringIO(text, newline=""), delimiter=delimiter, strict=True))
-        except (UnicodeError, csv.Error, ValueError):
-            raise HTTPException(422, "Invalid CSV. Use UTF-8 or Windows-1252 text with a header row.") from None
         text, encoding, enc_warnings = _decode_csv_bytes(content, filename)
         delimiter, delim_warnings = _detect_csv_delimiter(text, filename)
         frame, parse_warnings = _parse_csv_text(text, delimiter, filename)
