@@ -1,5 +1,12 @@
 # Migration Copilot progress
 
+## Hybrid mapping and exception review · 2026-12-08
+
+- The interactive mapper reserves unambiguous abbreviation matches and sends only unresolved masked columns through the guarded provider flow. AI and fallback suggestions appear first for review, money fields require individual confirmation, and transform previews use the local materializer on up to 25 nonblank values.
+- The Exception investigator groups recurring rules, shows shared import fields and repeated variances, and can ask the provider to rank supported checks. Controller previews roll back the existing decision flow and show projected financial findings, control totals, and pending Tier 3 counts.
+- Deduplication displays matching and conflicting evidence for ambiguous pairs. The suffix guard keeps conflicting identities separate. Provider advice is optional and advisory.
+- All 81 backend tests and 4 frontend tests passed, along with TypeScript and the Vite build. Verification covers synthetic workspaces, provider test doubles, approval gating, rollback, and suffix conflicts. Live provider quality and reviewer time savings remain unmeasured.
+
 ## Demo verification · 2026-12-06
 
 - Tier 3 cards now show approval only when a supported action exists. Missing-link cards explain source correction and exclusion. Approvable cards name the action and focus the decision note when it is missing. Verified both paths in the running Controller view without applying a decision to the demo.

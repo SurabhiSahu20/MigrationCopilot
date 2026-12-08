@@ -25,6 +25,7 @@ class PairEvidence(BaseModel):
     surname_edit_distance: int = Field(ge=0)
     surname_transposition: bool
     nickname_equivalent: bool
+    address_exact: bool = False
     address_abbreviation_only: bool
     phone_exact: bool
     phone_last_four_only: bool
@@ -40,6 +41,22 @@ class DuplicateAdvice(BaseModel):
     confidence: float = Field(ge=0, le=1)
     rationale_codes: list[Literal["name_variant", "contact_agreement", "shared_vehicle", "suffix_conflict",
                                   "evidence_conflict", "insufficient_evidence"]] = Field(min_length=1, max_length=6)
+
+
+class DuplicatePairAdvice(BaseModel):
+    first_id: str
+    second_id: str
+    score: float
+    proposed_cluster: str | None
+    evidence: PairEvidence
+    source: Literal["live", "guard", "deterministic"]
+    recommendation: DuplicateAdvice
+
+
+def local_advice(evidence):
+    if evidence.suffix_mismatch:
+        return DuplicateAdvice(decision="keep_separate", confidence=1, rationale_codes=["suffix_conflict"]), "guard"
+    return DuplicateAdvice(decision="escalate", confidence=0, rationale_codes=["insufficient_evidence"]), "deterministic"
 
 
 def surname(record):
@@ -64,6 +81,7 @@ def describe_pair(a, b):
         and Levenshtein.distance(last_a, last_b) == 2,
         nickname_equivalent=bool(first_a and first_b and first_a != first_b
                                  and NICKNAMES.get(first_a, first_a) == NICKNAMES.get(first_b, first_b)),
+        address_exact=bool(address_a and address_a == address_b),
         address_abbreviation_only=bool(address_a and address_a != address_b
             and [ABBREVIATIONS.get(word, word) for word in address_a]
             == [ABBREVIATIONS.get(word, word) for word in address_b]),
@@ -85,10 +103,8 @@ def weighted_score(a, b):
 
 
 async def adjudicate(evidence, raw_tokens, *, workspace=None):
-    if evidence.suffix_mismatch:
-        return DuplicateAdvice(decision="keep_separate", confidence=1, rationale_codes=["suffix_conflict"]), "guard"
-    if settings.AI_MODE != "live" or not live_available():
-        return DuplicateAdvice(decision="escalate", confidence=0, rationale_codes=["insufficient_evidence"]), "unavailable"
+    if evidence.suffix_mismatch or settings.AI_MODE != "live" or not live_available():
+        return local_advice(evidence)
     evidence_json = evidence.model_dump(mode="json")
     provider = GuardedProvider("live", {"feature": "duplicate_advice"}, raw_tokens, workspace=workspace)
     try:
@@ -102,7 +118,11 @@ async def adjudicate(evidence, raw_tokens, *, workspace=None):
             "tool_choice": {"type": "tool", "name": "advise"},
         })
         candidate = next(block.input for block in content if block.type == "tool_use" and block.name == "advise")
-        return DuplicateAdvice.model_validate(candidate), "live"
+        advice = DuplicateAdvice.model_validate(candidate)
+        corroboration = evidence.email_exact or evidence.phone_exact or evidence.shared_vin_count > 0
+        if advice.decision == "merge" and not corroboration:
+            return local_advice(evidence)
+        return advice, "live"
     except Exception as exc:
         logger.warning("Duplicate advice unavailable (%s)", type(exc).__name__)
-        return DuplicateAdvice(decision="escalate", confidence=0, rationale_codes=["insufficient_evidence"]), "unavailable"
+        return local_advice(evidence)

@@ -5,15 +5,19 @@ from typing import List, Dict, Any
 import duckdb
 import uuid
 
-def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) -> List[Dict[str, Any]]:
+def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str, *,
+                          order_id: str | None = None, update_totals: bool = True) -> List[Dict[str, Any]]:
     """RULE_RO_003 & RULE_RO_008: Verify ro_lines line_total and repair_orders total ($0.00 tolerance)."""
     findings = []
     
     # RULE_RO_008: Verify line_total == labor_amount + parts_amount
-    line_rows = conn.execute("""
+    order_filter = "WHERE ro_id = ?" if order_id is not None else ""
+    params = [order_id] if order_id is not None else []
+    line_rows = conn.execute(f"""
         SELECT ro_line_id, ro_id, labor_amount, parts_amount, line_total
         FROM ro_lines
-    """).fetchall()
+        {order_filter}
+    """, params).fetchall()
     
     for l_id, r_id, lbr, prt, tot in line_rows:
         if None in (lbr, prt, tot):
@@ -40,7 +44,8 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
             })
 
     # RULE_RO_003: Verify SUM(ro_lines.line_total) == repair_orders.ro_total
-    ro_sum_rows = conn.execute("""
+    order_filter = "WHERE ro.ro_id = ?" if order_id is not None else ""
+    ro_sum_rows = conn.execute(f"""
         SELECT 
             ro.ro_id,
             ro.ro_total,
@@ -50,8 +55,9 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
             ro.status
         FROM repair_orders ro
         LEFT JOIN ro_lines lines ON ro.ro_id = lines.ro_id
+        {order_filter}
         GROUP BY ro.ro_id, ro.ro_total, ro.status
-    """).fetchall()
+    """, params).fetchall()
     
     for r_id, ro_tot, calc_sum, parsed_count, l_cnt, st in ro_sum_rows:
         if ro_tot is None or parsed_count != l_cnt:
@@ -93,12 +99,7 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
                 "delta_amount": diff,
                 "message": f"RO {r_id} header total (${tot_dec:.2f}) does not match line item sum (${sum_dec:.2f}), discrepancy: ${diff:.2f}"
             })
-            # Also update repair_orders calculated_line_sum
-            conn.execute(
-                "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
-                [sum_dec, r_id]
-            )
-        else:
+        if update_totals:
             conn.execute(
                 "UPDATE repair_orders SET calculated_line_sum = ? WHERE ro_id = ?",
                 [sum_dec, r_id]
@@ -106,19 +107,23 @@ def validate_ro_line_sums(conn: duckdb.DuckDBPyConnection, migration_id: str) ->
             
     return findings
 
-def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> List[Dict[str, Any]]:
+def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str, *,
+                         journal_id: str | None = None, update_totals: bool = True) -> List[Dict[str, Any]]:
     """RULE_GL_004: Verify SUM(debit_amount) == SUM(credit_amount) per journal_entry_id ($0.00 tolerance)."""
     findings = []
     
-    gl_rows = conn.execute("""
+    journal_filter = "WHERE journal_entry_id = ?" if journal_id is not None else ""
+    params = [journal_id] if journal_id is not None else []
+    gl_rows = conn.execute(f"""
         SELECT 
             journal_entry_id,
             SUM(debit_amount) as sum_debits,
             SUM(credit_amount) as sum_credits,
             COUNT(*) FILTER (WHERE debit_amount IS NULL OR credit_amount IS NULL) as invalid_count
         FROM gl_journal_lines
+        {journal_filter}
         GROUP BY journal_entry_id
-    """).fetchall()
+    """, params).fetchall()
     
     for j_id, dr, cr, invalid_count in gl_rows:
         if invalid_count:
@@ -128,11 +133,12 @@ def validate_gl_journals(conn: duckdb.DuckDBPyConnection, migration_id: str) -> 
         diff = dr_dec - cr_dec
         
         is_balanced = (abs(diff) == Decimal("0.00"))
-        conn.execute("""
-            UPDATE gl_journals 
-            SET total_debits = ?, total_credits = ?, is_balanced = ?
-            WHERE journal_entry_id = ?
-        """, [dr_dec, cr_dec, is_balanced, j_id])
+        if update_totals:
+            conn.execute("""
+                UPDATE gl_journals
+                SET total_debits = ?, total_credits = ?, is_balanced = ?
+                WHERE journal_entry_id = ?
+            """, [dr_dec, cr_dec, is_balanced, j_id])
         
         if not is_balanced:
             findings.append({

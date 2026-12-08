@@ -254,7 +254,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm All High Confidence
-         * @description One-click approval of all proposals with confidence >= 0.85.
+         * @description Confirm high-confidence proposals eligible for bulk review.
          */
         post: operations["confirm_all_high_confidence_api_mapping__migration_id__confirm_all_post"];
         delete?: never;
@@ -281,6 +281,23 @@ export interface paths {
          * @description Confirm or manually remap a column proposal.
          */
         patch: operations["update_proposal_api_mapping__migration_id__proposal__proposal_id__patch"];
+        trace?: never;
+    };
+    "/api/mapping/{migration_id}/proposal/{proposal_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Mapping */
+        get: operations["preview_mapping_api_mapping__migration_id__proposal__proposal_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/mapping/{migration_id}/quarantine/{quarantine_id}": {
@@ -380,6 +397,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review/{migration_id}/investigate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Investigate Queue */
+        post: operations["investigate_queue_api_review__migration_id__investigate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review/{migration_id}/queue": {
         parameters: {
             query?: never;
@@ -411,6 +445,23 @@ export interface paths {
         put?: never;
         /** Assist Review */
         post: operations["assist_review_api_review__migration_id___review_id__assist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/{migration_id}/{review_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Review */
+        post: operations["preview_review_api_review__migration_id___review_id__preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -739,6 +790,23 @@ export interface components {
             /** Review Id */
             review_id: string;
         };
+        /** DecisionPreview */
+        DecisionPreview: {
+            /** Amounts */
+            amounts: components["schemas"]["PreviewAmount"][];
+            /** Findings */
+            findings: components["schemas"]["PreviewFinding"][];
+            /** Outcome */
+            outcome: string;
+            /** Record Ref */
+            record_ref: string;
+            /** Review Id */
+            review_id: string;
+            /** Tier3 After */
+            tier3_after: number;
+            /** Tier3 Before */
+            tier3_before: number;
+        };
         /** DedupCluster */
         DedupCluster: {
             /** Address */
@@ -772,6 +840,11 @@ export interface components {
         };
         /** DedupClustersResponse */
         DedupClustersResponse: {
+            /**
+             * Advice
+             * @default []
+             */
+            advice: components["schemas"]["DuplicatePairAdvice"][];
             /** Cluster Count */
             cluster_count: number;
             /** Clusters */
@@ -960,6 +1033,36 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DuplicateAdvice */
+        DuplicateAdvice: {
+            /** Confidence */
+            confidence: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "keep_separate" | "escalate";
+            /** Rationale Codes */
+            rationale_codes: ("name_variant" | "contact_agreement" | "shared_vehicle" | "suffix_conflict" | "evidence_conflict" | "insufficient_evidence")[];
+        };
+        /** DuplicatePairAdvice */
+        DuplicatePairAdvice: {
+            evidence: components["schemas"]["PairEvidence"];
+            /** First Id */
+            first_id: string;
+            /** Proposed Cluster */
+            proposed_cluster: string | null;
+            recommendation: components["schemas"]["DuplicateAdvice"];
+            /** Score */
+            score: number;
+            /** Second Id */
+            second_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "guard" | "deterministic";
+        };
         /** EvaluationClassification */
         EvaluationClassification: {
             /** F1 */
@@ -1140,6 +1243,43 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Investigation */
+        Investigation: {
+            /** Group Count */
+            group_count: number;
+            /** Groups */
+            groups: components["schemas"]["InvestigationGroup"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "deterministic";
+        };
+        /** InvestigationGroup */
+        InvestigationGroup: {
+            /** Checks */
+            checks: string[];
+            /** Count */
+            count: number;
+            /** Entity Table */
+            entity_table: string;
+            /**
+             * Missing Line Count
+             * @default 0
+             */
+            missing_line_count: number;
+            /**
+             * Repeated Variance Count
+             * @default 0
+             */
+            repeated_variance_count: number;
+            /** Review Ids */
+            review_ids: string[];
+            /** Rule */
+            rule: string;
+            /** Source Fields */
+            source_fields: string[];
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -1175,6 +1315,11 @@ export interface components {
             proposal_id: string;
             /** Reasoning */
             reasoning: string;
+            /**
+             * Requires Explicit Confirmation
+             * @default false
+             */
+            requires_explicit_confirmation: boolean;
             /** Status */
             status: string;
             /** Target Column */
@@ -1233,6 +1378,19 @@ export interface components {
             stop_reason: string | null;
             /** Turn */
             turn: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MappingTransformPreview */
+        MappingTransformPreview: {
+            /** Changed */
+            changed: number;
+            /** Failed */
+            failed: number;
+            /** Sampled */
+            sampled: number;
+            /** Targets */
+            targets: string[];
         } & {
             [key: string]: unknown;
         };
@@ -1295,6 +1453,64 @@ export interface components {
             turn: number;
         } & {
             [key: string]: unknown;
+        };
+        /** PairEvidence */
+        PairEvidence: {
+            /** Address Abbreviation Only */
+            address_abbreviation_only: boolean;
+            /**
+             * Address Exact
+             * @default false
+             */
+            address_exact: boolean;
+            /** Departments */
+            departments: [
+                "SALES" | "SERVICE" | "ACCOUNTING",
+                "SALES" | "SERVICE" | "ACCOUNTING"
+            ];
+            /** Email Exact */
+            email_exact: boolean;
+            /** Nickname Equivalent */
+            nickname_equivalent: boolean;
+            /** Phone Exact */
+            phone_exact: boolean;
+            /** Phone Last Four Only */
+            phone_last_four_only: boolean;
+            /** Shared Vin Count */
+            shared_vin_count: number;
+            /** Suffix Mismatch */
+            suffix_mismatch: boolean;
+            /** Surname Edit Distance */
+            surname_edit_distance: number;
+            /** Surname Transposition */
+            surname_transposition: boolean;
+        };
+        /** PreviewAmount */
+        PreviewAmount: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Field */
+            field: string;
+            /** Metric */
+            metric: string;
+        };
+        /** PreviewFinding */
+        PreviewFinding: {
+            /** After Variance */
+            after_variance?: string | null;
+            /** Before Variance */
+            before_variance?: string | null;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "resolved" | "introduced" | "changed";
+            /** Record Ref */
+            record_ref: string;
+            /** Rule */
+            rule: string;
         };
         /** ProfileResponse */
         ProfileResponse: {
@@ -2259,6 +2475,38 @@ export interface operations {
             };
         };
     };
+    preview_mapping_api_mapping__migration_id__proposal__proposal_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MappingTransformPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolve_quarantine_api_mapping__migration_id__quarantine__quarantine_id__patch: {
         parameters: {
             query?: never;
@@ -2419,6 +2667,39 @@ export interface operations {
             };
         };
     };
+    investigate_queue_api_review__migration_id__investigate_post: {
+        parameters: {
+            query?: {
+                domain?: string | null;
+            };
+            header?: never;
+            path: {
+                migration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Investigation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_review_queue_api_review__migration_id__queue_get: {
         parameters: {
             query?: {
@@ -2473,6 +2754,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewAssistance"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_review_api_review__migration_id___review_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionPreview"];
                 };
             };
             /** @description Validation Error */

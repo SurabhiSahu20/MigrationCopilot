@@ -257,3 +257,70 @@ async def test_gemini_guards_its_actual_wire_body(workspace, monkeypatch):
     with pytest.raises(PIILeakageBlockedError):
         await provider.send(request)
     assert send.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_hybrid_sends_only_unknown_columns_and_rejects_reserved_targets(workspace, monkeypatch):
+    import anthropic
+    from app.services.ai_mapper import run_ai_mapping_all_tables
+
+    mid, conn = workspace
+    conn.execute("CREATE TABLE raw_vehicles (_raw_row_num INT, VIN VARCHAR, QXZ VARCHAR)")
+    conn.execute("INSERT INTO raw_vehicles VALUES (1, 'test-vehicle-id', 'PrivateCanary')")
+    profile = ToolUseBlock(type="tool_use", id="profile", name="get_masked_table_profile", input={})
+
+    def submit(field):
+        return ToolUseBlock(type="tool_use", id=field, name="submit_mapping_proposal", input={
+            "legacy_table": "raw_vehicles", "quarantined": [], "mappings": [{
+                "legacy_table": "raw_vehicles", "legacy_column": "QXZ",
+                "target_table": "vehicles", "target_column": field,
+                "confidence": 0.99, "reasoning": "Example proposal for the unresolved legacy column.",
+            }],
+        })
+
+    send = AsyncMock(side_effect=[SimpleNamespace(content=[block]) for block in
+                                 (profile, submit("vin"), submit("make"))])
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=send))))
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "AI_MAPPING_VARIANT", "S3")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
+    result = await run_ai_mapping_all_tables(conn, mid, hybrid=True)
+    assert send.await_count == 3
+    contents = send.await_args_list[1].kwargs["messages"][-1]["content"]
+    shared_profile = json.loads(contents[0]["content"])
+    assert [column["column_name"] for column in shared_profile["columns"]] == ["QXZ"]
+    assert shared_profile["reserved_destinations"] == [{"table": "vehicles", "column": "vin"}]
+    assert "PrivateCanary" not in json.dumps(shared_profile)
+    assert [(row["legacy_column"], row["target_column"], row["status"]) for row in result["proposals"]] == [
+        ("VIN", "vin", "proposed_high_confidence"), ("QXZ", "make", "needs_review"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_investigator_sends_group_counts_without_raw_evidence(workspace, monkeypatch):
+    import anthropic
+    from app.services.exception_investigator import investigate
+
+    mid, conn = workspace
+    conn.execute("""
+        INSERT INTO review_queue (review_id, migration_id, tier, item_type, entity_table, record_ref,
+                                  rule_id, touches_money, dollar_delta, legacy_payload_json, proposed_payload_json)
+        VALUES ('review-1', ?, 3, 'FINANCIAL_DISCREPANCY', 'repair_orders', 'PRIVATE-REF',
+                'RULE_RO_003', TRUE, 17.22, '{}', '{}'),
+               ('review-2', ?, 3, 'FINANCIAL_DISCREPANCY', 'repair_orders', 'PRIVATE-REF2',
+                'RULE_RO_003', TRUE, -17.22, '{}', '{}')
+    """, [mid, mid])
+    reply = ToolUseBlock(type="tool_use", id="rank", name="rank_checks", input={
+        "groups": [{"index": 0, "checks": ["source_total", "missing_lines"]}],
+    })
+    send = AsyncMock(return_value=SimpleNamespace(content=[reply]))
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=SimpleNamespace(messages=SimpleNamespace(create=send))))
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "AI_REVIEW_ASSIST_ENABLED", True)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-only")
+    result = await investigate(conn, mid, None)
+    assert result.source == "live"
+    assert result.groups[0].repeated_variance_count == 2
+    assert result.groups[0].checks[0].startswith("Compare the mapped")
+    request = json.dumps(send.await_args.kwargs)
+    assert "PRIVATE-REF" not in request and "17.22" not in request and "review-1" not in request

@@ -1,4 +1,4 @@
-import type { ResolveQuarantineRequest } from '../api/types';
+import type { MappingTransformPreview, ResolveQuarantineRequest } from '../api/types';
 import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
@@ -17,6 +17,15 @@ import {
   Sparkles
 } from 'lucide-react';
 
+function TransformResult({ preview }: { preview: MappingTransformPreview | string }) {
+  return <div role="status" className="mt-1 whitespace-normal text-[#94A3B8]">
+    {typeof preview === 'string'
+      ? preview === 'loading' ? 'Checking sample…' : preview
+      : <>{preview.sampled} sampled → {preview.targets.join(', ')}<br />
+        {preview.changed} changed · {preview.failed} failed</>}
+  </div>;
+}
+
 export const MappingPage: React.FC = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -27,6 +36,16 @@ export const MappingPage: React.FC = () => {
   const [domainFilter, setDomainFilter] = useState<string>('all');
   const [mappingMode, setMappingMode] = useState<MappingResponse["mapping_mode"]>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, MappingTransformPreview | 'loading' | string>>({});
+  const previewMapping = async (id: string) => {
+    setPreviews(previous => ({ ...previous, [id]: 'loading' }));
+    try {
+      const result = await mappingApi.preview(activeMigrationId, id);
+      setPreviews(previous => ({ ...previous, [id]: result }));
+    } catch (err) {
+      setPreviews(previous => ({ ...previous, [id]: err instanceof Error ? err.message : 'Preview unavailable' }));
+    }
+  };
   
   // Quarantine Drawer State
   const [selectedQuarantineCol, setSelectedQuarantineCol] = useState<QuarantinedColumn | null>(null);
@@ -70,19 +89,25 @@ export const MappingPage: React.FC = () => {
   };
 
   const handleConfirmSingle = async (proposalId: string) => {
-    await mappingApi.confirmProposal(activeMigrationId, proposalId);
-    void refreshStatus();
-    setProposals((prev) =>
-      prev.map((p) => (p.proposal_id === proposalId ? { ...p, status: 'confirmed' } : p))
-    );
+    setError(null);
+    try {
+      await mappingApi.confirmProposal(activeMigrationId, proposalId);
+      await loadCurrentMappings();
+      void refreshStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Confirmation failed.');
+    }
   };
 
   const handleConfirmAll = async () => {
-    await mappingApi.confirmAllHighConfidence(activeMigrationId);
-    void refreshStatus();
-    setProposals((prev) =>
-      prev.map((p) => (p.confidence >= 0.85 ? { ...p, status: 'confirmed' } : p))
-    );
+    setError(null);
+    try {
+      await mappingApi.confirmAllHighConfidence(activeMigrationId);
+      await loadCurrentMappings();
+      void refreshStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Confirmation failed.');
+    }
   };
 
   const handleResolveQuarantine = async (
@@ -110,6 +135,7 @@ export const MappingPage: React.FC = () => {
   const filteredProposals = domainFilter === 'all'
     ? proposals
     : proposals.filter((p) => inferTableDomain(p.legacy_table) === domainFilter);
+  const sortedProposals = [...filteredProposals].sort((a, b) => Number(b.status === 'needs_review') - Number(a.status === 'needs_review'));
   const filteredQuarantined = domainFilter === 'all'
     ? quarantined
     : quarantined.filter((q) => inferTableDomain(q.legacy_table) === domainFilter);
@@ -170,14 +196,14 @@ export const MappingPage: React.FC = () => {
       {mappingMode && (
         <p role="status" className="p-3 rounded-lg border border-[#243554] text-xs text-[#94A3B8]">
           Mapping source · {{
-            live: 'Live provider', recorded: 'Recorded provider responses', fuzzy: 'Fuzzy baseline',
+            live: 'Header matching + live AI', recorded: 'Header matching + recorded AI', fuzzy: 'Fuzzy baseline',
             cached: 'Legacy fixture lookup', mixed: 'Provider and fallback', fallback: 'Deterministic fallback',
           }[mappingMode]}
         </p>
       )}
 
       {/* Empty State before running */}
-      {proposals.length === 0 && !runningAgent && (
+      {proposals.length === 0 && quarantined.length === 0 && !runningAgent && (
         <div className="bg-[#111C33] border border-[#243554] rounded-xl p-12 text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-[#192744] flex items-center justify-center text-[#14B8A6] mx-auto">
             <Cpu className="w-6 h-6" />
@@ -199,7 +225,7 @@ export const MappingPage: React.FC = () => {
       )}
 
       {/* Active Mapping Workspace */}
-      {proposals.length > 0 && (
+      {(proposals.length > 0 || quarantined.length > 0) && (
         <div className="space-y-4">
           {/* Tabs & Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#243554] pb-2">
@@ -240,7 +266,7 @@ export const MappingPage: React.FC = () => {
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80] hover:bg-[#22C55E]/25 rounded text-xs font-semibold transition"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Confirm All High-Confidence (≥85%)</span>
+                <span>Confirm Eligible Matches</span>
               </button>
             )}
           </div>
@@ -285,7 +311,7 @@ export const MappingPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#243554]/50">
-                    {filteredProposals.map((p) => (
+                    {sortedProposals.map((p) => (
                       <tr key={p.proposal_id} className="hover:bg-[#192744]/40 transition">
                         <td className="px-4 py-3 font-mono font-medium text-[#F1F5F9]">
                           <div className="mb-1 flex items-center gap-1.5">
@@ -301,13 +327,19 @@ export const MappingPage: React.FC = () => {
                         <td className="px-4 py-3 text-center">
                           <ConfidenceBadge confidence={p.confidence} reasoning={p.reasoning} />
                         </td>
-                        <td className="px-4 py-3 text-[#94A3B8] text-[11px] max-w-sm truncate" title={p.reasoning}>
+                        <td className="px-4 py-3 text-[#94A3B8] text-[11px] max-w-sm break-words">
                           {p.reasoning}
                         </td>
                         <td className="px-4 py-3 text-center font-mono text-[10px]">
                           <span className="px-1.5 py-0.5 rounded bg-[#192744] text-[#94A3B8] border border-[#243554]">
                             {p.transform_hint}
                           </span>
+                          <button type="button" onClick={() => void previewMapping(p.proposal_id)}
+                            disabled={previews[p.proposal_id] === 'loading'}
+                            className="mt-1 block mx-auto text-[#5EEAD4] underline">
+                            Preview transform
+                          </button>
+                          {previews[p.proposal_id] && <TransformResult preview={previews[p.proposal_id]} />}
                         </td>
                         <td className="px-4 py-3 text-center">
                           {p.status === 'confirmed' ? (
@@ -317,7 +349,7 @@ export const MappingPage: React.FC = () => {
                             </span>
                           ) : (
                             <span className="inline-flex items-center space-x-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#14B8A6]/15 border border-[#14B8A6]/40 text-[#14B8A6]">
-                              <span>PROPOSED</span>
+                              <span>{p.requires_explicit_confirmation ? 'CONFIRM MONEY FIELD' : p.status === 'needs_review' ? 'NEEDS REVIEW' : 'PROPOSED'}</span>
                             </span>
                           )}
                         </td>

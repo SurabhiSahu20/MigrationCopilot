@@ -176,11 +176,14 @@ def build_three_tier_review_queue(conn: duckdb.DuckDBPyConnection, migration_id:
         }
 
         advice = conn.execute(
-            "SELECT advice_json FROM duplicate_advice WHERE migration_id = ? AND cluster_id = ?",
+            "SELECT advice_json FROM duplicate_advice WHERE migration_id = ? AND cluster_id = ? ORDER BY rowid",
             [migration_id, uid],
-        ).fetchone()
+        ).fetchall()
         if advice:
-            proposed_payload["duplicate_advice"] = json.loads(advice[0])
+            entries = [json.loads(payload) for (payload,) in advice]
+            proposed_payload["duplicate_advice"] = [
+                entry for payload in entries for entry in (payload if isinstance(payload, list) else [payload])
+            ]
         rev_id = f"rev_{uuid.uuid4().hex[:10]}"
         money_delta = dep_dec + bal_dec
 
