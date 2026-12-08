@@ -37,3 +37,12 @@ async def approve_fixture_mappings(conn, migration_id):
 
 def confirm_fixture_mappings(conn, migration_id):
     asyncio.run(approve_fixture_mappings(conn, migration_id))
+
+
+def confirm_api_mappings(client, migration_id, *, all_proposals=False):
+    base = f"/api/mapping/{migration_id}"
+    assert client.post(f"{base}/confirm-all").status_code == 200
+    for proposal in client.get(base).json()["proposals"]:
+        if proposal["status"] != "confirmed" and (all_proposals or proposal["requires_explicit_confirmation"]):
+            result = client.patch(f'{base}/proposal/{proposal["proposal_id"]}', json={"status": "confirmed"})
+            assert result.status_code == 200, result.text

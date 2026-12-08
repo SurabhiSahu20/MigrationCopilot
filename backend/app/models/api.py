@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.services.duplicate_adjudicator import DuplicatePairAdvice
 from app.services.masking import MaskedTableProfile
 
 
@@ -81,6 +82,14 @@ class MappingProposal(APIResponse):
     reasoning: str
     transform_hint: str
     status: str
+    requires_explicit_confirmation: bool = False
+
+
+class MappingTransformPreview(APIResponse):
+    targets: list[str]
+    sampled: int
+    changed: int
+    failed: int
 
 
 class QuarantinedColumn(APIResponse):
@@ -166,6 +175,7 @@ class DedupClustersResponse(APIResponse):
     migration_id: str
     cluster_count: int
     clusters: list[DedupCluster]
+    advice: list[DuplicatePairAdvice] = []
 
 
 class DedupResponse(APIResponse):

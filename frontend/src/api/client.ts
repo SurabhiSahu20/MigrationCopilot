@@ -5,6 +5,9 @@ import {
   MigrationStatus,
   ProfileResponse,
   MappingResponse,
+  MappingTransformPreview,
+  DecisionPreview,
+  Investigation,
   ValidationResponse,
   DedupResponse,
   EvaluationResult,
@@ -112,6 +115,8 @@ export const mappingApi = {
     const url = table ? `/api/mapping/${migrationId}?table=${table}` : `/api/mapping/${migrationId}`;
     return apiRequest<MappingResponse>(url);
   },
+  preview: (migrationId: string, proposalId: string) =>
+    apiRequest<MappingTransformPreview>(`/api/mapping/${migrationId}/proposal/${proposalId}/preview`),
   confirmProposal: (migrationId: string, proposalId: string) =>
     apiRequest<StatusResponse>(`/api/mapping/${migrationId}/proposal/${proposalId}`, {
       method: 'PATCH',
@@ -179,6 +184,12 @@ export const reviewApi = {
     const qs = params.toString();
     return apiRequest<ReviewQueueResponse>(`/api/review/${migrationId}/queue${qs ? `?${qs}` : ''}`);
   },
+  investigate: (migrationId: string, domain: string) =>
+    apiRequest<Investigation>(`/api/review/${migrationId}/investigate${domain === 'all' ? '' : `?domain=${encodeURIComponent(domain)}`}`,
+      { method: 'POST' }),
+  preview: (migrationId: string, reviewId: string, decision: ReviewDecision) =>
+    apiRequest<DecisionPreview>(`/api/review/${migrationId}/${reviewId}/preview`,
+      { method: 'POST', body: JSON.stringify(decision) }),
   assist: (migrationId: string, reviewId: string) =>
     apiRequest<ReviewAssistance>(`/api/review/${migrationId}/${reviewId}/assist`, { method: 'POST' }),
   decide: (reviewId: string, decision: ReviewDecision) =>

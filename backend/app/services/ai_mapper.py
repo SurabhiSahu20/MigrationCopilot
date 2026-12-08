@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from app.services.lexical_mapping import lexical_score
 
 from app.config import settings
-from app.services.materializer import get_source_specs, get_source_targets, projected_field
+from app.services.materializer import get_money_fields, get_source_specs, get_source_targets, projected_field
 from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
@@ -180,7 +180,7 @@ async def map_single_table(
     migration_id: str,
     table_name: str,
     raw_pii_set: Set[str],
-    *, replay_slot: int = 0,
+    *, replay_slot: int = 0, hybrid: bool = False,
 ) -> Tuple[TableMappingResponse, bool]:
     """Map a single legacy table using provider tool-use if live, or deterministic fallback."""
     # 1. Fetch column names (excluding _raw_row_num)
@@ -218,14 +218,35 @@ async def map_single_table(
         use_fixture = mode == "cached" and synthetic
         event(reason="legacy_fixture_lookup" if use_fixture else "fuzzy_baseline")
         return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=use_fixture), True
+    baseline = generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False)
+    pinned = []
+    if hybrid:
+        for candidate in baseline.mappings:
+            score = lexical_score(candidate.legacy_column, candidate.target_column)
+            if (candidate.confidence >= 0.85
+                    and not any(lexical_score(other, candidate.target_column) >= score
+                                for other in all_table_cols - {candidate.legacy_column})
+                    and compatible_mapping(conn, table_name, candidate.legacy_column,
+                                           candidate.target_column, candidate.transform_hint)):
+                pinned.append(candidate)
+    pending = all_table_cols - {candidate.legacy_column for candidate in pinned}
+    if hybrid:
+        for candidate in baseline.mappings:
+            if candidate.legacy_column in pending:
+                candidate.reasoning = f"Fallback suggestion: {candidate.reasoning}"[:500]
+    if hybrid and not pending:
+        event(stop="lexical_only")
+        return baseline, False
+
     if mode == "live" and not live_available():
         event(reason="missing_provider_key")
         logger.warning("Mapping fallback for %s: missing_provider_key", table_name)
-        return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False), True
+        return baseline, True
 
     try:
         profile = build_masked_table_profile(conn, table_name)
-        assert_no_pii_in_payload([table_name, *sorted(all_table_cols)], raw_pii_set)
+        profile.columns = [column for column in profile.columns if column.column_name in pending]
+        assert_no_pii_in_payload([table_name, *sorted(pending)], raw_pii_set)
         by_alias = {}
         forced_quarantine = set()
         for index, column in enumerate(profile.columns, start=1):
@@ -277,9 +298,14 @@ async def map_single_table(
         )
         if settings.AI_PROVIDER == "gemini":
             system += " The masked profile response includes the allowed target schema. Submit after reading it."
+        if hybrid:
+            system += " The profile contains only remaining columns. Do not reuse reserved destinations."
         messages = [{"role": "user", "content": "Inspect the staged schema and submit a complete STAR proposal."}]
-        provider = GuardedProvider(mode, {"variant": variant, "profile": profile.model_dump(),
-                                           "model": model_name(), "slot": replay_slot}, raw_pii_set,
+        context = {"variant": variant, "profile": profile.model_dump(), "model": model_name(), "slot": replay_slot}
+        if hybrid:
+            context["reserved"] = [(row.target_table, row.target_column) for row in pinned]
+        provider = GuardedProvider(mode, context,
+                                   raw_pii_set,
                                    record=mode == "live" and synthetic and settings.AI_RECORD_SYNTHETIC,
                                    guard=assert_no_pii_in_payload, workspace=(conn, migration_id))
         max_revisions = 0 if variant == "S1" else settings.MAX_AI_RETRIES
@@ -315,6 +341,10 @@ async def map_single_table(
             for tool_call in tool_calls:
                 if tool_call.name == "get_masked_table_profile":
                     reply = profile.model_dump()
+                    if hybrid:
+                        reply["reserved_destinations"] = [
+                            {"table": row.target_table, "column": row.target_column} for row in pinned
+                        ]
                     if settings.AI_PROVIDER == "gemini":
                         spec = get_source_specs().get(table_name)
                         allowed = [*spec.extra_targets, spec.target_table] if spec else []
@@ -330,11 +360,19 @@ async def map_single_table(
                             raise ValueError("Use the table alias from the profile.")
                         valid, _ = validate_mapping_proposal(proposal, set(by_alias))
                         valid = valid and not any(row.legacy_column in forced_quarantine for row in proposal.mappings)
+                        if hybrid and valid:
+                            occupied = {(row.target_table, row.target_column) for row in pinned}
+                            valid = not any(
+                                (row.target_table, row.target_column) in occupied
+                                or (row.transform_hint in {"split_full_name", "split_last_first"}
+                                    and (row.target_table, "last_name") in occupied)
+                                for row in proposal.mappings
+                            )
                         if valid and all(projected_field(table_name, row.target_table, row.target_column)
                                          for row in proposal.mappings):
                             if not all(compatible_mapping(
                                 conn, table_name, by_alias[row.legacy_column], row.target_column, row.transform_hint
-                            ) for row in proposal.mappings if variant == "S3" or row.transform_hint in NEW_HINT_FIELDS):
+                            ) for row in proposal.mappings if hybrid or variant == "S3" or row.transform_hint in NEW_HINT_FIELDS):
                                 raise ValueError("Incompatible local sample or transform.")
                             provider.save()
                             event(stop="accepted")
@@ -342,6 +380,10 @@ async def map_single_table(
                             for row in (*proposal.mappings, *proposal.quarantined):
                                 row.legacy_table = table_name
                                 row.legacy_column = by_alias[row.legacy_column]
+                            if hybrid:
+                                for row in proposal.mappings:
+                                    row.reasoning = f"AI suggestion: {row.reasoning}"[:500]
+                                proposal.mappings = pinned + proposal.mappings
                             return proposal, False
                     except (ValidationError, ValueError):
                         pass
@@ -364,12 +406,12 @@ async def map_single_table(
     event(digest=attempted_hash,
           latency=(perf_counter() - attempted_at) * 1000 if attempted_at is not None else None, reason=failure)
     logger.warning("Mapping fallback for %s: %s (%s)", table_name, failure, error_class or "no_exception")
-    return generate_fallback_mapping(table_name, all_table_cols, use_fixture_lookup=False), True
+    return baseline, True
 
 async def run_ai_mapping_all_tables(
     conn: duckdb.DuckDBPyConnection,
     migration_id: str,
-    *, replay_slot: int = 0,
+    *, replay_slot: int = 0, hybrid: bool = False,
 ) -> Dict[str, Any]:
     """Concurrently map all staged raw_* tables in the workspace."""
     raw_tables = [
@@ -383,7 +425,7 @@ async def run_ai_mapping_all_tables(
     conn.execute("DELETE FROM mapping_runs WHERE migration_id = ?", [migration_id])
 
     # Run concurrently via asyncio.gather per Errata §2.6
-    tasks = [map_single_table(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot) for t in raw_tables]
+    tasks = [map_single_table(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
     results = await asyncio.gather(*tasks)
     
     # Store proposals and quarantined columns into DuckDB
@@ -402,7 +444,9 @@ async def run_ai_mapping_all_tables(
             SELECT COALESCE(MAX(revision_count), 0) FROM mapping_runs WHERE migration_id = ? AND legacy_table = ?
         """, [migration_id, proposal.legacy_table]).fetchone()[0]
         for m in proposal.mappings:
-            status = "proposed_high_confidence" if m.confidence >= 0.85 else "needs_review"
+            money = projected_field(m.legacy_table, m.target_table, m.target_column) in get_money_fields()
+            needs_review = money or m.confidence < 0.85 or m.reasoning.startswith(("AI suggestion: ", "Fallback suggestion: "))
+            status = "needs_review" if needs_review else "proposed_high_confidence"
             prop_id = f"prop_{uuid.uuid4().hex[:10]}"
             conn.execute("""
                 INSERT INTO mapping_proposals (
@@ -424,7 +468,8 @@ async def run_ai_mapping_all_tables(
                 "confidence": m.confidence,
                 "reasoning": m.reasoning,
                 "transform_hint": m.transform_hint,
-                "status": status
+                "status": status,
+                "requires_explicit_confirmation": money,
             })
 
         for q in proposal.quarantined:
@@ -447,7 +492,12 @@ async def run_ai_mapping_all_tables(
                 "resolution_status": "QUARANTINED"
             })
 
-    if not any_fallback:
+    lexical_only = hybrid and results and conn.execute("""
+        SELECT COUNT(*) FROM mapping_runs WHERE migration_id = ? AND stop_reason = 'lexical_only'
+    """, [migration_id]).fetchone()[0] == len(results)
+    if lexical_only:
+        mapping_mode = "fuzzy"
+    elif not any_fallback:
         mapping_mode = settings.AI_MODE
     elif settings.AI_MODE in {"cached", "fuzzy"}:
         mapping_mode = settings.AI_MODE

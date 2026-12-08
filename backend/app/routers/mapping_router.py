@@ -4,11 +4,11 @@ from typing import Literal, Optional, List
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
-from app.models.api import MappingResponse, StatusResponse
+from app.models.api import MappingTransformPreview, MappingResponse, StatusResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
-from app.services.materializer import projected_field
+from app.services.materializer import get_money_fields, projected_field, quote_identifier, transform
 
 router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
 
@@ -35,7 +35,7 @@ async def run_mapping(
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
     
     invalidate_downstream(conn, migration_id)
-    result = await run_ai_mapping_all_tables(conn, migration_id)
+    result = await run_ai_mapping_all_tables(conn, migration_id, hybrid=True)
     return result
 
 @router.get("/{migration_id}", response_model=MappingResponse, response_model_exclude_unset=True)
@@ -65,7 +65,8 @@ async def get_mappings(
             "confidence": float(r[5]),
             "reasoning": r[6],
             "transform_hint": r[7],
-            "status": r[8]
+            "status": r[8],
+            "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in get_money_fields()
         })
         
     quar_query = "SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ?"
@@ -99,6 +100,39 @@ async def get_mappings(
         "count_mapped": len(proposals),
         "count_quarantined": len(quarantined)
     }
+
+@router.get("/{migration_id}/proposal/{proposal_id}/preview", response_model=MappingTransformPreview)
+async def preview_mapping(migration_id: str, proposal_id: str, user: User = Depends(require_role(DATA_ROLES))):
+    conn = active_workspace(migration_id)
+    row = conn.execute("""
+        SELECT legacy_table, legacy_column, target_table, target_column, transform_hint
+        FROM mapping_proposals WHERE migration_id = ? AND proposal_id = ?
+    """, [migration_id, proposal_id]).fetchone()
+    if row is None:
+        raise HTTPException(404, "Mapping proposal not found.")
+    table, column, target, field, hint = row
+    projected = projected_field(table, target, field)
+    if projected is None:
+        raise HTTPException(422, "Unsupported destination for this source table.")
+    name = quote_identifier(column)
+    samples = conn.execute(f"""
+        SELECT {name} FROM {quote_identifier(table)}
+        WHERE {name} IS NOT NULL AND trim(CAST({name} AS VARCHAR)) <> ''
+        ORDER BY _raw_row_num LIMIT 25
+    """).fetchall()
+    failed = changed = 0
+    targets = [field]
+    split_hint = {"split_full_name": "split_last_name", "split_last_first": "split_comma_surname"}.get(hint)
+    if split_hint:
+        targets.append("last_name")
+    for (raw,) in samples:
+        value = transform(raw, projected, hint)
+        if value is None or value == "" or (split_hint and not transform(raw, "last_name", split_hint)):
+            failed += 1
+        elif split_hint or str(value) != str(raw):
+            changed += 1
+    return MappingTransformPreview(targets=targets, sampled=len(samples), changed=changed, failed=failed)
+
 
 @router.patch("/{migration_id}/proposal/{proposal_id}", response_model=StatusResponse, response_model_exclude_unset=True)
 async def update_proposal(
@@ -162,15 +196,19 @@ async def confirm_all_high_confidence(
     migration_id: str,
     user: User = Depends(require_role(["specialist", "controller", "admin"]))
 ):
-    """One-click approval of all proposals with confidence >= 0.85."""
+    """Confirm high-confidence proposals eligible for bulk review."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
-    changed = conn.execute("""
-        UPDATE mapping_proposals
-        SET status = 'confirmed'
-        WHERE migration_id = ? AND confidence >= 0.85 AND status <> 'confirmed'
-        RETURNING proposal_id
+    rows = conn.execute("""
+        SELECT proposal_id, legacy_table, target_table, target_column FROM mapping_proposals
+        WHERE migration_id = ? AND status = 'proposed_high_confidence' AND confidence >= 0.85
     """, [migration_id]).fetchall()
-    if changed:
+    money_fields = get_money_fields()
+    eligible = [proposal for proposal, source, target, field in rows
+                if projected_field(source, target, field) not in money_fields]
+    if eligible:
+        conn.execute("""
+            UPDATE mapping_proposals SET status = 'confirmed' WHERE proposal_id IN (SELECT unnest(?))
+        """, [eligible])
         invalidate_downstream(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

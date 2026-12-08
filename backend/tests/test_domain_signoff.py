@@ -12,6 +12,8 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
+from conftest import confirm_api_mappings
+
 from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, find_workspace_db
 from app.main import app
@@ -58,16 +60,7 @@ def run_pipeline(client, migration_id, *, confirm_all_proposals=False):
         response = client.post(f"/api/{step}/{migration_id}/run")
         assert response.status_code == 200, response.text
         if step == "mapping":
-            assert client.post(f"/api/mapping/{migration_id}/confirm-all").status_code == 200
-            if confirm_all_proposals:
-                proposals = client.get(f"/api/mapping/{migration_id}").json()["proposals"]
-                for proposal in proposals:
-                    if proposal["status"] != "confirmed":
-                        patch = client.patch(
-                            f'/api/mapping/{migration_id}/proposal/{proposal["proposal_id"]}',
-                            json={"status": "confirmed"},
-                        )
-                        assert patch.status_code == 200, patch.text
+            confirm_api_mappings(client, migration_id, all_proposals=confirm_all_proposals)
 
 
 def decide_tier3(client, migration_id, conn, *, domain=None):

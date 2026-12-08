@@ -3,8 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { useMigration } from '../components/Layout';
 import { useNavigate } from 'react-router-dom';
 import { dedupApi } from '../api/client';
-import { DedupCluster, DedupResponse } from '../api/types';
+import { DedupCluster, DedupResponse, DuplicatePairAdvice } from '../api/types';
 import { TierBadge } from '../components/TierBadge';
+import { PairAdvice } from '../components/PairAdvice';
 import {
   ArrowRight,
   GitMerge,
@@ -17,6 +18,7 @@ export const DedupPage: React.FC = () => {
   const [running, setRunning] = useState(false);
   const [dedupResult, setDedupResult] = useState<DedupResponse | null>(null);
   const [clusters, setClusters] = useState<DedupCluster[]>([]);
+  const [advice, setAdvice] = useState<DuplicatePairAdvice[]>([]);
   const [tierFilter, setTierFilter] = useState<'all' | 'tier2' | 'tier3'>('all');
   const [error, setError] = useState<string | null>(null);
 
@@ -28,6 +30,7 @@ export const DedupPage: React.FC = () => {
     try {
       const res = await dedupApi.getClusters(activeMigrationId);
       setClusters(res.clusters || []);
+      setAdvice(res.advice ?? []);
     } catch {
       // Not executed yet
     } finally {
@@ -48,6 +51,7 @@ export const DedupPage: React.FC = () => {
       void refreshStatus();
       const details = await dedupApi.getClusters(activeMigrationId);
       setClusters(details.clusters);
+      setAdvice(details.advice ?? []);
     } catch (err: any) {
       setError(err.message || 'Deduplication failed');
     } finally {
@@ -107,6 +111,12 @@ export const DedupPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {advice.length > 0 && <section className="space-y-3 rounded-lg border border-[#243554] bg-[#111C33] p-4">
+        <h2 className="text-sm font-semibold text-[#F1F5F9]">Ambiguous customer pairs</h2>
+        <p className="text-xs text-[#94A3B8]">Review proposed clusters in the Review Queue. The recommendation leaves the merge decision with the reviewer.</p>
+        {advice.map(pair => <PairAdvice key={`${pair.first_id}:${pair.second_id}`} pair={pair} />)}
+      </section>}
 
       {error && (
         <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171]">

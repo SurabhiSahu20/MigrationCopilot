@@ -56,3 +56,8 @@ export type UpdateProposalRequest = Schemas['UpdateProposalRequest'];
 
 export type RoleType = User['role'];
 export type EvaluationMetric = 'mapping_accuracy' | 'precision' | 'recall' | 'dedup_f1';
+
+export type MappingTransformPreview = Schemas['MappingTransformPreview'];
+export type DuplicatePairAdvice = Schemas['DuplicatePairAdvice'];
+export type Investigation = Schemas['Investigation'];
+export type DecisionPreview = Schemas['DecisionPreview'];

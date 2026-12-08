@@ -8,9 +8,12 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import confirm_api_mappings
+
 from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, find_workspace_db
 from app.main import app
+from app.services.reconciliation import source_money
 from app.services.report_generator import REPORT_JSON, REPORT_PDF, verify_bundle
 
 SIGNOFF = {"controller_name": "Sarah Jenkins", "attested": True}
@@ -47,7 +50,7 @@ def run_pipeline(client, migration_id):
         response = client.post(f"/api/{step}/{migration_id}/run")
         assert response.status_code == 200, response.text
         if step == "mapping":
-            assert client.post(f"/api/mapping/{migration_id}/confirm-all").status_code == 200
+            confirm_api_mappings(client, migration_id)
 
 
 def decide_tier3(client, migration_id, conn, *, correct_gl=False):
@@ -298,3 +301,67 @@ def test_demo_mode_disables_login_and_previous_session(migration, monkeypatch):
     assert client.get("/api/auth/me").status_code == 401
     for role, password in (("controller", settings.DEMO_CONTROLLER_PASSWORD), ("viewer", "test-fixture-only-viewer")):
         assert client.post("/api/auth/login", json={"role": role, "password": password}).status_code == 503
+
+
+def test_investigation_and_preview_leave_workspace_unchanged(migration):
+    client, mid, conn = migration
+    mapping = client.post(f"/api/mapping/{mid}/run").json()
+    money = next(row for row in mapping["proposals"] if row["requires_explicit_confirmation"])
+    assert client.post(f"/api/mapping/{mid}/confirm-all").status_code == 200
+    proposals = client.get(f"/api/mapping/{mid}").json()["proposals"]
+    assert all(row["status"] == "needs_review" for row in proposals if row["requires_explicit_confirmation"])
+    preview = client.get(f'/api/mapping/{mid}/proposal/{money["proposal_id"]}/preview')
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["sampled"] > 0
+    assert any(blocker["code"] == "UNAPPROVED_MONEY_COLUMNS" for blocker in source_money(conn, mid)[1])
+    confirm_api_mappings(client, mid)
+    for step in ("validation", "dedup", "routing"):
+        result = client.post(f"/api/{step}/{mid}/run")
+        assert result.status_code == 200, result.text
+
+    result = client.post(f"/api/review/{mid}/investigate?domain=service")
+    assert result.status_code == 200, result.text
+    group = next(group for group in result.json()["groups"] if group["rule"] == "RULE_RO_003")
+    assert group["count"] > 1
+    assert any("raw_repair_orders." in source for source in group["source_fields"])
+    queue = client.get(f"/api/review/{mid}/queue?tier=3").json()["items"]
+    order = next(item for item in queue if item["rule_id"] == "RULE_RO_003" and item["proposed_payload"].get("line_items"))
+    before = conn.execute("SELECT ro_total FROM repair_orders WHERE ro_id = ?", [order["record_ref"]]).fetchone()
+    ledger_count = conn.execute("SELECT COUNT(*) FROM reconciliation_ledger").fetchone()
+    url = f'/api/review/{mid}/{order["review_id"]}/preview'
+    response = client.post(url, json={"decision": "APPROVED"})
+    assert response.status_code == 200, response.text
+    impact = response.json()
+    assert impact["outcome"] == "APPROVED_WITH_ADJUSTMENT"
+    assert impact["tier3_after"] == impact["tier3_before"] - 1
+    assert any(row["rule"] == "RULE_RO_003" and row["effect"] == "resolved" for row in impact["findings"])
+    assert any(row["field"] == "ro_total" and row["before"] != row["after"] for row in impact["amounts"])
+    assert conn.execute("SELECT COUNT(*) FROM reconciliation_ledger").fetchone() == ledger_count
+    assert conn.execute("SELECT ro_total FROM repair_orders WHERE ro_id = ?", [order["record_ref"]]).fetchone() == before
+    assert conn.execute("SELECT status FROM review_queue WHERE review_id = ?", [order["review_id"]]).fetchone() == ("PENDING",)
+    login(client, "specialist")
+    assert client.post(url, json={"decision": "APPROVED"}).status_code == 403
+    assert client.post(f"/api/review/{mid}/investigate").status_code == 403
+
+
+def test_dedup_advice_shows_conflicting_suffix_without_merging(migration):
+    client, mid, conn = migration
+    conn.execute("""
+        INSERT INTO raw_customers_sales VALUES
+        (10001, 'S-TEST', 'Test', 'Sample Jr', 'pair@example.invalid', '5555121234', '1 Test Street', '0', ''),
+        (10002, 'S-TEST-CLEAN', 'Test', 'Sample', 'pair@example.invalid', '5555121234', '1 Test Street', '0', '')
+    """)
+    run_pipeline(client, mid)
+    response = client.get(f"/api/dedup/{mid}/clusters")
+    assert response.status_code == 200, response.text
+    pair = next(pair for pair in response.json()["advice"]
+                if {pair["first_id"], pair["second_id"]} == {"S-TEST", "S-TEST-CLEAN"})
+    assert pair["evidence"]["address_exact"] and pair["evidence"]["suffix_mismatch"]
+    assert pair["recommendation"]["decision"] == "keep_separate"
+    assert pair["source"] == "guard"
+    assert pair["proposed_cluster"] is None
+    rows = conn.execute("""
+        SELECT DISTINCT unified_customer_id FROM merge_lineage
+        WHERE legacy_customer_id IN ('S-TEST', 'S-TEST-CLEAN')
+    """).fetchall()
+    assert len(rows) == 2

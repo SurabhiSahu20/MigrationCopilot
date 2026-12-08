@@ -1,5 +1,12 @@
 # Migration Copilot progress
 
+## Hybrid mapping and exception review · 2026-12-08
+
+- The interactive mapper reserves unambiguous abbreviation matches and sends only unresolved masked columns through the guarded provider flow. AI and fallback suggestions appear first for review, money fields require individual confirmation, and transform previews use the local materializer on up to 25 nonblank values.
+- The Exception investigator groups recurring rules, shows shared import fields and repeated variances, and can ask the provider to rank supported checks. Controller previews roll back the existing decision flow and show projected financial findings, control totals, and pending Tier 3 counts.
+- Deduplication displays matching and conflicting evidence for ambiguous pairs. The suffix guard keeps conflicting identities separate. Provider advice is optional and advisory.
+- All 81 backend tests and 4 frontend tests passed, along with TypeScript and the Vite build. Verification covers synthetic workspaces, provider test doubles, approval gating, rollback, and suffix conflicts. Live provider quality and reviewer time savings remain unmeasured.
+
 ## Render Free demo · 2026-12-08
 
 - Deployed commit `0605bfe` from `codex/render-demo` at https://migration-copilot-demo.onrender.com. Render completed the Docker build and reported a live service with `/health` returning HTTP 200. The deployed sign-in page rendered in the browser.
