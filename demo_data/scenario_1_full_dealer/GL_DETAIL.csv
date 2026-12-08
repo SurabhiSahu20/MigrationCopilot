@@ -1,0 +1,61 @@
+JRNL,LN_ID,POST_DT,ACCT_NO,ACCT_NAME,DR_AMT,CR_AMT,MEMO_TXT
+JE-3001,GL-00001,2026-09-02,1210,New Vehicle Inventory,31850.00,0.00,Stock-in RM-5001
+JE-3001,GL-00002,2026-09-02,2100,Floor Plan Payable,0.00,28665.00,Stock-in RM-5001
+JE-3001,GL-00003,2026-09-02,1010,Cash - Operating,0.00,3185.00,Stock-in RM-5001
+JE-3002,GL-00004,2026-09-10,1210,New Vehicle Inventory,42960.00,0.00,Stock-in RM-5002
+JE-3002,GL-00005,2026-09-10,2100,Floor Plan Payable,0.00,39789.00,Stock-in RM-5002
+JE-3002,GL-00006,2026-09-10,1010,Cash - Operating,0.00,3171.00,Stock-in RM-5002
+JE-3003,GL-00007,2026-10-01,1210,New Vehicle Inventory,27400.00,0.00,Stock-in RM-5003
+JE-3003,GL-00008,2026-10-01,2100,Floor Plan Payable,0.00,24660.00,Stock-in RM-5003
+JE-3003,GL-00009,2026-10-01,1010,Cash - Operating,0.00,2740.00,Stock-in RM-5003
+JE-3004,GL-00010,2026-10-12,1210,New Vehicle Inventory,52980.00,0.00,Stock-in RM-5004
+JE-3004,GL-00011,2026-10-12,2100,Floor Plan Payable,0.00,47182.00,Stock-in RM-5004
+JE-3004,GL-00012,2026-10-12,1010,Cash - Operating,0.00,5798.00,Stock-in RM-5004
+JE-3005,GL-00013,2026-08-15,1220,Used Vehicle Inventory,18650.00,0.00,Stock-in RM-5005
+JE-3005,GL-00014,2026-08-15,1010,Cash - Operating,0.00,18650.00,Stock-in RM-5005
+JE-3006,GL-00015,2026-08-29,1220,Used Vehicle Inventory,15299.99,0.00,Stock-in RM-5006
+JE-3006,GL-00016,2026-08-29,1010,Cash - Operating,0.00,15299.99,Stock-in RM-5006
+JE-3007,GL-00017,2026-11-03,1220,Used Vehicle Inventory,11875.00,0.00,Stock-in RM-5007
+JE-3007,GL-00018,2026-11-03,1010,Cash - Operating,0.00,11875.00,Stock-in RM-5007
+JE-3008,GL-00019,2026-07-01,1220,Used Vehicle Inventory,17250.00,0.00,Stock-in RM-5009
+JE-3008,GL-00020,2026-07-01,1010,Cash - Operating,0.00,17250.00,Stock-in RM-5009
+JE-3009,GL-00021,2026-10-20,1210,New Vehicle Inventory,36500.00,0.00,Stock-in RM-5014
+JE-3009,GL-00022,2026-10-20,2100,Floor Plan Payable,0.00,41000.00,Stock-in RM-5014
+JE-3009,GL-00023,2026-10-20,1010,Cash - Operating,4500.00,0.00,Stock-in RM-5014
+JE-3010,GL-00024,2026-11-02,1210,New Vehicle Inventory,29750.00,0.00,Stock-in RM-5015
+JE-3010,GL-00025,2026-11-02,2100,Floor Plan Payable,0.00,26775.00,Stock-in RM-5015
+JE-3010,GL-00026,2026-11-02,1010,Cash - Operating,0.00,2975.00,Stock-in RM-5015
+JE-3011,GL-00027,2026-11-28,1210,New Vehicle Inventory,33100.00,0.00,Stock-in RM-5016
+JE-3011,GL-00028,2026-11-28,2100,Floor Plan Payable,0.00,29790.00,Stock-in RM-5016
+JE-3011,GL-00029,2026-11-28,1010,Cash - Operating,0.00,3310.00,Stock-in RM-5016
+JE-3012,GL-00030,2026-09-18,1220,Used Vehicle Inventory,24300.00,0.00,Stock-in RM-5017
+JE-3012,GL-00031,2026-09-18,1010,Cash - Operating,0.00,24300.00,Stock-in RM-5017
+JE-3013,GL-00032,2026-11-14,1210,New Vehicle Inventory,26450.00,0.00,Stock-in RM-5018
+JE-3013,GL-00033,2026-11-14,2100,Floor Plan Payable,0.00,23805.00,Stock-in RM-5018
+JE-3013,GL-00034,2026-11-14,1010,Cash - Operating,0.00,2645.00,Stock-in RM-5018
+JE-3014,GL-00035,2026-11-20,1220,Used Vehicle Inventory,19900.00,0.00,Stock-in RM-5019
+JE-3014,GL-00036,2026-11-20,1010,Cash - Operating,0.00,19900.00,Stock-in RM-5019
+JE-3015,GL-00037,2026-11-03,1200,Accounts Receivable,275.00,0.00,Service invoices batch 1
+JE-3015,GL-00038,2026-11-03,4010,Service Labor Sales,0.00,180.00,Service invoices batch 1
+JE-3015,GL-00039,2026-11-03,4020,Service Parts Sales,0.00,95.00,Service invoices batch 1
+JE-3016,GL-00040,2026-11-04,1200,Accounts Receivable,332.00,0.00,Service invoices batch 2
+JE-3016,GL-00041,2026-11-04,4010,Service Labor Sales,0.00,215.00,Service invoices batch 2
+JE-3016,GL-00042,2026-11-04,4020,Service Parts Sales,0.00,117.00,Service invoices batch 2
+JE-3017,GL-00043,2026-11-05,1200,Accounts Receivable,389.00,0.00,Service invoices batch 3
+JE-3017,GL-00044,2026-11-05,4010,Service Labor Sales,0.00,250.00,Service invoices batch 3
+JE-3017,GL-00045,2026-11-05,4020,Service Parts Sales,0.00,139.00,Service invoices batch 3
+JE-3018,GL-00046,2026-11-06,1200,Accounts Receivable,446.00,0.00,Service invoices batch 4
+JE-3018,GL-00047,2026-11-06,4010,Service Labor Sales,0.00,285.00,Service invoices batch 4
+JE-3018,GL-00048,2026-11-06,4020,Service Parts Sales,0.00,161.00,Service invoices batch 4
+JE-3019,GL-00049,2026-11-07,1200,Accounts Receivable,503.00,0.00,Service invoices batch 5
+JE-3019,GL-00050,2026-11-07,4010,Service Labor Sales,0.00,320.00,Service invoices batch 5
+JE-3019,GL-00051,2026-11-07,4020,Service Parts Sales,0.00,183.00,Service invoices batch 5
+JE-3020,GL-00052,2026-11-08,1200,Accounts Receivable,560.00,0.00,Service invoices batch 6
+JE-3020,GL-00053,2026-11-08,4010,Service Labor Sales,0.00,355.00,Service invoices batch 6
+JE-3020,GL-00054,2026-11-08,4020,Service Parts Sales,0.00,205.00,Service invoices batch 6
+JE-3901,GL-00055,2026-11-20,1200,Accounts Receivable,1840.00,0.00,Service invoices batch 7 (keyed wrong)
+JE-3901,GL-00056,2026-11-20,4010,Service Labor Sales,0.00,1100.00,Service invoices batch 7 (keyed wrong)
+JE-3901,GL-00057,2026-11-20,4020,Service Parts Sales,0.00,640.00,Service invoices batch 7 (keyed wrong)
+JE-3902,GL-00058,2026-11-21,1200,Accounts Receivable,612.45,0.00,Service invoices batch 8
+JE-3902,GL-00059,2026-11-21,4010,Service Labor Sales,0.00,400.00,Service invoices batch 8
+JE-3902,GL-00060,2026-11-21,4020,Service Parts Sales,0.00,212.44,Service invoices batch 8

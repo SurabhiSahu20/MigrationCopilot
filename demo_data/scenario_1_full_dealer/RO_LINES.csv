@@ -1,0 +1,55 @@
+LINE_UID,RO_NUM_FK,SEQ_NO,OP_CD,JOB_DESC,LBR_AMT,PRT_AMT,LN_TOT_AMT
+LN-00001,RO-7001,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00002,RO-7002,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00003,RO-7002,2,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00004,RO-7003,1,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00005,RO-7003,2,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00006,RO-7003,3,ALN-05,Four-wheel alignment,129.00,0.00,129.00
+LN-00007,RO-7004,1,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00008,RO-7005,1,ALN-05,Four-wheel alignment,129.00,0.00,129.00
+LN-00009,RO-7005,2,DIA-06,Check engine diagnosis,155.00,0.00,155.00
+LN-00010,RO-7006,1,DIA-06,Check engine diagnosis,155.00,0.00,155.00
+LN-00011,RO-7006,2,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
+LN-00012,RO-7006,3,COL-08,Coolant flush,95.00,41.00,136.00
+LN-00013,RO-7007,1,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
+LN-00014,RO-7008,1,COL-08,Coolant flush,95.00,41.00,136.00
+LN-00015,RO-7008,2,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00016,RO-7009,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00017,RO-7009,2,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00018,RO-7009,3,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00019,RO-7010,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00020,RO-7011,1,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00021,RO-7011,2,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00022,RO-7012,1,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00023,RO-7012,2,ALN-05,Four-wheel alignment,129.00,0.00,129.00
+LN-00024,RO-7012,3,DIA-06,Check engine diagnosis,155.00,0.00,155.00
+LN-00025,RO-7013,1,ALN-05,Four-wheel alignment,129.00,0.00,129.00
+LN-00026,RO-7014,1,DIA-06,Check engine diagnosis,155.00,0.00,155.00
+LN-00027,RO-7014,2,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
+LN-00028,RO-7015,1,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
+LN-00029,RO-7015,2,COL-08,Coolant flush,95.00,41.00,136.00
+LN-00030,RO-7015,3,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00031,RO-7016,1,COL-08,Coolant flush,95.00,41.00,136.00
+LN-00032,RO-7017,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00033,RO-7017,2,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00034,RO-7018,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00035,RO-7018,2,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00036,RO-7018,3,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00037,RO-7101,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00038,RO-7101,2,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00039,RO-7102,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00040,RO-7102,2,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
+LN-00041,RO-7103,1,ALN-05,Four-wheel alignment,129.00,0.00,154.00
+LN-00042,RO-7103,2,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00043,RO-7104,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00044,RO-7105,1,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00045,RO-7106,1,DIA-06,Check engine diagnosis,155.00,0.00,155.00
+LN-00046,RO-7107,1,COL-08,Coolant flush,95.00,41.00,136.00
+LN-00047,RO-7108,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00048,RO-7109,1,BAT-04,Battery replacement,45.00,189.99,234.99
+LN-00049,RO-7110,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00050,RO-7111,1,OIL-01,Synthetic oil change,49.00,38.50,87.50
+LN-00051,RO-7111,2,TIR-03,Tire rotation and balance,65.00,0.00,65.00
+LN-00052,RO-7112,1,BRK-02,Front brake pads,180.00,142.75,322.75
+LN-00053,RO-7112,2,ALN-05,Four-wheel alignment,129.00,0.00,129.00
+LN-00054,RO-7113,1,FLT-07,Cabin and engine air filters,30.00,64.20,94.20
