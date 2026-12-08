@@ -114,9 +114,10 @@ export const MappingPage: React.FC = () => {
     quarantineId: string,
     action: ResolveQuarantineRequest['action'],
     targetTable?: string,
-    targetColumn?: string
+    targetColumn?: string,
+    customColumn?: string
   ) => {
-    await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn);
+    await mappingApi.resolveQuarantine(activeMigrationId, quarantineId, action, targetTable, targetColumn, customColumn);
     void refreshStatus();
     setQuarantined((prev) =>
       prev.map((q) =>
@@ -124,7 +125,7 @@ export const MappingPage: React.FC = () => {
           ? {
               ...q,
               resolution_status: action,
-              resolved_target: targetTable && targetColumn ? `${targetTable}.${targetColumn}` : undefined,
+              resolved_target: customColumn ?? (targetTable && targetColumn ? `${targetTable}.${targetColumn}` : undefined),
             }
           : q
       )
@@ -415,8 +416,9 @@ export const MappingPage: React.FC = () => {
                               ? 'bg-[#192744] border-[#243554] text-[#94A3B8]'
                               : 'bg-[#F59E0B]/15 border-[#F59E0B]/40 text-[#FBBF24]'
                           }`}>
-                            {q.resolution_status}
+                            {q.resolution_status === 'MAPPED_CUSTOM' ? 'CUSTOM COLUMN' : q.resolution_status}
                           </span>
+                          {q.resolved_target && <span className="mt-1 block break-all text-[#94A3B8]">{q.resolved_target}</span>}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <button
@@ -441,6 +443,7 @@ export const MappingPage: React.FC = () => {
 
       {/* Slide-over Quarantine Drawer */}
       <QuarantineDrawer
+        key={drawerOpen ? selectedQuarantineCol?.quarantine_id : "closed"}
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         column={selectedQuarantineCol}

@@ -36,6 +36,7 @@ ProposalStatusLiteral = Literal[
 QuarantineStatusLiteral = Literal[
     "QUARANTINED",
     "MAPPED_MANUALLY",
+    "MAPPED_CUSTOM",
     "PRESERVE_QUARANTINED"
 ]
 

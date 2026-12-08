@@ -1,5 +1,11 @@
 # Migration Copilot progress
 
+## CSV uploads and custom quarantine mappings · 2026-12-08
+
+- Render now uses the authenticated, bounded file ingestion route. CSV supports UTF-8 and Windows-1252 along with comma, semicolon, pipe, and tab separators. Additional batches from the upload screen stay in the same migration, and the staged list shows every accepted table.
+- Uploaded data uses deterministic mapping on the hosted Gemini setup. Live Gemini remains limited to the built-in synthetic bundle.
+- A reviewer can resolve a quarantined source field to a custom name. Custom mappings survive rerunning the mapper. Original values and source row numbers are included in the signed reconciliation JSON. Canonical STAR CSVs and financial release checks remain in place.
+
 ## Hybrid mapping and exception review · 2026-12-08
 
 - The interactive mapper reserves unambiguous abbreviation matches and sends only unresolved masked columns through the guarded provider flow. AI and fallback suggestions appear first for review, money fields require individual confirmation, and transform previews use the local materializer on up to 25 nonblank values.

@@ -190,7 +190,11 @@ async def map_single_table(
         "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
         [table_name]
     ).fetchall()
-    all_table_cols = {c[0] for c in col_rows if c[0] != "_raw_row_num"}
+    custom_columns = {row[0] for row in conn.execute("""
+        SELECT legacy_column FROM quarantined_columns
+        WHERE migration_id = ? AND legacy_table = ? AND resolution_status = 'MAPPED_CUSTOM'
+    """, [migration_id, table_name]).fetchall()}
+    all_table_cols = {c[0] for c in col_rows if c[0] != "_raw_row_num"} - custom_columns
     
     mode = settings.AI_MODE
     variant = settings.AI_MAPPING_VARIANT
@@ -237,6 +241,10 @@ async def map_single_table(
         for candidate in baseline.mappings:
             if candidate.legacy_column in pending:
                 candidate.reasoning = f"Fallback suggestion: {candidate.reasoning}"[:500]
+    if mode == "live" and settings.AI_PROVIDER == "gemini" and not synthetic and not settings.GEMINI_ALLOW_NON_SYNTHETIC:
+        event(reason="gemini_synthetic_only")
+        return baseline, True
+
     if hybrid and not pending:
         event(stop="lexical_only")
         return baseline, False
@@ -433,10 +441,18 @@ async def run_ai_mapping_all_tables(
     
     # Store proposals and quarantined columns into DuckDB
     conn.execute("DELETE FROM mapping_proposals WHERE migration_id = ?", [migration_id])
-    conn.execute("DELETE FROM quarantined_columns WHERE migration_id = ?", [migration_id])
+    conn.execute("""
+        DELETE FROM quarantined_columns WHERE migration_id = ? AND resolution_status <> 'MAPPED_CUSTOM'
+    """, [migration_id])
     
     all_proposals = []
-    all_quarantined = []
+    custom = conn.execute("""
+        SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, resolution_status, resolved_target
+        FROM quarantined_columns WHERE migration_id = ? AND resolution_status = 'MAPPED_CUSTOM'
+        ORDER BY legacy_table, legacy_column
+    """, [migration_id])
+    custom_fields = [column[0] for column in custom.description]
+    all_quarantined = [dict(zip(custom_fields, row)) for row in custom.fetchall()]
     any_fallback = False
     
     for (proposal, is_fallback) in results:

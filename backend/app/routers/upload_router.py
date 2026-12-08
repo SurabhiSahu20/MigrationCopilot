@@ -47,8 +47,12 @@ async def upload_files(
     parsed = []
     for index, file in enumerate(files):
         payload = await file.read(MAX_FILE_BYTES + 1)
-        frame = parse_upload(payload, file.filename or "")
-        table = table_for_upload(frame.columns, assignments[index] if assignments else None)
+        filename = file.filename or f"File {index + 1}"
+        try:
+            frame = parse_upload(payload, filename)
+            table = table_for_upload(frame.columns, assignments[index] if assignments else None)
+        except HTTPException as error:
+            raise HTTPException(error.status_code, f"{filename}: {error.detail}") from None
         if table in occupied:
             raise HTTPException(409, f"Source table {table} is already staged or assigned in this batch.")
         occupied.add(table)
@@ -63,7 +67,9 @@ async def upload_files(
                 mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
         """, [mid])
         conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [mid])
-        staged = [ingest_dataframe_to_raw_table(conn, frame, table) for table, frame in parsed]
+        for table, frame in parsed:
+            ingest_dataframe_to_raw_table(conn, frame, table)
+        staged = get_staged_tables(conn)
         conn.commit()
     except Exception:
         conn.rollback()

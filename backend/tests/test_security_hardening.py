@@ -161,3 +161,33 @@ def test_provider_policy_restricts_gemini_and_reserves_calls(monkeypatch):
             reserve_workspace_call(conn, mid, "gemini", {"mask": "text"}, 100)
     finally:
         close_workspace_db(mid)
+
+
+def test_upload_appends_delimited_csv_to_existing_migration(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.services.ai_provider import GuardedProvider
+
+    monkeypatch.setattr(settings, "AI_MODE", "live")
+    monkeypatch.setattr(settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_ALLOW_NON_SYNTHETIC", False)
+    with TestClient(app) as client:
+        signed_in(client)
+        first = client.post("/api/upload/files", data={"assignments": "raw_customers_sales"},
+                            files={"files": ("customers.csv", "SLS_CUST_ID;CST_FNAME\r\nS-01;José\r\n".encode("cp1252"), "text/csv")})
+        assert first.status_code == 200, first.text
+        mid = first.json()["migration_id"]
+        try:
+            second = client.post("/api/upload/files", data={"migration_id": mid, "assignments": "raw_vehicles"},
+                                 files={"files": ("vehicles.csv", b"VIN|MAKE\n1M8GDM9AXKP042788|Test\n", "text/csv")})
+            assert second.status_code == 200, second.text
+            assert second.json()["migration_id"] == mid
+            assert {table["table_name"] for table in second.json()["tables"]} == {"raw_customers_sales", "raw_vehicles"}
+            send = AsyncMock(side_effect=AssertionError("Imported data should stay out of Gemini."))
+            monkeypatch.setattr(GuardedProvider, "send", send)
+            mapping = client.post(f"/api/mapping/{mid}/run")
+            assert mapping.status_code == 200, mapping.text
+            assert mapping.json()["mapping_mode"] in {"fallback", "fuzzy"}
+            send.assert_not_called()
+            assert client.get(f"/api/profile/{mid}").json()["outbound_requests"] == []
+        finally:
+            close_workspace_db(mid)

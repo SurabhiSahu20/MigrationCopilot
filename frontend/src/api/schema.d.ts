@@ -315,7 +315,7 @@ export interface paths {
         head?: never;
         /**
          * Resolve Quarantine
-         * @description Resolve a quarantined column: either assign a STAR target or preserve in audit pack.
+         * @description Resolve a quarantined column with a STAR field, custom name, or preservation.
          */
         patch: operations["resolve_quarantine_api_mapping__migration_id__quarantine__quarantine_id__patch"];
         trace?: never;
@@ -1693,7 +1693,9 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "MAPPED_MANUALLY" | "PRESERVE_QUARANTINED";
+            action: "MAPPED_MANUALLY" | "MAPPED_CUSTOM" | "PRESERVE_QUARANTINED";
+            /** Custom Column */
+            custom_column?: string | null;
             /** Target Column */
             target_column?: string | null;
             /** Target Table */

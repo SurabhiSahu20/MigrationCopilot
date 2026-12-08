@@ -134,11 +134,12 @@ export const mappingApi = {
     quarantineId: string,
     action: ResolveQuarantineRequest['action'],
     targetTable?: string,
-    targetColumn?: string
+    targetColumn?: string,
+    customColumn?: string
   ) =>
     apiRequest<StatusResponse>(`/api/mapping/${migrationId}/quarantine/${quarantineId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn } satisfies ResolveQuarantineRequest),
+      body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn, custom_column: customColumn } satisfies ResolveQuarantineRequest),
     }),
 };
 

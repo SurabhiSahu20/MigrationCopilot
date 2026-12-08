@@ -2912,10 +2912,23 @@
           "action": {
             "enum": [
               "MAPPED_MANUALLY",
+              "MAPPED_CUSTOM",
               "PRESERVE_QUARANTINED"
             ],
             "title": "Action",
             "type": "string"
+          },
+          "custom_column": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Column"
           },
           "target_column": {
             "anyOf": [
@@ -4490,7 +4503,7 @@
     },
     "/api/mapping/{migration_id}/quarantine/{quarantine_id}": {
       "patch": {
-        "description": "Resolve a quarantined column: either assign a STAR target or preserve in audit pack.",
+        "description": "Resolve a quarantined column with a STAR field, custom name, or preservation.",
         "operationId": "resolve_quarantine_api_mapping__migration_id__quarantine__quarantine_id__patch",
         "parameters": [
           {

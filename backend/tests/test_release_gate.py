@@ -80,7 +80,15 @@ def sign_active_domains(client, migration_id):
 
 def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     client, mid, conn = migration
+    mapping = client.post(f"/api/mapping/{mid}/run").json()
+    column = next(row for row in mapping["quarantined"] if row["legacy_column"] == "LEGACY_FLAG_X")
+    resolve = f'/api/mapping/{mid}/quarantine/{column["quarantine_id"]}'
+    assert client.patch(resolve, json={"action": "MAPPED_CUSTOM", "custom_column": "ro_total"}).status_code == 422
+    assert client.patch(resolve, json={"action": "MAPPED_CUSTOM", "custom_column": "migration_flag"}).status_code == 200
     run_pipeline(client, mid)
+    preserved = client.get(f"/api/mapping/{mid}").json()["quarantined"]
+    assert any(row["quarantine_id"] == column["quarantine_id"] and row["resolved_target"] == "migration_flag"
+               for row in preserved)
     sign = f"/api/export/{mid}/signoff"
     download = f"/api/export/{mid}/download"
     wipe = f"/api/workspace/{mid}/wipe"
@@ -154,6 +162,13 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     login(client, "controller")
     bundle = client.get(download)
     assert bundle.status_code == 200
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        report = json.loads(archive.read(REPORT_JSON))
+        custom = next(row for row in report["quarantined_fields_and_exceptions"]["quarantined_fields"]
+                      if row["resolution_status"] == "MAPPED_CUSTOM")
+        assert custom["resolved_target"] == "migration_flag"
+        expected = conn.execute("SELECT _raw_row_num, LEGACY_FLAG_X FROM raw_customers_sales ORDER BY rowid").fetchall()
+        assert [(row["source_row"], row["value"]) for row in custom["custom_values"]] == expected
     stored = tmp_path / "exports" / mid / "migration_package.zip.fernet"
     assert stored.read_bytes() != bundle.content and not stored.read_bytes().startswith(b"PK")
     public_key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(settings.REPORT_SIGNING_KEY)).public_key().public_bytes_raw().hex()

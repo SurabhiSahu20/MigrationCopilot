@@ -97,13 +97,13 @@ Ed25519 authenticates the exact CSV bytes and canonical report sections. A separ
 
 ### Custom uploads
 
-Upload up to seven CSV or XLSX files per batch. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
+Upload up to eight CSV or XLSX files per batch. CSV supports UTF-8 and Windows-1252 with comma, semicolon, pipe, or tab separators. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. On Render, uploaded files use deterministic mapping. Live Gemini is reserved for the built-in synthetic bundle. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
 
 ### Synthetic evaluation
 
 See the [AI evaluation guide](docs/AI_EVALUATION.md) for the multi-dialect benchmark, duplicate ablation, scaling tests, and human-study protocol.
 
-In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. Cached mode uses the existing synthetic fixture lookup.
+In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. In **Quarantined Columns**, use **Resolve** to map a field to a custom name. The signed reconciliation JSON preserves its original values and source row numbers. STAR CSV headers stay canonical. Cached mode uses the existing synthetic fixture lookup.
 
 The Controller or Admin can open **Exception investigator** in the Review Queue to see recurring rule failures, shared source mappings, and suggested checks. **Preview** uses the same resolution logic as a decision, rolls back its changes, and displays the projected reconciliation impact. The Deduplication page shows pair evidence even offline. Set `AI_REVIEW_ASSIST_ENABLED=true` and `AI_ADJUDICATION_ENABLED=true` with `AI_MODE=live` to enable provider-ranked checks and duplicate recommendations. Provider failures use rule-based guidance. The Render demo defaults to cached mode. A workspace owner can set the same AI flags and a private provider key in Render to enable live AI for synthetic data.
 

@@ -7,7 +7,7 @@ interface QuarantineDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   column: QuarantinedColumn | null;
-  onResolve: (quarantineId: string, action: ResolveQuarantineRequest['action'], targetTable?: string, targetColumn?: string) => Promise<void>;
+  onResolve: (quarantineId: string, action: ResolveQuarantineRequest['action'], targetTable?: string, targetColumn?: string, customColumn?: string) => Promise<void>;
 }
 
 export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
@@ -18,6 +18,8 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
 }) => {
   const [selectedTarget, setSelectedTarget] = useState('');
   const [loading, setLoading] = useState(false);
+  const [customColumn, setCustomColumn] = useState(column?.resolution_status === 'MAPPED_CUSTOM' ? column.resolved_target ?? '' : '');
+  const [error, setError] = useState('');
 
   if (!isOpen || !column) return null;
 
@@ -28,23 +30,20 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
     { label: 'gl_journals.description', table: 'gl_journals', col: 'description' },
   ];
 
-  const handleManualMap = async () => {
-    if (!selectedTarget) return;
+  const resolve = async (action: ResolveQuarantineRequest['action']) => {
+    setError('');
     setLoading(true);
-    const [tbl, col] = selectedTarget.split('.');
+    const [targetTable, targetColumn] = selectedTarget.split('.');
     try {
-      await onResolve(column.quarantine_id, 'MAPPED_MANUALLY', tbl, col);
+      await onResolve(
+        column.quarantine_id, action,
+        action === 'MAPPED_MANUALLY' ? targetTable : undefined,
+        action === 'MAPPED_MANUALLY' ? targetColumn : undefined,
+        action === 'MAPPED_CUSTOM' ? customColumn.trim() : undefined,
+      );
       onClose();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePreserve = async () => {
-    setLoading(true);
-    try {
-      await onResolve(column.quarantine_id, 'PRESERVE_QUARANTINED');
-      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the resolution.');
     } finally {
       setLoading(false);
     }
@@ -54,7 +53,7 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
     <div className="fixed inset-0 z-50 overflow-hidden">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity" onClick={onClose} />
       <div className="fixed inset-y-0 right-0 pl-10 max-w-full flex">
-        <div className="w-screen max-w-[520px] bg-[#111C33] border-l border-[#243554] shadow-2xl flex flex-col justify-between">
+        <div className="w-screen max-w-[520px] bg-[#111C33] border-l border-[#243554] shadow-2xl flex flex-col overflow-y-auto justify-between">
           <div>
             {/* Header */}
             <div className="p-5 border-b border-[#243554] flex items-center justify-between bg-[#192744]">
@@ -107,13 +106,27 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
                   ))}
                 </select>
                 <button
-                  onClick={handleManualMap}
+                  onClick={() => void resolve('MAPPED_MANUALLY')}
                   disabled={!selectedTarget || loading}
                   className="w-full py-2 bg-[#14B8A6] hover:bg-[#0D9488] text-[#0A1120] font-semibold text-xs rounded transition disabled:opacity-50"
                 >
                   Confirm Manual Remap
                 </button>
               </div>
+
+              <form className="p-4 bg-[#192744]/40 border border-[#243554] rounded-xl space-y-2"
+                onSubmit={event => { event.preventDefault(); void resolve('MAPPED_CUSTOM'); }}>
+                <label htmlFor="custom-column-name" className="text-xs font-bold text-[#F1F5F9]">Map to a custom column</label>
+                <p className="text-[11px] text-[#94A3B8]">Use lowercase letters, numbers and underscores. The signed reconciliation report JSON preserves its original values.</p>
+                <input id="custom-column-name" value={customColumn} placeholder="legacy_note"
+                  onChange={event => setCustomColumn(event.target.value)} maxLength={63}
+                  className="w-full bg-[#0A1120] border border-[#243554] text-xs rounded p-2" />
+                <button type="submit" disabled={loading || !/^[a-z][a-z0-9_]{0,62}$/.test(customColumn.trim())}
+                  className="w-full rounded bg-[#14B8A6] py-2 text-xs font-semibold text-[#0A1120] disabled:opacity-50">
+                  Save Custom Column
+                </button>
+              </form>
+              {error && <p role="alert" className="text-xs text-[#F87171]">{error}</p>}
 
               {/* Resolution Option 2: Preserve Quarantined */}
               <div className="p-4 bg-[#192744]/40 border border-[#243554] rounded-xl space-y-3">
@@ -122,10 +135,10 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
                   <span>Option B: Preserve in Audit Pack</span>
                 </div>
                 <p className="text-[11px] text-[#94A3B8]">
-                  Keeps the column quarantined. Its contents will be archived into Section 3 of the final signed Reconciliation Report with zero data loss.
+                  Keeps the column and its disposition listed in the signed reconciliation report.
                 </p>
                 <button
-                  onClick={handlePreserve}
+                  onClick={() => void resolve('PRESERVE_QUARANTINED')}
                   disabled={loading}
                   className="w-full py-2 bg-[#192744] hover:bg-[#243554] border border-[#243554] text-[#F1F5F9] font-medium text-xs rounded transition"
                 >

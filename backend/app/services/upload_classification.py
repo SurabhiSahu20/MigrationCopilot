@@ -62,6 +62,8 @@ def frame_from_rows(rows):
         raise HTTPException(422, "Duplicate column names are not allowed.")
     values = []
     for row in rows:
+        if not row:
+            continue
         if len(values) >= MAX_ROWS:
             raise HTTPException(413, "Too many rows in the file.")
         if len(row) != len(header):
@@ -93,9 +95,22 @@ def parse_upload(content, filename):
         raise HTTPException(413, "A file exceeds the allowed size.")
     if filename.lower().endswith(".csv"):
         try:
-            return frame_from_rows(csv.reader(StringIO(content.decode("utf-8-sig")), strict=True))
-        except (UnicodeError, csv.Error):
-            raise HTTPException(422, "Invalid UTF-8 CSV.") from None
+            try:
+                text = content.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = content.decode("cp1252")
+            if "\x00" in text:
+                raise ValueError("Unexpected null byte.")
+            try:
+                delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;|\t").delimiter
+            except csv.Error:
+                header = text.splitlines()[0] if text else ""
+                delimiter = max(",;|\t", key=lambda candidate: len(
+                    next(csv.reader([header], delimiter=candidate), ())
+                ))
+            return frame_from_rows(csv.reader(StringIO(text, newline=""), delimiter=delimiter, strict=True))
+        except (UnicodeError, csv.Error, ValueError):
+            raise HTTPException(422, "Invalid CSV. Use UTF-8 or Windows-1252 text with a header row.") from None
     if not filename.lower().endswith(".xlsx"):
         raise HTTPException(415, "Upload a CSV or XLSX file.")
     try:

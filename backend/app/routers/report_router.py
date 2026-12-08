@@ -138,7 +138,7 @@ async def signoff(
     if already_signed:
         return stamp_response(signed_report(path))
 
-    report = report_sections(conn, migration_id, reconciliation)
+    report = report_sections(conn, migration_id, reconciliation, include_custom_values=True)
     try:
         evaluation = evaluate_migration(conn, migration_id)
     except EvaluationUnavailable:

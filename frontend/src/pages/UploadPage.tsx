@@ -31,6 +31,7 @@ export const UploadPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
+  const [fileMigrationId, setFileMigrationId] = useState<string>();
   const [error, setError] = useState<string | null>(null);
 
   const handleLoadSynthetic = async () => {
@@ -38,6 +39,7 @@ export const UploadPage: React.FC = () => {
     setError(null);
     try {
       const res = await uploadApi.loadSynthetic();
+      setFileMigrationId(undefined);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
       setActiveMigration(res.migration_id);
@@ -58,7 +60,8 @@ export const UploadPage: React.FC = () => {
         formData.append('files', file);
         formData.append('assignments', table);
       });
-      const res = await uploadApi.uploadFiles(formData);
+      const res = await uploadApi.uploadFiles(formData, fileMigrationId);
+      setFileMigrationId(res.migration_id);
       setFiles([]);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
@@ -81,12 +84,12 @@ export const UploadPage: React.FC = () => {
         </div>
         <h1 className="text-2xl font-bold text-[#F1F5F9]">Ingest Legacy DMS Exports</h1>
         <p className="text-xs text-[#94A3B8] mt-1">
-          Upload messy dealership CSV/XLSX spreadsheets or instantly load the 7-table synthetic flaw-injected test bundle into ephemeral in-memory DuckDB.
+          Upload CSV or XLSX files, or load the synthetic demo bundle. Files are staged in a temporary DuckDB workspace.
         </p>
       </div>
 
       {error && (
-        <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
+        <div role="alert" className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
         </div>
@@ -102,7 +105,7 @@ export const UploadPage: React.FC = () => {
             </div>
             <h3 className="font-bold text-sm text-[#F1F5F9]">Load Synthetic Demo Bundle</h3>
             <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
-              One-click ingestion of 7 legacy CSVs (680 rows) with realistic flaw injections: 8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 customer duplicates, and 2 unrecognized columns.
+              Use the built-in sample to test mapping, validation, and the review queue with known data issues.
             </p>
           </div>
 
@@ -123,7 +126,7 @@ export const UploadPage: React.FC = () => {
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
           <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Choose up to seven CSV or XLSX files. Each file can contain up to 25,000 rows and 128 columns.
+            Choose up to eight CSV or XLSX files. Each file can contain up to 25,000 rows and 128 columns.
           </p>
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
             <span>Choose files</span>
@@ -133,6 +136,7 @@ export const UploadPage: React.FC = () => {
               accept=".csv,.xlsx"
               onChange={(event) => {
                 setFiles(Array.from(event.target.files ?? [], file => ({file, table: 'auto'})));
+                event.target.value = '';
                 setError(null);
               }}
               className="hidden"
