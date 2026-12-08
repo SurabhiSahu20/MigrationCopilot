@@ -1,6 +1,47 @@
 {
   "components": {
     "schemas": {
+      "AdminPurgeRequest": {
+        "properties": {
+          "idle_only": {
+            "default": true,
+            "title": "Idle Only",
+            "type": "boolean"
+          },
+          "migration_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Migration Id"
+          }
+        },
+        "title": "AdminPurgeRequest",
+        "type": "object"
+      },
+      "AdminPurgeResponse": {
+        "properties": {
+          "purged_count": {
+            "title": "Purged Count",
+            "type": "integer"
+          },
+          "status": {
+            "const": "purged",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "purged_count"
+        ],
+        "title": "AdminPurgeResponse",
+        "type": "object"
+      },
       "AutoAppliedRecord": {
         "additionalProperties": true,
         "properties": {
@@ -64,6 +105,62 @@
           "files"
         ],
         "title": "Body_upload_files_api_upload_files_post",
+        "type": "object"
+      },
+      "ClassificationCandidate": {
+        "additionalProperties": true,
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "matched_alias_headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Alias Headers",
+            "type": "array"
+          },
+          "matched_id_headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Id Headers",
+            "type": "array"
+          },
+          "matched_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Required",
+            "type": "array"
+          },
+          "missing_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required",
+            "type": "array"
+          },
+          "raw_table": {
+            "title": "Raw Table",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "raw_table",
+          "domain",
+          "score",
+          "matched_id_headers",
+          "matched_required",
+          "matched_alias_headers",
+          "missing_required"
+        ],
+        "title": "ClassificationCandidate",
         "type": "object"
       },
       "ControlBlocker": {
@@ -959,6 +1056,11 @@
           "findings_by_tier": {
             "$ref": "#/components/schemas/DomainFindingsSummary"
           },
+          "has_money_fields": {
+            "default": false,
+            "title": "Has Money Fields",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1598,6 +1700,16 @@
             "title": "Reasoning",
             "type": "string"
           },
+          "source": {
+            "default": "ai",
+            "enum": [
+              "lexical",
+              "ai",
+              "fallback"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1731,6 +1843,28 @@
       "MappingRunEvent": {
         "additionalProperties": true,
         "properties": {
+          "ai_resolved_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Resolved Count"
+          },
+          "columns_sent_to_ai": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns Sent To Ai"
+          },
           "error_class": {
             "anyOf": [
               {
@@ -1779,6 +1913,17 @@
             "title": "Legacy Table",
             "type": "string"
           },
+          "lexical_resolved_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexical Resolved Count"
+          },
           "mode": {
             "title": "Mode",
             "type": "string"
@@ -1808,6 +1953,17 @@
           "revision_count": {
             "title": "Revision Count",
             "type": "integer"
+          },
+          "skipped_ai_call": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Ai Call"
           },
           "stop_reason": {
             "anyOf": [
@@ -2921,6 +3077,136 @@
         "title": "SignoffRequest",
         "type": "object"
       },
+      "SourceClassification": {
+        "additionalProperties": true,
+        "properties": {
+          "assigned_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Raw Table"
+          },
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClassificationCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "classification_id": {
+            "title": "Classification Id",
+            "type": "string"
+          },
+          "collision": {
+            "default": false,
+            "title": "Collision",
+            "type": "boolean"
+          },
+          "detected_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Domain"
+          },
+          "detected_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Raw Table"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "header_vocab",
+              "explicit_assignment",
+              "human_override"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "migration_id": {
+            "title": "Migration Id",
+            "type": "string"
+          },
+          "missing_required": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required",
+            "type": "array"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "staging_table": {
+            "title": "Staging Table",
+            "type": "string"
+          },
+          "suggested_raw_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Raw Table"
+          },
+          "verdict": {
+            "enum": [
+              "DETECTED",
+              "AMBIGUOUS",
+              "UNRECOGNIZED"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "classification_id",
+          "migration_id",
+          "file_name",
+          "staging_table",
+          "verdict",
+          "method",
+          "row_count"
+        ],
+        "title": "SourceClassification",
+        "type": "object"
+      },
       "StagedTableInfo": {
         "additionalProperties": true,
         "properties": {
@@ -3005,6 +3291,14 @@
       "UploadResponse": {
         "additionalProperties": true,
         "properties": {
+          "classifications": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceClassification"
+            },
+            "title": "Classifications",
+            "type": "array"
+          },
           "migration_id": {
             "title": "Migration Id",
             "type": "string"
@@ -3014,6 +3308,14 @@
               "$ref": "#/components/schemas/StagedTableInfo"
             },
             "title": "Tables",
+            "type": "array"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
             "type": "array"
           }
         },
@@ -4673,6 +4975,47 @@
         "summary": "Run Validation",
         "tags": [
           "Validation Engine"
+        ]
+      }
+    },
+    "/api/workspace/admin/purge": {
+      "post": {
+        "description": "Admin-only cleanup of idle workspaces or one workspace by ID without disclosing other IDs.",
+        "operationId": "admin_purge_workspaces_api_workspace_admin_purge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPurgeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPurgeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Purge Workspaces",
+        "tags": [
+          "Workspace"
         ]
       }
     },

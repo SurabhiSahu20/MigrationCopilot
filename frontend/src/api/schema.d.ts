@@ -531,6 +531,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspace/admin/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Purge Workspaces
+         * @description Admin-only cleanup of idle workspaces or one workspace by ID without disclosing other IDs.
+         */
+        post: operations["admin_purge_workspaces_api_workspace_admin_purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspace/{migration_id}/wipe": {
         parameters: {
             query?: never;
@@ -569,6 +589,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminPurgeRequest */
+        AdminPurgeRequest: {
+            /**
+             * Idle Only
+             * @default true
+             */
+            idle_only: boolean;
+            /** Migration Id */
+            migration_id?: string | null;
+        };
+        /** AdminPurgeResponse */
+        AdminPurgeResponse: {
+            /** Purged Count */
+            purged_count: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "purged";
+        };
         /** AutoAppliedRecord */
         AutoAppliedRecord: {
             /** Entity Table */
@@ -593,6 +633,25 @@ export interface components {
             files: string[];
             /** Migration Id */
             migration_id?: string | null;
+        };
+        /** ClassificationCandidate */
+        ClassificationCandidate: {
+            /** Domain */
+            domain: string;
+            /** Matched Alias Headers */
+            matched_alias_headers: string[];
+            /** Matched Id Headers */
+            matched_id_headers: string[];
+            /** Matched Required */
+            matched_required: string[];
+            /** Missing Required */
+            missing_required: string[];
+            /** Raw Table */
+            raw_table: string;
+            /** Score */
+            score: number;
+        } & {
+            [key: string]: unknown;
         };
         /** ControlBlocker */
         ControlBlocker: {
@@ -931,6 +990,11 @@ export interface components {
             /** Display Name */
             display_name: string;
             findings_by_tier: components["schemas"]["DomainFindingsSummary"];
+            /**
+             * Has Money Fields
+             * @default false
+             */
+            has_money_fields: boolean;
             /** Name */
             name: string;
             /** Pending Tier3 */
@@ -1175,6 +1239,12 @@ export interface components {
             proposal_id: string;
             /** Reasoning */
             reasoning: string;
+            /**
+             * Source
+             * @default ai
+             * @enum {string}
+             */
+            source: "lexical" | "ai" | "fallback";
             /** Status */
             status: string;
             /** Target Column */
@@ -1211,6 +1281,10 @@ export interface components {
         };
         /** MappingRunEvent */
         MappingRunEvent: {
+            /** Ai Resolved Count */
+            ai_resolved_count?: number | null;
+            /** Columns Sent To Ai */
+            columns_sent_to_ai?: number | null;
             /** Error Class */
             error_class: string | null;
             /** Fallback Reason */
@@ -1221,6 +1295,8 @@ export interface components {
             latency_ms: number | null;
             /** Legacy Table */
             legacy_table: string;
+            /** Lexical Resolved Count */
+            lexical_resolved_count?: number | null;
             /** Mode */
             mode: string;
             /** Output Tokens */
@@ -1229,6 +1305,8 @@ export interface components {
             request_hash: string | null;
             /** Revision Count */
             revision_count: number;
+            /** Skipped Ai Call */
+            skipped_ai_call?: boolean | null;
             /** Stop Reason */
             stop_reason: string | null;
             /** Turn */
@@ -1640,6 +1718,56 @@ export interface components {
             /** Controller Name */
             controller_name: string;
         };
+        /** SourceClassification */
+        SourceClassification: {
+            /** Assigned Raw Table */
+            assigned_raw_table?: string | null;
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: components["schemas"]["ClassificationCandidate"][];
+            /** Classification Id */
+            classification_id: string;
+            /**
+             * Collision
+             * @default false
+             */
+            collision: boolean;
+            /** Detected Domain */
+            detected_domain?: string | null;
+            /** Detected Raw Table */
+            detected_raw_table?: string | null;
+            /** File Name */
+            file_name: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "header_vocab" | "explicit_assignment" | "human_override";
+            /** Migration Id */
+            migration_id: string;
+            /**
+             * Missing Required
+             * @default []
+             */
+            missing_required: string[];
+            /** Row Count */
+            row_count: number;
+            /** Score */
+            score?: number | null;
+            /** Staging Table */
+            staging_table: string;
+            /** Suggested Raw Table */
+            suggested_raw_table?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "DETECTED" | "AMBIGUOUS" | "UNRECOGNIZED";
+        } & {
+            [key: string]: unknown;
+        };
         /** StagedTableInfo */
         StagedTableInfo: {
             /** Columns */
@@ -1672,10 +1800,20 @@ export interface components {
         };
         /** UploadResponse */
         UploadResponse: {
+            /**
+             * Classifications
+             * @default []
+             */
+            classifications: components["schemas"]["SourceClassification"][];
             /** Migration Id */
             migration_id: string;
             /** Tables */
             tables: components["schemas"]["StagedTableInfo"][];
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
         } & {
             [key: string]: unknown;
         };
@@ -2661,6 +2799,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_purge_workspaces_api_workspace_admin_purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPurgeResponse"];
                 };
             };
             /** @description Validation Error */

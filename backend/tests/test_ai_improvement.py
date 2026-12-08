@@ -139,7 +139,8 @@ async def test_historical_link_explanation_uses_the_failed_reference(workspace, 
 def test_labelled_dialect_can_materialize_protected_money(workspace, tmp_path, dialect):
     mid, conn = workspace
     truth = generate_dialect(tmp_path, dialect, 42)
-    ingest_synthetic_bundle(mid, tmp_path)
+    explicit = {f"{leg}.csv": leg.replace("legacy_", "raw_", 1) for leg in truth["ground_truth_mappings"]}
+    ingest_synthetic_bundle(mid, tmp_path, explicit_assignments=explicit)
     for legacy, fields in truth["ground_truth_mappings"].items():
         table = legacy.replace("legacy_", "raw_", 1)
         for index, (source, field) in enumerate(fields.items()):

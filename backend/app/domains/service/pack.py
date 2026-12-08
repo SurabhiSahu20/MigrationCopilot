@@ -185,7 +185,7 @@ SERVICE_PACK = DomainPack(
             display_order=60,
         ),
     ),
-    signoff_roles=("controller", "admin", "specialist"),
+    signoff_roles=("controller", "admin"),
     depth=MigrationDepth.HISTORY,
     vocab_path=Path(__file__).parent / "vocab.yaml",
     review_enricher=enrich_service_review,

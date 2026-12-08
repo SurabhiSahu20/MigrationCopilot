@@ -1,0 +1,13 @@
+# General header-token normalization rules for deterministic source classification.
+# Known limitation: GL exports with a single signed AMOUNT column instead of
+# separate debit (DR) and credit (CR) columns are not supported yet.
+noise_tokens:
+  - DMS
+  - EXPORT
+  - TBL
+  - FLD
+  - FIELD
+  - COL
+  - COLUMN
+  - CENTS
+strip_pure_numeric_position_tokens: true

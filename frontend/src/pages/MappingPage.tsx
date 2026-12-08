@@ -299,7 +299,23 @@ export const MappingPage: React.FC = () => {
                           <span className="text-[#4ADE80] font-semibold">{p.target_column}</span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <ConfidenceBadge confidence={p.confidence} reasoning={p.reasoning} />
+                          <div className="flex flex-col items-center gap-1">
+                            <ConfidenceBadge confidence={p.confidence} reasoning={p.reasoning} />
+                            {p.source && (
+                              <span
+                                data-testid={`source-badge-${p.proposal_id}`}
+                                className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
+                                  p.source === 'lexical'
+                                    ? 'border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#14B8A6]'
+                                    : p.source === 'ai'
+                                      ? 'border-[#6366F1]/40 bg-[#6366F1]/15 text-[#A5B4FC]'
+                                      : 'border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24]'
+                                }`}
+                              >
+                                {p.source}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-[#94A3B8] text-[11px] max-w-sm truncate" title={p.reasoning}>
                           {p.reasoning}

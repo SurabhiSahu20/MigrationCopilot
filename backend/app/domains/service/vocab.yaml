@@ -1,10 +1,10 @@
 sources:
   raw_repair_orders:
-    id_headers: [RONO, RONUM, RONUMBER, RO]
-    required_any: [STAT, STATUS, ROSTAT, OPNDT, OPENDATE, OPENDT]
+    id_headers: [RONO, RONUM, RONUMBER, RO, ROID]
+    required_any: [STAT, STATUS, ROSTAT, OPNDT, OPENDATE, OPENDT, ROOPENDATE]
   raw_ro_lines:
-    id_headers: [RONO, RONUM, RONUMBER, RO, RONUMFK]
-    required_any: [LNNO, LINE, SEQNO, LINENUMBER, OPCD, OPCODE, LINEUID]
+    id_headers: [RONO, RONUM, RONUMBER, RO, RONUMFK, ROID, LINEUID, ROLINEID]
+    required_any: [LNNO, LINE, SEQNO, LINENUMBER, OPCD, OPCODE, LINEUID, ROLINEID]
 
 aliases:
   legacy_customer_id: [cust no, cust ref, customer number, customer id]

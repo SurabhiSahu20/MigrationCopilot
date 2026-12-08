@@ -81,7 +81,8 @@ def test_inventory_generated_in_all_dialects(tmp_path, dialect):
         assert len(rows) == 140
         assert len(truth["ground_truth_mappings"]["legacy_inventory"]) == 11
 
-        ingest_synthetic_bundle(mid, str(tmp_path))
+        explicit = {f"{leg}.csv": leg.replace("legacy_", "raw_", 1) for leg in truth["ground_truth_mappings"]}
+        ingest_synthetic_bundle(mid, str(tmp_path), explicit_assignments=explicit)
         inv_col_cnt = conn.execute(
             "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'raw_inventory'"
         ).fetchone()[0]

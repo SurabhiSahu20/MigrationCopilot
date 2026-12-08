@@ -354,7 +354,9 @@ const DomainPackCard: React.FC<DomainPackCardProps> = ({ pack, signing, onSignof
           </button>
         ) : (
           <span className="text-[11px] text-[#94A3B8]">
-            Requires {pack.signoff_roles.join(', ')} to sign off
+            {pack.has_money_fields
+              ? 'Contains protected money fields — requires controller or admin sign-off.'
+              : `Requires ${pack.signoff_roles.join(', ')} to sign off`}
           </span>
         )}
       </footer>

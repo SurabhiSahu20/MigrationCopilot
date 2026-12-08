@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMigration } from '../components/Layout';
 import { uploadApi } from '../api/client';
@@ -32,14 +32,32 @@ export const UploadPage: React.FC = () => {
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncNotice = () => {
+      const notice = sessionStorage.getItem('workspace_expired_notice');
+      if (notice) {
+        setExpiredNotice(notice);
+        sessionStorage.removeItem('workspace_expired_notice');
+      }
+    };
+    syncNotice();
+    window.addEventListener('migration:workspace-expired', syncNotice);
+    return () => window.removeEventListener('migration:workspace-expired', syncNotice);
+  }, []);
 
   const handleLoadSynthetic = async () => {
     setLoading(true);
     setError(null);
+    setWarnings([]);
+    setExpiredNotice(null);
     try {
       const res = await uploadApi.loadSynthetic();
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Failed to load synthetic legacy DMS bundle');
@@ -52,6 +70,8 @@ export const UploadPage: React.FC = () => {
     if (!files.length) return;
     setLoading(true);
     setError(null);
+    setWarnings([]);
+    setExpiredNotice(null);
     try {
       const formData = new FormData();
       files.forEach(({file, table}) => {
@@ -62,6 +82,7 @@ export const UploadPage: React.FC = () => {
       setFiles([]);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
+      setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
       setError(err.message || 'Upload failed');
@@ -85,10 +106,28 @@ export const UploadPage: React.FC = () => {
         </p>
       </div>
 
+      {expiredNotice && (
+        <div role="alert" className="p-3 bg-[#F59E0B]/15 border border-[#F59E0B]/40 rounded text-xs text-[#FBBF24] flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{expiredNotice}</span>
+        </div>
+      )}
+
       {error && (
         <div className="p-3 bg-[#EF4444]/15 border border-[#EF4444]/40 rounded text-xs text-[#F87171] flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div role="status" className="p-3 bg-[#F59E0B]/15 border border-[#F59E0B]/40 rounded text-xs text-[#FBBF24] space-y-1">
+          <div className="font-semibold">File Normalization Warnings</div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {warnings.map((warning, idx) => (
+              <li key={idx}>{warning}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -123,7 +162,7 @@ export const UploadPage: React.FC = () => {
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
           <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Choose up to seven CSV or XLSX files. Each file can contain up to 25,000 rows and 128 columns.
+            Choose up to seven CSV or XLSX files. Each file can contain up to 100,000 rows, 3,000,000 cells, and 128 columns.
           </p>
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
             <span>Choose files</span>

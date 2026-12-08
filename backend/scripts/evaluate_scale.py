@@ -2,9 +2,10 @@
 
 import argparse
 import asyncio
+import ctypes
+from ctypes import wintypes
 import json
 from random import Random
-import resource
 import sys
 from time import perf_counter
 
@@ -96,10 +97,38 @@ async def run(count):
         start = perf_counter()
         action(conn, mid)
         timings[label] = perf_counter() - start
-    peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak_rss = _peak_rss_bytes()
     return {"staged_rows": count, "mode": "legacy_fixture_lookup", "seconds_by_stage": timings,
-            "peak_rss_bytes": peak_rss if sys.platform == "darwin" else peak_rss * 1024,
+            "peak_rss_bytes": peak_rss,
             "provider_usd": "0.00", "workflow": workflow_metrics(conn, mid)}
+
+
+def _peak_rss_bytes() -> int:
+    if sys.platform == "win32":
+        class _MemCounters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+        counters = _MemCounters()
+        counters.cb = ctypes.sizeof(counters)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MemCounters), wintypes.DWORD]
+        k32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+        k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+        return int(counters.PeakWorkingSetSize)
+    import resource
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss if sys.platform == "darwin" else rss * 1024
 
 
 if __name__ == "__main__":

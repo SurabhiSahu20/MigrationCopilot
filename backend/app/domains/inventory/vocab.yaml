@@ -1,7 +1,7 @@
 sources:
   raw_inventory:
     id_headers: [STKNO, STOCKNO, STOCKNUMBER, STOCKNUM, STKNUM]
-    required_any: [VIN, VIN17, VINNUMBER, VHID17, COSTAMT, VEHICLECOST, ACQDT, ACQUIREDDATE, STATCD, FPBAL]
+    required_any: [VIN, VIN17, VINNUMBER, VHID17, COSTAMT, VEHICLECOST, ACQDT, ACQUIREDDATE, STATCD, FPBAL, FLOORPLANBALANCE]
 
 aliases:
   stock_number: [stk no, stock no, stock num, stk num]

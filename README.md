@@ -34,7 +34,7 @@ Set `AUTH_USERS_FILE` to the absolute path of the mode-0600 file. Use separate a
 
 ### Deployment configuration
 
-Use HTTPS, `APP_ENV=production`, `DEMO_MODE=false`, and the exact HTTPS `FRONTEND_ORIGIN`. Serve the UI and API on the same site for the strict session cookie. Production cookies are Secure and HttpOnly, expire after 30 minutes by default, and are revoked on logout. Mutating requests and downloads require the session’s CSRF header. Configure the reverse proxy to trust only its own forwarded headers and enforce a 16 MiB request-body cap. Use one backend worker per instance because sessions, rate limits, and workspaces are in memory.
+Use HTTPS, `APP_ENV=production`, `DEMO_MODE=false`, and the exact HTTPS `FRONTEND_ORIGIN`. Serve the UI and API on the same site for the strict session cookie. Production cookies are Secure and HttpOnly, expire after 30 minutes by default, and are revoked on logout. Mutating requests and downloads require the session’s CSRF header. Configure the reverse proxy to trust only its own forwarded headers and enforce a 64 MiB request-body cap. Use one backend worker per instance because sessions, rate limits, and workspaces are in memory.
 
 ### Environment
 
@@ -45,7 +45,8 @@ The launcher uses [.env.example](.env.example) to initialize backend settings. S
 | `APP_ENV`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` | Runtime environment, allowed frontend origin, and API base URL |
 | `AI_MODE`, `AI_PROVIDER`, `MAX_AI_RETRIES` | Select `cached`, `fuzzy`, `recorded`, or `live` mapping and the live provider. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Set credentials and model for the selected provider using the ignored local `.env`. |
-| `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT`, `AI_ADJUDICATION_ENABLED`, `AI_ADJUDICATION_LIMIT`, `AI_REVIEW_ASSIST_ENABLED` | Exact synthetic replay, mapping ablation, and opt-in reviewer features. |
+| `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT`, `LEXICAL_CONFIDENT_THRESHOLD`, `AI_ADJUDICATION_ENABLED`, `AI_ADJUDICATION_LIMIT`, `AI_REVIEW_ASSIST_ENABLED` | Exact synthetic replay, mapping variant (`S1`–`S4`, default `S3`; threshold `0.85` for `S4`), and opt-in reviewer features. |
+| `WORKSPACE_IDLE_TTL_SECONDS`, `MAX_WORKSPACES_PER_USER`, `MAX_ACTIVE_WORKSPACES`, `WORKSPACE_SWEEP_INTERVAL_SECONDS`, `DUCKDB_MEMORY_LIMIT` | Per-user/global active workspace quotas (default 3/user, 12 global), idle expiry sweep (default 7200 s TTL / 60 s sweep), and per-workspace DuckDB memory limit (default `384MB`). |
 | `SESSION_SECRET_KEY`, `AUTH_USERS_FILE`, `DEMO_MODE`, `DEMO_*_PASSWORD` | Private session key, provisioned accounts, and unique local demo passwords. |
 | `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY` | Private Ed25519 seed, trusted public verification key, and separate private Fernet storage key. |
 | `AI_MAX_CALLS_PER_MIGRATION`, `AI_MAX_RESERVED_TOKENS`, `AI_MAX_ESTIMATED_USD` | AI admission limits. Set both model token rates for an estimated dollar cap. An invoice ceiling must be enforced by the provider. |
@@ -95,9 +96,13 @@ venv/bin/python backend/scripts/verify_report.py /path/to/migration_package.zip
 
 Ed25519 authenticates the exact CSV bytes and canonical report sections. A separate Ed25519 signature binds the PDF to that manifest. The exporter neutralizes spreadsheet formula prefixes in text cells and preserves signed decimal money values.
 
-### Custom uploads
+### Custom uploads and workspace lifecycle
 
-Upload up to seven CSV or XLSX files per batch. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
+Upload up to seven CSV or XLSX files per batch. CSV ingestion tries UTF-8 BOM (`utf-8-sig`), Windows-1252 (`cp1252`), and `latin-1` in order, auto-detects comma, semicolon, pipe, or tab delimiters on a 64 KiB prefix (rejecting fixed-width files), skips blank lines, pads short rows, trims trailing empty delimiter columns, rejects long non-empty extra columns with up to the first five line numbers, and returns normalization warnings. Limits are 32 MiB per file, 64 MiB per request, 100,000 rows, 3,000,000 cells per file, and 128 columns. An XLSX must contain one worksheet and passes scaled archive bounds (128 MiB total uncompressed, 32 MiB per entry, and 100× compression-ratio zip-bomb check). Missing required fields or unapproved money mappings block release, and domains carrying protected money fields require controller or admin sign-off.
+
+Active workspaces are bounded per user (`MAX_WORKSPACES_PER_USER=3`) and globally (`MAX_ACTIVE_WORKSPACES=12`), expire automatically after idle inactivity (`WORKSPACE_IDLE_TTL_SECONDS=7200`) without deleting encrypted exports, and can be purged by an admin via `POST /api/workspace/admin/purge`.
+
+Measured 100k-row API pipeline (100,000 customers + 100,000 repair orders through `/api/upload/files`, cached mapping, validation, dedup, routing, and reconciliation preview at the smallest passing `DUCKDB_MEMORY_LIMIT=384MB` on Windows): `678.85 s` total wall time (upload `1.61 s`, mapping+confirm `1.15 s`, validation `264.23 s`, dedup `5.56 s`, routing `383.47 s`, reconciliation preview `22.62 s` under a 200k-finding stress load) and `1,123.62 MiB` peak RSS (`< 1.5 GiB`). Two concurrent 100k-row uploads completed in `3.12 s` wall time with `563.70 MiB` peak RSS.
 
 ### Synthetic evaluation
 

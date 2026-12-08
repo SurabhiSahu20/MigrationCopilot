@@ -36,8 +36,9 @@ function makeCard(overrides: Partial<DomainStatusCard>): DomainStatusCard {
     depth: 'snapshot',
     depends_on: [],
     active: true,
-    signoff_roles: ['controller', 'admin', 'specialist'],
+    signoff_roles: ['controller', 'admin'],
     can_user_sign: true,
+    has_money_fields: true,
     rows_loaded: 120,
     record_counts: {
       sources: { raw_customers_sales: 120 },
@@ -68,21 +69,22 @@ function makeCard(overrides: Partial<DomainStatusCard>): DomainStatusCard {
 }
 
 function makeOverview(role: RoleType, coreSigned = false): DomainsOverviewResponse {
-  const canSpecSign = role !== 'viewer';
-  const canAcctSign = role === 'controller' || role === 'admin';
+  const canMoneySign = role === 'controller' || role === 'admin';
+  const canNonMoneySign = role !== 'viewer';
   return {
     migration_id: 'MIG-TEST-1',
     domains: [
       makeCard({
         name: 'core',
         display_name: 'Core Master Data',
-        can_user_sign: canSpecSign,
+        can_user_sign: canMoneySign,
+        has_money_fields: true,
         signed: coreSigned,
         signoff: coreSigned
           ? {
               domain: 'core',
-              signed_by_user: 'alex_specialist',
-              signed_by_role: 'specialist',
+              signed_by_user: 'sarah_controller',
+              signed_by_role: 'controller',
               domain_manifest_sha256: 'abc123def4567890',
               signed_at_utc: '2026-12-08T01:00:00+00:00',
             }
@@ -99,7 +101,8 @@ function makeOverview(role: RoleType, coreSigned = false): DomainsOverviewRespon
           total_source_rows: 140,
           total_target_rows: 140,
         },
-        can_user_sign: canSpecSign,
+        can_user_sign: canMoneySign,
+        has_money_fields: true,
       }),
       makeCard({
         name: 'service',
@@ -113,14 +116,17 @@ function makeOverview(role: RoleType, coreSigned = false): DomainsOverviewRespon
           total_source_rows: 200,
           total_target_rows: 200,
         },
-        can_user_sign: canSpecSign,
+        signoff_roles: ['controller', 'admin', 'specialist'],
+        can_user_sign: canNonMoneySign,
+        has_money_fields: false,
       }),
       makeCard({
         name: 'accounting',
         display_name: 'Accounting & General Ledger',
         depth: 'history',
         signoff_roles: ['controller', 'admin'],
-        can_user_sign: canAcctSign,
+        can_user_sign: canMoneySign,
+        has_money_fields: true,
         rows_loaded: 85,
         record_counts: {
           sources: { raw_gl_journals: 85 },
@@ -186,15 +192,16 @@ describe('DomainsPage', () => {
     expect(xdLink).toHaveAttribute('href', '/validation?domain=cross_domain');
   });
 
-  it('gates sign-off buttons by allowed pack roles', async () => {
+  it('gates sign-off buttons by allowed pack roles and explains money-domain restriction', async () => {
     mockUseAuth.mockReturnValue({ user: { role: 'specialist', display_name: 'Alex', username: 'alex' } });
     mockListDomains.mockResolvedValue(makeOverview('specialist'));
 
     render(renderPage());
 
-    expect(await screen.findByRole('button', { name: /sign off core master data/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /sign off service operations/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sign off core master data/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /sign off accounting & general ledger/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/requires controller, admin to sign off/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/contains protected money fields/i).length).toBeGreaterThanOrEqual(3);
 
     cleanup();
     mockUseAuth.mockReturnValue({ user: { role: 'viewer', display_name: 'Dave', username: 'dave' } });
@@ -205,17 +212,17 @@ describe('DomainsPage', () => {
     expect(screen.queryByRole('button', { name: /sign off/i })).not.toBeInTheDocument();
   });
 
-  it('signs off a domain when an allowed user clicks Sign off and reloads state', async () => {
-    mockUseAuth.mockReturnValue({ user: { role: 'specialist', display_name: 'Alex', username: 'alex' } });
+  it('signs off a money domain as controller when allowed and reloads state', async () => {
+    mockUseAuth.mockReturnValue({ user: { role: 'controller', display_name: 'Sarah', username: 'sarah' } });
     mockListDomains
-      .mockResolvedValueOnce(makeOverview('specialist', false))
-      .mockResolvedValueOnce(makeOverview('specialist', true));
+      .mockResolvedValueOnce(makeOverview('controller', false))
+      .mockResolvedValueOnce(makeOverview('controller', true));
     mockSignoffDomain.mockResolvedValue({
       migration_id: 'MIG-TEST-1',
       domain: 'core',
       display_name: 'Core Master Data',
-      signed_by_user: 'alex_specialist',
-      signed_by_role: 'specialist',
+      signed_by_user: 'sarah_controller',
+      signed_by_role: 'controller',
       domain_manifest_sha256: 'abc123def4567890',
       signed_at_utc: '2026-12-08T01:00:00+00:00',
       superseded: false,
@@ -229,7 +236,7 @@ describe('DomainsPage', () => {
     await waitFor(() => {
       expect(mockSignoffDomain).toHaveBeenCalledWith('MIG-TEST-1', 'core');
     });
-    expect(await screen.findByText(/signed by alex_specialist \(specialist\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/signed by sarah_controller \(controller\)/i)).toBeInTheDocument();
     expect(mockRefreshStatus).toHaveBeenCalled();
   });
 });

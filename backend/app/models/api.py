@@ -35,9 +35,39 @@ class StagedTableInfo(APIResponse):
     columns: list[str]
 
 
+class ClassificationCandidate(APIResponse):
+    raw_table: str
+    domain: str
+    score: float
+    matched_id_headers: list[str]
+    matched_required: list[str]
+    matched_alias_headers: list[str]
+    missing_required: list[str]
+
+
+class SourceClassification(APIResponse):
+    classification_id: str
+    migration_id: str
+    file_name: str
+    staging_table: str
+    detected_raw_table: str | None = None
+    detected_domain: str | None = None
+    score: float | None = None
+    verdict: Literal["DETECTED", "AMBIGUOUS", "UNRECOGNIZED"]
+    candidates: list[ClassificationCandidate] = []
+    suggested_raw_table: str | None = None
+    missing_required: list[str] = []
+    collision: bool = False
+    assigned_raw_table: str | None = None
+    method: Literal["header_vocab", "explicit_assignment", "human_override"]
+    row_count: int
+
+
 class UploadResponse(APIResponse):
     migration_id: str
     tables: list[StagedTableInfo]
+    warnings: list[str] = []
+    classifications: list[SourceClassification] = []
 
 
 class OutboundMappingRequest(APIResponse):
@@ -58,6 +88,10 @@ class MappingRunEvent(APIResponse):
     stop_reason: str | None
     fallback_reason: str | None
     error_class: str | None
+    lexical_resolved_count: int | None = None
+    ai_resolved_count: int | None = None
+    columns_sent_to_ai: int | None = None
+    skipped_ai_call: bool | None = None
 
 
 class ProfileResponse(APIResponse):
@@ -80,6 +114,7 @@ class MappingProposal(APIResponse):
     confidence: float
     reasoning: str
     transform_hint: str
+    source: Literal["lexical", "ai", "fallback"] = "ai"
     status: str
 
 
@@ -336,6 +371,7 @@ class DomainStatusCard(APIResponse):
     active: bool
     signoff_roles: list[str]
     can_user_sign: bool
+    has_money_fields: bool = False
     rows_loaded: int
     record_counts: DomainRecordCounts
     findings_by_tier: DomainFindingsSummary

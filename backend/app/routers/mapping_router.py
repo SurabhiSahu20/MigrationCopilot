@@ -8,7 +8,7 @@ from app.models.api import MappingResponse, StatusResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
-from app.services.materializer import projected_field
+from app.services.materializer import get_money_fields, projected_field
 
 router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
 
@@ -47,7 +47,7 @@ async def get_mappings(
     """Retrieve mapping proposals and quarantined columns for the active migration."""
     conn = active_workspace(migration_id)
     
-    prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, status FROM mapping_proposals WHERE migration_id = ?"
+    prop_query = "SELECT proposal_id, legacy_table, legacy_column, target_table, target_column, confidence, reasoning, transform_hint, COALESCE(source, 'ai'), status FROM mapping_proposals WHERE migration_id = ?"
     params = [migration_id]
     if table:
         prop_query += " AND legacy_table = ?"
@@ -65,7 +65,8 @@ async def get_mappings(
             "confidence": float(r[5]),
             "reasoning": r[6],
             "transform_hint": r[7],
-            "status": r[8]
+            "source": r[8],
+            "status": r[9]
         })
         
     quar_query = "SELECT quarantine_id, legacy_table, legacy_column, reason, sample_pattern, null_rate, resolution_status, resolved_target FROM quarantined_columns WHERE migration_id = ?"
@@ -165,12 +166,15 @@ async def confirm_all_high_confidence(
     """One-click approval of all proposals with confidence >= 0.85."""
     conn = active_workspace(migration_id)
     require_writable_workspace(conn, migration_id)
-    changed = conn.execute("""
+    money_fields = sorted(get_money_fields())
+    placeholders = ", ".join("?" for _ in money_fields)
+    money_clause = f"AND NOT (COALESCE(source, 'ai') = 'ai' AND target_column IN ({placeholders}))" if money_fields else ""
+    changed = conn.execute(f"""
         UPDATE mapping_proposals
         SET status = 'confirmed'
-        WHERE migration_id = ? AND confidence >= 0.85 AND status <> 'confirmed'
+        WHERE migration_id = ? AND confidence >= 0.85 AND status <> 'confirmed' {money_clause}
         RETURNING proposal_id
-    """, [migration_id]).fetchall()
+    """, [migration_id, *money_fields]).fetchall()
     if changed:
         invalidate_downstream(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}

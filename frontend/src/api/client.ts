@@ -63,6 +63,12 @@ export async function apiRequest<T>(
     }
     const error = new Error(errorDetail);
     (error as any).status = res.status;
+    if (res.status === 404 && typeof window !== 'undefined') {
+      const activeMigration = window.localStorage.getItem('active_migration_id');
+      if (activeMigration && endpoint.includes(activeMigration)) {
+        window.dispatchEvent(new CustomEvent('migration:workspace-expired', { detail: { migrationId: activeMigration } }));
+      }
+    }
     throw error;
   }
 

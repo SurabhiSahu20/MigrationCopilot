@@ -19,6 +19,11 @@ from app.services.workspace import require_writable_workspace
 DOMAIN_MANIFEST_KEYS = ("control_totals", "record_counts", "findings_summary", "decisions")
 
 
+def pack_has_money_fields(pack: Any) -> bool:
+    """Return True if any target table in the domain pack defines an is_money field."""
+    return any(f.is_money for target in pack.targets for f in target.fields)
+
+
 def canonical_json(value: Any) -> bytes:
     """Serialize any JSON-compatible value canonically for SHA-256 hashing."""
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
@@ -263,6 +268,7 @@ def get_domains_overview(conn: Any, migration_id: str, user_role: str) -> dict[s
                 "active": is_active,
                 "signoff_roles": list(pack.signoff_roles),
                 "can_user_sign": user_role in pack.signoff_roles,
+                "has_money_fields": pack_has_money_fields(pack),
                 "rows_loaded": rows_loaded,
                 "record_counts": rc,
                 "findings_by_tier": fs,
@@ -304,6 +310,11 @@ def sign_domain(conn: Any, migration_id: str, domain: str, user: User) -> dict[s
         raise HTTPException(404, f"Unknown domain pack: {domain}") from error
 
     if user.role not in pack.signoff_roles:
+        if pack_has_money_fields(pack):
+            raise HTTPException(
+                403,
+                f"Role '{user.role}' cannot sign off domain '{pack.name}': contains protected money fields and requires {', '.join(pack.signoff_roles)} sign-off.",
+            )
         raise HTTPException(
             403,
             f"Role '{user.role}' cannot sign off domain '{pack.name}' (requires {', '.join(pack.signoff_roles)}).",

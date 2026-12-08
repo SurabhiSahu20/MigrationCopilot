@@ -61,7 +61,9 @@ async def get_profile(
         "outbound_requests": outbound,
         "mapping_runs": records(conn, """
             SELECT legacy_table, mode, turn, revision_count, request_hash, input_tokens, output_tokens,
-                latency_ms, stop_reason, fallback_reason, error_class FROM mapping_runs
+                latency_ms, stop_reason, fallback_reason, error_class,
+                lexical_resolved_count, ai_resolved_count, columns_sent_to_ai, skipped_ai_call
+            FROM mapping_runs
             WHERE migration_id = ? ORDER BY legacy_table, turn, request_hash NULLS LAST
         """, [migration_id]),
         "tables": table_profiles,

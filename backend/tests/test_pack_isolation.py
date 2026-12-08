@@ -19,7 +19,7 @@ from app.services.masking import collect_raw_pii_set
 from app.services.reconciliation import reconcile
 from app.services.router import build_three_tier_review_queue
 from app.services.rule_engine import run_deterministic_rules
-from app.services.upload_classification import classify_headers
+from app.services.upload_classification import classify_columns
 from app.synthetic.generator import generate_valid_vin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -102,7 +102,9 @@ def test_inventory_pack_rules_status_and_non_gated_asking_price():
             "STK_NO", "VIN_17", "N_U", "STAT_CD", "ACQ_DT", "SOLD_DT",
             "ODOM", "COST_AMT", "LIST_PR", "FP_LNDR", "FP_BAL",
         ]
-        assert classify_headers(columns) == ["raw_inventory"]
+        out = classify_columns(columns)
+        assert out.verdict == "DETECTED"
+        assert out.detected_raw_table == "raw_inventory"
 
         rows = [
             # Clean IN_RECON

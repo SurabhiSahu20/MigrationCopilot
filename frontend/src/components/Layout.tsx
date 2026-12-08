@@ -50,6 +50,7 @@ export const Layout: React.FC = () => {
 
   const setActiveMigration = (id: string) => {
     localStorage.setItem('active_migration_id', id);
+    sessionStorage.removeItem('workspace_expired_notice');
     setStatus(null);
     setStatusError(false);
     setMigrationId(id);
@@ -61,6 +62,15 @@ export const Layout: React.FC = () => {
     setMigrationId(null);
     setStatus(null);
   };
+
+  const handleWorkspaceExpired = useCallback(() => {
+    localStorage.removeItem('active_migration_id');
+    sessionStorage.setItem('workspace_expired_notice', 'This workspace expired after inactivity. Start a new migration.');
+    setStatus(null);
+    setStatusError(false);
+    setMigrationId(null);
+    navigate('/upload', { replace: true });
+  }, [navigate]);
 
   const refreshStatus = useCallback(async () => {
     const request = ++statusRequest.current;
@@ -76,13 +86,18 @@ export const Layout: React.FC = () => {
       if (request !== statusRequest.current) return;
       setStatus(null);
       if ((error as { status?: number }).status === 404) {
-        localStorage.removeItem('active_migration_id');
-        setMigrationId(null);
+        handleWorkspaceExpired();
       } else {
         setStatusError(true);
       }
     }
-  }, [migrationId]);
+  }, [migrationId, handleWorkspaceExpired]);
+
+  useEffect(() => {
+    const onExpired = () => handleWorkspaceExpired();
+    window.addEventListener('migration:workspace-expired', onExpired);
+    return () => window.removeEventListener('migration:workspace-expired', onExpired);
+  }, [handleWorkspaceExpired]);
 
   useEffect(() => {
     void refreshStatus();
