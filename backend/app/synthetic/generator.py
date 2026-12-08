@@ -88,6 +88,19 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
                 "ODO_LAST": "current_odometer",
                 "OWNER_REF_ID": "unified_customer_id"
             },
+            "legacy_inventory": {
+                "STK_NO": "stock_number",
+                "VIN_17": "vin",
+                "N_U": "new_used",
+                "STAT_CD": "status",
+                "ACQ_DT": "acquired_date",
+                "SOLD_DT": "sold_date",
+                "ODOM": "mileage",
+                "COST_AMT": "vehicle_cost",
+                "LIST_PR": "asking_price",
+                "FP_LNDR": "floor_plan_lender",
+                "FP_BAL": "floor_plan_balance"
+            },
             "legacy_repair_orders": {
                 "RO_NUM": "ro_id",
                 "CUST_REF": "legacy_customer_id",
@@ -131,6 +144,17 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
             "unbalanced_gl_journals": [],
             "orphaned_open_ros": [],
             "non_iso_dates": [],
+            "inventory_duplicate_stocks": [],
+            "inventory_invalid_vins": [],
+            "inventory_unmapped_statuses": [],
+            "inventory_negative_costs": [],
+            "inventory_floor_plan_over_cost": [],
+            "inventory_missing_sold_dates": [],
+            "xd_missing_master_vins": [],
+            "xd_inventory_gl_mismatches": [],
+            "xd_floor_plan_gl_mismatches": [],
+            "xd_customer_owned_available": [],
+            "xd_hard_negatives": [],
             "quarantined_columns": ["LEGACY_FLAG_X", "OLD_BAY_NOTE_99"]
         }
     }
@@ -583,6 +607,17 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
             "MEMO_TXT": f"Parts revenue {jrnl_id}"
         })
 
+    inventory = _append_inventory_dataset(
+        random.Random(seed + 700),
+        vehicles,
+        repair_orders,
+        ro_lines,
+        gl_journals,
+        manifest,
+        line_uid_counter,
+        makes_models,
+    )
+
     # Write files to CSV
     def write_csv(filename: str, rows: List[Dict[str, Any]], fieldnames: List[str]):
         path = os.path.join(output_dir, filename)
@@ -609,6 +644,9 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
     write_csv("legacy_vehicles.csv", vehicles, [
         "_raw_row_num", "VH_ID_17", "MOD_YR", "VEH_MK", "VEH_MDL", "TRIM_CD", "ODO_LAST", "OWNER_REF_ID"
     ])
+    write_csv("legacy_inventory.csv", inventory, [
+        "_raw_row_num", "STK_NO", "VIN_17", "N_U", "STAT_CD", "ACQ_DT", "SOLD_DT", "ODOM", "COST_AMT", "LIST_PR", "FP_LNDR", "FP_BAL"
+    ])
     write_csv("legacy_repair_orders.csv", repair_orders, [
         "_raw_row_num", "RO_NUM", "CUST_REF", "VIN_REF", "RO_STAT", "OPEN_DT", "CLOSE_DT", "ODO_IN", "RO_AMT_TOT", "BAL_OWED", "OLD_BAY_NOTE_99"
     ])
@@ -619,12 +657,241 @@ def generate_synthetic_bundle(output_dir: str = "./synthetic_exports", seed: int
         "_raw_row_num", "JRNL_ID", "LN_ID", "POST_DT", "ACCT_NO", "ACCT_DESC", "DR_AMT", "CR_AMT", "MEMO_TXT"
     ])
 
+    manifest["total_records"] = sum(t["row_count"] for t in manifest["tables"].values())
+
     # Save Ground Truth Manifest
     manifest_path = os.path.join(output_dir, "ground_truth_manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     return manifest
+
+
+def _add_inventory_vehicle(
+    vehicles: List[Dict[str, Any]],
+    inv_rng: random.Random,
+    makes_models: List[tuple[str, str]],
+    vin: str,
+    odometer: int,
+    owner_ref: str = "",
+) -> None:
+    make, model = inv_rng.choice(makes_models)
+    vehicles.append({
+        "_raw_row_num": len(vehicles) + 1,
+        "VH_ID_17": vin,
+        "MOD_YR": str(inv_rng.randint(2018, 2025)),
+        "VEH_MK": make,
+        "VEH_MDL": model,
+        "TRIM_CD": inv_rng.choice(["LX", "EX", "XLE", "LIMITED"]),
+        "ODO_LAST": str(odometer),
+        "OWNER_REF_ID": owner_ref,
+    })
+
+
+def _add_inventory_ro(
+    repair_orders: List[Dict[str, Any]],
+    ro_lines: List[Dict[str, Any]],
+    line_uid_counter: int,
+    ro_num: str,
+    cust_ref: str,
+    vin: str,
+    open_dt: str,
+    close_dt: str,
+    odo_in: int,
+    amount: str,
+) -> int:
+    ro_lines.append({
+        "_raw_row_num": len(ro_lines) + 1,
+        "LINE_UID": f"L-{line_uid_counter:05d}",
+        "RO_NUM_FK": ro_num,
+        "SEQ_NO": "1",
+        "OP_CD": "SVC-101",
+        "JOB_DESC": "Pre-delivery / inspection service",
+        "LBR_AMT": amount,
+        "PRT_AMT": "0.00",
+        "LN_TOT_AMT": amount,
+    })
+    repair_orders.append({
+        "_raw_row_num": len(repair_orders) + 1,
+        "RO_NUM": ro_num,
+        "CUST_REF": cust_ref,
+        "VIN_REF": vin,
+        "RO_STAT": "CLOSED",
+        "OPEN_DT": open_dt,
+        "CLOSE_DT": close_dt,
+        "ODO_IN": str(odo_in),
+        "RO_AMT_TOT": amount,
+        "BAL_OWED": "0.00",
+        "OLD_BAY_NOTE_99": "Inventory linked service order",
+    })
+    return line_uid_counter + 1
+
+
+def _append_inventory_gl_journals(
+    inventory: List[Dict[str, Any]],
+    gl_journals: List[Dict[str, Any]],
+    manifest: Dict[str, Any],
+) -> None:
+    from app.domains.inventory.rules import canonicalize_status, load_status_config
+
+    _, status_map = load_status_config()
+    by_stock: Dict[str, Dict[str, Any]] = {row["STK_NO"]: row for row in inventory}
+    new_cost = used_cost = fp_total = Decimal("0.00")
+    for row in by_stock.values():
+        canon = canonicalize_status(row["STAT_CD"], status_map) or row["STAT_CD"]
+        cost = Decimal(row["COST_AMT"])
+        fp_total += Decimal(row["FP_BAL"])
+        if canon not in {"SOLD", "WHOLESALED"}:
+            if row["N_U"] in {"NEW", "DEMO"}:
+                new_cost += cost
+            elif row["N_U"] in {"USED", "CPO"}:
+                used_cost += cost
+
+    entries = [
+        ("JRNL-INV-NEW", "2024-06-30", "1210", "New Vehicle Inventory", new_cost - Decimal("1250.00"), "1010", "Cash on Hand", "New inventory balance adjustment"),
+        ("JRNL-INV-USED", "2024-06-30", "1220", "Used Vehicle Inventory", used_cost - Decimal("0.01"), "1010", "Cash on Hand", "Used inventory $0.01 near-miss balance"),
+        ("JRNL-INV-FP", "2024-06-30", "1010", "Cash on Hand", fp_total - Decimal("500.00"), "2100", "Floor Plan Payable", "Floor plan payable reconciliation"),
+    ]
+    for jrnl_id, post_dt, dr_acct, dr_desc, amount, cr_acct, cr_desc, memo in entries:
+        for is_dr, acct, desc, dr, cr in ((True, dr_acct, dr_desc, amount, Decimal("0.00")), (False, cr_acct, cr_desc, Decimal("0.00"), amount)):
+            gl_journals.append({
+                "_raw_row_num": len(gl_journals) + 1,
+                "JRNL_ID": jrnl_id,
+                "LN_ID": f"GL-{len(gl_journals)+1:04d}",
+                "POST_DT": post_dt,
+                "ACCT_NO": acct,
+                "ACCT_DESC": desc,
+                "DR_AMT": f"{dr:.2f}" if is_dr else "0.00",
+                "CR_AMT": f"{cr:.2f}" if not is_dr else "0.00",
+                "MEMO_TXT": memo,
+            })
+
+    manifest["injected_flaws"]["xd_inventory_gl_mismatches"].extend([
+        {"record_ref": "INV_GL_NEW", "diff": "1250.00"},
+        {"record_ref": "INV_GL_USED", "diff": "0.01"},
+    ])
+    manifest["injected_flaws"]["xd_floor_plan_gl_mismatches"].append({"record_ref": "INV_GL_FLOOR_PLAN", "diff": "500.00"})
+
+
+def _append_inventory_dataset(
+    inv_rng: random.Random,
+    vehicles: List[Dict[str, Any]],
+    repair_orders: List[Dict[str, Any]],
+    ro_lines: List[Dict[str, Any]],
+    gl_journals: List[Dict[str, Any]],
+    manifest: Dict[str, Any],
+    line_uid_counter: int,
+    makes_models: List[tuple[str, str]],
+) -> List[Dict[str, Any]]:
+    inventory: List[Dict[str, Any]] = []
+    flaws = manifest["injected_flaws"]
+
+    def push_row(stock: str, vin: str, n_u: str, stat: str, acq_dt: str, sold_dt: str, odom: int, cost: str, price: str, lender: str, fp_bal: str) -> None:
+        inventory.append({
+            "_raw_row_num": len(inventory) + 1,
+            "STK_NO": stock,
+            "VIN_17": vin,
+            "N_U": n_u,
+            "STAT_CD": stat,
+            "ACQ_DT": acq_dt,
+            "SOLD_DT": sold_dt,
+            "ODOM": str(odom),
+            "COST_AMT": cost,
+            "LIST_PR": price,
+            "FP_LNDR": lender,
+            "FP_BAL": fp_bal,
+        })
+
+    # 1. Duplicate stock number STK-2001 (2 identical rows -> 1 INV_001)
+    dup_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, dup_vin, 15)
+    for _ in range(2):
+        push_row("STK-2001", dup_vin, "NEW", "AVL", "2024-06-01", "", 15, "32000.00", "36900.00", "Ally Financial", "28000.00")
+    flaws["inventory_duplicate_stocks"].append({"stock_number": "STK-2001"})
+
+    # 2. 3 invalid VINs (reuse existing invalid VINs from vehicles so vehicles stays at 8 RULE_VIN_001 & XD_001 stays clean)
+    for idx, v_idx in enumerate((0, 4, 6)):
+        stk = f"STK-200{2 + idx}"
+        push_row(stk, vehicles[v_idx]["VH_ID_17"], "USED", "HLD", "2025-11-01", "", 22000, "18500.00", "21995.00", "Ally Financial", "12000.00")
+        flaws["inventory_invalid_vins"].append({"stock_number": stk, "vin": vehicles[v_idx]["VH_ID_17"]})
+
+    # 3. 2 unknown status codes
+    for idx, bad_code in enumerate(("ZZX", "PEND9")):
+        stk = f"STK-200{5 + idx}"
+        vin = generate_valid_vin(inv_rng)
+        _add_inventory_vehicle(vehicles, inv_rng, makes_models, vin, 18000 + idx * 500)
+        push_row(stk, vin, "USED", bad_code, "2024-06-05", "", 18000 + idx * 500, "21000.00", "24500.00", "Chase Auto", "15000.00")
+        flaws["inventory_unmapped_statuses"].append({"stock_number": stk, "raw_status": bad_code})
+
+    # 4. Negative cost (disposed unit with valid sold_date so XD_002 stays isolated)
+    neg_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, neg_vin, 45000)
+    push_row("STK-2007", neg_vin, "USED", "SOLD", "2024-04-01", "2024-05-15", 45000, "-1500.00", "18995.00", "", "0.00")
+    flaws["inventory_negative_costs"].append({"stock_number": "STK-2007"})
+
+    # 5. Floor-plan balance > vehicle cost (non-empty lender -> single INV_005)
+    fp_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, fp_vin, 20)
+    push_row("STK-2008", fp_vin, "NEW", "AVL", "2024-07-10", "", 20, "22000.00", "26500.00", "Ally Financial", "24500.00")
+    flaws["inventory_floor_plan_over_cost"].append({"stock_number": "STK-2008"})
+
+    # 6. SOLD with no sold_date
+    sold_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, sold_vin, 31000)
+    push_row("STK-2009", sold_vin, "USED", "S", "2024-05-01", "", 31000, "19500.00", "22995.00", "", "0.00")
+    flaws["inventory_missing_sold_dates"].append({"stock_number": "STK-2009"})
+
+    # 7. 2 VINs missing from master vehicles (XD_001)
+    for idx, n_u in enumerate(("NEW", "USED")):
+        stk = f"STK-201{idx}"
+        miss_vin = generate_valid_vin(inv_rng)
+        push_row(stk, miss_vin, n_u, "AVL", "2024-06-10", "", 100 + idx * 14000, "27000.00", "30500.00", "Chase Auto", "20000.00")
+        flaws["xd_missing_master_vins"].append({"stock_number": stk, "vin": miss_vin})
+
+    # 8. 2 customer-owned AVAILABLE units with post-acquisition customer ROs (XD_004)
+    for idx, cust_id in enumerate(("S-0001", "S-0002")):
+        stk = f"STK-201{2 + idx}"
+        vin = generate_valid_vin(inv_rng)
+        odo = 16000 + idx * 2000
+        _add_inventory_vehicle(vehicles, inv_rng, makes_models, vin, odo, owner_ref=cust_id)
+        push_row(stk, vin, "USED", "AVL", "2024-03-01", "", odo, "24000.00", "27995.00", "Chase Auto", "18000.00")
+        line_uid_counter = _add_inventory_ro(repair_orders, ro_lines, line_uid_counter, f"RO-{8200 + idx}", cust_id, vin, "2024-05-10", "2024-05-12", odo + 150, "215.00")
+        flaws["xd_customer_owned_available"].append({"stock_number": stk, "vin": vin})
+
+    # 9. Hard negative 1: IN_RECON unit with internal RO (no customer)
+    hn1_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, hn1_vin, 18000, owner_ref="")
+    push_row("STK-2014", hn1_vin, "USED", "INRC", "2024-03-01", "", 18000, "23000.00", "26400.00", "Ally Financial", "17000.00")
+    line_uid_counter = _add_inventory_ro(repair_orders, ro_lines, line_uid_counter, "RO-8202", "", hn1_vin, "2024-04-15", "2024-04-16", 18050, "140.00")
+    flaws["xd_hard_negatives"].append({"stock_number": "STK-2014", "type": "in_recon_internal_ro"})
+
+    # 10. Hard negative 2: trade-in re-acquired AFTER an earlier customer RO
+    hn2_vin = generate_valid_vin(inv_rng)
+    _add_inventory_vehicle(vehicles, inv_rng, makes_models, hn2_vin, 27500, owner_ref="S-0003")
+    push_row("STK-2015", hn2_vin, "USED", "AVL", "2024-06-15", "", 27500, "25000.00", "28995.00", "Chase Auto", "19000.00")
+    line_uid_counter = _add_inventory_ro(repair_orders, ro_lines, line_uid_counter, "RO-8203", "S-0003", hn2_vin, "2024-02-10", "2024-02-12", 26800, "320.00")
+    flaws["xd_hard_negatives"].append({"stock_number": "STK-2015", "type": "trade_in_prior_ro"})
+
+    # 11. 124 clean units (STK-2016..STK-2139 -> 140 total rows)
+    clean_classes = ["NEW", "USED", "CPO", "DEMO"]
+    in_stock_codes = ["AVL", "A", "INRC", "HLD", "ACQ"]
+    for idx in range(124):
+        stk = f"STK-{2016 + idx}"
+        vin = generate_valid_vin(inv_rng)
+        n_u = clean_classes[idx % len(clean_classes)]
+        disposed = idx >= 104
+        stat = ("SOLD" if idx % 2 == 0 else "WHL") if disposed else in_stock_codes[idx % len(in_stock_codes)]
+        acq_date = datetime(2024, 1, 5) + timedelta(days=idx)
+        sold_date = (acq_date + timedelta(days=20)).strftime("%Y-%m-%d") if disposed else ""
+        odom = inv_rng.randint(5, 120) if n_u in {"NEW", "DEMO"} else inv_rng.randint(8000, 75000)
+        cost = Decimal(inv_rng.randint(14000, 48000)) + Decimal("0.25") * (idx % 4)
+        price = cost + Decimal("3500.00")
+        lender, fp_bal = ("", Decimal("0.00")) if disposed or idx % 3 == 0 else (inv_rng.choice(["Ally Financial", "Chase Auto", "Wells Fargo Auto"]), (cost * Decimal("0.80")).quantize(Decimal("0.01")))
+        _add_inventory_vehicle(vehicles, inv_rng, makes_models, vin, odom)
+        push_row(stk, vin, n_u, stat, acq_date.strftime("%Y-%m-%d"), sold_date, odom, f"{cost:.2f}", f"{price:.2f}", lender, f"{fp_bal:.2f}")
+
+    _append_inventory_gl_journals(inventory, gl_journals, manifest)
+    return inventory
 
 if __name__ == "__main__":
     out_dir = os.path.join(os.path.dirname(__file__), "..", "..", "synthetic_exports")

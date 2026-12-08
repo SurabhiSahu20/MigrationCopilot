@@ -108,7 +108,7 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     """, [penny["record_ref"]]).fetchone() == (Decimal("-0.01"),)
     summary = client.get(preview).json()["control_totals"]
     assert not summary["can_release"]
-    assert set(summary["unsigned_domains"]) == {"core", "service", "accounting"}
+    assert set(summary["unsigned_domains"]) == {"core", "service", "accounting", "inventory"}
     assert client.post(sign, json=SIGNOFF).status_code == 409
     sign_active_domains(client, mid)
     summary = client.get(preview).json()["control_totals"]
@@ -116,7 +116,7 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert summary["unsigned_domains"] == []
     assert summary["unexplained_dollars"] == "0.00"
     totals = {row["field"]: row for row in summary["control_totals"]}
-    assert len(totals) == 6
+    assert len(totals) == 8
     assert Decimal(totals["gl_credits"]["approved_adjustments"]) != 0
     assert Decimal(totals["ro_line_total"]["explicitly_excluded_dollars"]) > 0
     assert client.get(f"/api/migrations/{mid}/status").json()["unexplained_dollars"] == "0.00"
@@ -157,7 +157,7 @@ def test_release_signing_and_confirmed_wipe(migration, tmp_path):
     assert verify_bundle(BytesIO(bundle.content), public_key)
     assert not verify_bundle(BytesIO(bundle.content), "wrong key")
     with ZipFile(BytesIO(bundle.content)) as archive:
-        assert len(archive.namelist()) == 8
+        assert len(archive.namelist()) == 9
         report = json.loads(archive.read(REPORT_JSON))
         assert report["signoff"]["signature_hex"] == signed.json()["signature_hex"]
         assert report["quarantined_fields_and_exceptions"]["void_order_count"] == 5

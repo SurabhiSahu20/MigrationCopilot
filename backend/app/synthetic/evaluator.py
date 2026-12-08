@@ -4,11 +4,15 @@ from collections import defaultdict
 from itertools import combinations
 import json
 
+from app.domains import ordered_packs
+from app.domains.cross_domain import CROSS_DOMAIN_RULES
+
 TARGET_TABLES = {
     "legacy_customers_sales": "customers_unified",
     "legacy_customers_service": "customers_unified",
     "legacy_customers_accounting": "customers_unified",
     "legacy_vehicles": "vehicles",
+    "legacy_inventory": "inventory_units",
     "legacy_repair_orders": "repair_orders",
     "legacy_ro_lines": "ro_lines",
     "legacy_gl_journals": "gl_journal_lines",
@@ -20,8 +24,34 @@ FAULT_LABELS = {
     "unbalanced_gl_journals": ("RULE_GL_004", "gl_journals", "jrnl_id"),
     "orphaned_open_ros": ("RULE_FK_005_PRE", "repair_orders", "ro_num"),
     "non_iso_dates": ("RULE_TYPE_006", "repair_orders", "ro_num"),
+    "inventory_duplicate_stocks": ("INV_001", "inventory_units", "stock_number"),
+    "inventory_invalid_vins": ("INV_002", "inventory_units", "stock_number"),
+    "inventory_negative_costs": ("INV_003", "inventory_units", "stock_number"),
+    "inventory_missing_sold_dates": ("INV_004", "inventory_units", "stock_number"),
+    "inventory_floor_plan_over_cost": ("INV_005", "inventory_units", "stock_number"),
+    "inventory_unmapped_statuses": ("INV_STATUS_UNMAPPED", "inventory_units", "stock_number"),
+    "xd_missing_master_vins": ("XD_001", "inventory_units", "stock_number"),
+    "xd_inventory_gl_mismatches": ("XD_002", "inventory_units", "record_ref"),
+    "xd_floor_plan_gl_mismatches": ("XD_003", "inventory_units", "record_ref"),
+    "xd_customer_owned_available": ("XD_004", "inventory_units", "stock_number"),
 }
 TARGETS = {"mapping_accuracy": 0.90, "precision": 0.95, "recall": 1.0, "dedup_f1": 0.90}
+
+
+def _rule_domains() -> dict[str, str]:
+    mapping = {
+        rule.rule_id: pack.name
+        for pack in ordered_packs()
+        for rule in pack.rules
+    }
+    for rule in CROSS_DOMAIN_RULES:
+        mapping[rule.rule_id] = "cross_domain"
+    mapping.update({
+        "RULE_FK_005_CLOSED": "service",
+        "RULE_FK_005_POST": "service",
+        "XD_SKIPPED": "cross_domain",
+    })
+    return mapping
 
 
 class EvaluationUnavailable(ValueError):
@@ -89,7 +119,7 @@ def assess_mapping(ground_truth, mapping_run):
 def assess_findings(conn, migration_id, flaws):
     expected = {
         (rule, table, str(item[key]))
-        for category, (rule, table, key) in FAULT_LABELS.items() for item in flaws[category]
+        for category, (rule, table, key) in FAULT_LABELS.items() for item in flaws.get(category, [])
     }
     # Pre- and post-dedup validation can report the same missing customer link.
     # Count a newly detected post-dedup orphan independently of the earlier checks.
@@ -106,11 +136,31 @@ def assess_findings(conn, migration_id, flaws):
         )}
         for rule in sorted({item[0] for item in expected | observed})
     ]
+    rule_domains = _rule_domains()
+    domain_order = [p.name for p in ordered_packs()] + ["cross_domain"]
+    present_domains = {rule_domains.get(item[0], "core") for item in expected | observed}
+    result["by_domain"] = {
+        dom: classification_metrics(
+            {item for item in expected if rule_domains.get(item[0], "core") == dom},
+            {item for item in observed if rule_domains.get(item[0], "core") == dom},
+        )
+        for dom in domain_order
+        if dom in present_domains
+    }
+    result["cross_domain"] = result["by_domain"].get(
+        "cross_domain", classification_metrics(set(), set())
+    )
     x_vins = {item["vin"] for item in flaws["hard_negative_vins_x"]}
     incorrectly_flagged = {ref for rule, table, ref in observed if rule == "RULE_VIN_001" and table == "vehicles"}
     verified_vins = {vin for (vin,) in conn.execute("SELECT vin FROM vehicles WHERE vin_valid").fetchall()}
     result["check_digit_x_controls"] = {
         "total": len(x_vins), "passed": len((x_vins & verified_vins) - incorrectly_flagged),
+    }
+    xd_hn = {item["stock_number"] for item in flaws.get("xd_hard_negatives", [])}
+    xd004_flagged = {ref for rule, table, ref in observed if rule == "XD_004" and table == "inventory_units"}
+    present_inv = {stk for (stk,) in conn.execute("SELECT stock_number FROM inventory_units").fetchall()}
+    result["xd_hard_negative_controls"] = {
+        "total": len(xd_hn), "passed": len((xd_hn & present_inv) - xd004_flagged),
     }
     return result
 

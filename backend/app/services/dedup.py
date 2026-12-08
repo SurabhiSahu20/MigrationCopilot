@@ -293,6 +293,14 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         FROM repair_orders ro
         LEFT JOIN customers_unified u ON ro.unified_customer_id = u.unified_customer_id
         WHERE u.unified_customer_id IS NULL
+          AND NOT (
+              (ro.legacy_customer_id IS NULL OR trim(ro.legacy_customer_id) = '')
+              AND UPPER(COALESCE(ro.status, '')) <> 'OPEN'
+              AND EXISTS (
+                  SELECT 1 FROM inventory_units iu
+                  WHERE iu.vin = ro.vin AND UPPER(COALESCE(iu.status, '')) = 'IN_RECON'
+              )
+          )
     """, [migration_id])
     conn.execute("""
         UPDATE repair_orders SET tier = 3 WHERE ro_id IN (

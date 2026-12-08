@@ -278,6 +278,12 @@ def apply_decision(conn, req, item_type, table, ref, rule, proposed, note, actor
         elif table == "gl_journals":
             debit, credit = journal_totals(conn, ref)
             amount = debit + credit
+        elif table == "inventory_units":
+            row = conn.execute(
+                "SELECT COALESCE(vehicle_cost, 0.00) + COALESCE(floor_plan_balance, 0.00) FROM inventory_units WHERE stock_number = ?",
+                [ref],
+            ).fetchone()
+            amount = row[0] if row else zero
         return amount, zero, "EXCLUDED_BY_CONTROLLER"
 
     if rule == "RULE_RO_003":

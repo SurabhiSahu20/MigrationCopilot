@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from decimal import Decimal
 import json
@@ -11,8 +12,12 @@ from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, get_workspace_db
 from app.domains import RuleContext, ordered_packs
 from app.domains.cross_domain import CROSS_DOMAIN_RULES
+from app.services.ai_mapper import run_ai_mapping_all_tables
+from app.services.dedup import run_customer_deduplication
+from app.services.ingestion import ingest_synthetic_bundle
 from app.services.router import build_three_tier_review_queue
 from app.services.rule_engine import run_deterministic_rules
+from app.synthetic.evaluator import evaluate_migration
 
 
 def _ctx(mid: str) -> RuleContext:
@@ -267,5 +272,62 @@ def test_xd_skipped_recorded_as_info_never_silent_and_not_routed_to_review_queue
             [mid],
         ).fetchone()[0]
         assert routed_skipped == 0
+    finally:
+        close_workspace_db(mid)
+
+
+def test_synthetic_bundle_cross_domain_faults_near_miss_and_hard_negatives(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MODE", "cached")
+    mid = f"xd_synth_{uuid4().hex[:8]}"
+    conn = get_workspace_db(mid)
+    try:
+        ingest_synthetic_bundle(mid)
+        asyncio.run(run_ai_mapping_all_tables(conn, mid))
+        conn.execute("UPDATE mapping_proposals SET status = 'confirmed' WHERE migration_id = ?", [mid])
+        run_deterministic_rules(conn, mid)
+        run_customer_deduplication(conn, mid)
+        build_three_tier_review_queue(conn, mid)
+
+        rows = conn.execute(
+            """
+            SELECT rule_id, record_ref, tier, CAST(delta_amount AS VARCHAR), touches_money
+            FROM validation_findings
+            WHERE migration_id = ? AND domain = 'cross_domain' AND severity <> 'INFO'
+            ORDER BY rule_id, record_ref
+            """,
+            [mid],
+        ).fetchall()
+        by_rule: dict[str, list[tuple]] = {}
+        for r in rows:
+            by_rule.setdefault(r[0], []).append(r)
+
+        assert {r[1] for r in by_rule["XD_001"]} == {"STK-2010", "STK-2011"}
+        xd2 = {r[1]: Decimal(r[3]) for r in by_rule["XD_002"]}
+        assert xd2 == {"INV_GL_NEW": Decimal("1250.00"), "INV_GL_USED": Decimal("0.01")}
+        assert [(r[1], Decimal(r[3])) for r in by_rule["XD_003"]] == [("INV_GL_FLOOR_PLAN", Decimal("500.00"))]
+        assert {r[1] for r in by_rule["XD_004"]} == {"STK-2012", "STK-2013"}
+
+        # Hard negatives STK-2014 (IN_RECON internal RO) and STK-2015 (trade-in prior RO) are present and unflagged.
+        hn_stocks = {
+            r[0]
+            for r in conn.execute(
+                "SELECT stock_number FROM inventory_units WHERE stock_number IN ('STK-2014', 'STK-2015')"
+            ).fetchall()
+        }
+        assert hn_stocks == {"STK-2014", "STK-2015"}
+        hn_ro_flags = conn.execute(
+            """
+            SELECT COUNT(*) FROM actionable_validation_findings
+            WHERE migration_id = ? AND record_ref IN ('RO-8202', 'RO-8203')
+            """,
+            [mid],
+        ).fetchone()[0]
+        assert hn_ro_flags == 0
+
+        evaluation = evaluate_migration(conn, mid)
+        xd_metrics = evaluation["fault_detection"]["by_domain"]["cross_domain"]
+        assert xd_metrics["recall"] == 1.0
+        assert xd_metrics["precision"] == 1.0
+        assert evaluation["fault_detection"]["xd_hard_negative_controls"] == {"total": 2, "passed": 2}
     finally:
         close_workspace_db(mid)

@@ -960,6 +960,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EvaluationClassification */
+        EvaluationClassification: {
+            /** F1 */
+            f1: number;
+            /** False Negatives */
+            false_negatives: number;
+            /** False Positives */
+            false_positives: number;
+            /** Precision */
+            precision: number;
+            /** Recall */
+            recall: number;
+            /** True Positives */
+            true_positives: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** EvaluationControl */
         EvaluationControl: {
             /** Passed */
@@ -998,9 +1015,17 @@ export interface components {
         };
         /** EvaluationFault */
         EvaluationFault: {
+            /**
+             * By Domain
+             * @default {}
+             */
+            by_domain: {
+                [key: string]: components["schemas"]["EvaluationClassification"];
+            };
             /** By Rule */
             by_rule: components["schemas"]["EvaluationRule"][];
             check_digit_x_controls: components["schemas"]["EvaluationControl"];
+            cross_domain?: components["schemas"]["EvaluationClassification"] | null;
             /** F1 */
             f1: number;
             /** False Negatives */
@@ -1013,6 +1038,7 @@ export interface components {
             recall: number;
             /** True Positives */
             true_positives: number;
+            xd_hard_negative_controls?: components["schemas"]["EvaluationControl"] | null;
         } & {
             [key: string]: unknown;
         };

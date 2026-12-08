@@ -40,12 +40,15 @@ def test_synthetic_benchmark_matches_ground_truth(synthetic_migration):
     assert client.get(f"/api/validation/{mid}/findings").status_code == 409
     run_benchmark_pipeline(client, mid)
     result = client.get(endpoint).json()
-    assert result["dataset"] == {"seed": 42, "total_records": 680}
+    assert result["dataset"] == {"seed": 42, "total_records": 968}
     assert result["mapping_mode"] == "cached"
     assert all(result["meets_targets"].values())
-    assert result["mapping"]["correct_fields"] == result["mapping"]["expected_fields"] == 55
-    assert result["fault_detection"]["true_positives"] == 41
+    assert result["mapping"]["correct_fields"] == result["mapping"]["expected_fields"] == 66
+    assert result["fault_detection"]["true_positives"] == 57
     assert result["fault_detection"]["check_digit_x_controls"] == {"total": 5, "passed": 5}
+    assert result["fault_detection"]["xd_hard_negative_controls"] == {"total": 2, "passed": 2}
+    assert {"core", "inventory", "service", "accounting", "cross_domain"} <= set(result["fault_detection"]["by_domain"])
+    assert all(m["recall"] == 1.0 and m["precision"] == 1.0 for m in result["fault_detection"]["by_domain"].values())
     assert result["deduplication"]["true_positives"] == 45
     assert result["deduplication"]["same_surname_phone_controls"] == {"total": 1, "passed": 1}
     assert result["fault_detection"]["false_negatives"] == result["deduplication"]["false_positives"] == 0
@@ -92,8 +95,8 @@ def test_evaluation_detects_wrong_output_without_crediting_manual_remaps(synthet
     """)
 
     degraded = client.get(endpoint).json()
-    assert degraded["mapping_accuracy"] == pytest.approx(53 / 55)
-    assert degraded["precision"] == degraded["recall"] == pytest.approx(40 / 41)
+    assert degraded["mapping_accuracy"] == pytest.approx(64 / 66)
+    assert degraded["precision"] == degraded["recall"] == pytest.approx(56 / 57)
     assert not degraded["meets_targets"]["recall"]
     assert degraded["fault_detection"]["false_positives"] == degraded["fault_detection"]["false_negatives"] == 1
     assert degraded["fault_detection"]["check_digit_x_controls"]["passed"] == 4

@@ -15,6 +15,9 @@ BASE_TRANSFORMS = {
     "FULL_NM": "split_full_name", "VH_ID_17": "trim_upper", "VIN_REF": "trim_upper",
     "RO_STAT": "trim_upper", "OPEN_DT": "parse_date_iso", "CLOSE_DT": "parse_date_iso",
     "POST_DT": "parse_date_iso",
+    "STK_NO": "trim_upper", "VIN_17": "trim_upper", "N_U": "trim_upper",
+    "STAT_CD": "trim_upper", "ACQ_DT": "parse_date_iso", "SOLD_DT": "parse_date_iso",
+    "LIST_PR": "parse_decimal",
 }
 
 

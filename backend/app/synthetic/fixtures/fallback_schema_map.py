@@ -100,4 +100,21 @@ FALLBACK_SCHEMA_MAP = {
         },
         "quarantine": {},
     },
+    "raw_inventory": {
+        "target_table": "inventory_units",
+        "mappings": {
+            "STK_NO": ("stock_number", 0.98, "Unique dealership inventory stock number", "trim_upper"),
+            "VIN_17": ("vin", 0.98, "17-character ISO 3779 VIN", "trim_upper"),
+            "N_U": ("new_used", 0.95, "Inventory unit class (NEW, USED, CPO, DEMO)", "trim_upper"),
+            "STAT_CD": ("status", 0.95, "Legacy inventory status code", "trim_upper"),
+            "ACQ_DT": ("acquired_date", 0.94, "Date vehicle entered dealership inventory", "parse_date_iso"),
+            "SOLD_DT": ("sold_date", 0.92, "Date unit was sold or wholesaled", "parse_date_iso"),
+            "ODOM": ("mileage", 0.92, "Odometer mileage reading on lot", "none"),
+            "COST_AMT": ("vehicle_cost", 0.96, "Capitalized dealership acquisition cost", "parse_decimal"),
+            "LIST_PR": ("asking_price", 0.94, "Retail advertised asking price", "parse_decimal"),
+            "FP_LNDR": ("floor_plan_lender", 0.93, "Floor-plan financing lender name", "none"),
+            "FP_BAL": ("floor_plan_balance", 0.96, "Outstanding floor-plan payable balance", "parse_decimal"),
+        },
+        "quarantine": {},
+    },
 }

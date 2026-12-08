@@ -102,10 +102,9 @@ def test_domains_overview_after_upload_and_after_pipeline(migration):
     payload = initial.json()
     by_name = {d["name"]: d for d in payload["domains"]}
     assert {"core", "service", "accounting", "inventory"} <= set(by_name)
-    assert by_name["core"]["active"] and by_name["service"]["active"] and by_name["accounting"]["active"]
-    assert not by_name["inventory"]["active"]
+    assert all(by_name[k]["active"] for k in ("core", "service", "accounting", "inventory"))
     assert by_name["core"]["rows_loaded"] > 0
-    assert by_name["inventory"]["rows_loaded"] == 0
+    assert by_name["inventory"]["rows_loaded"] == 140
     assert not payload["all_active_domains_signed"]
     assert payload["cross_domain"]["findings_count"] == 0
 
@@ -114,8 +113,24 @@ def test_domains_overview_after_upload_and_after_pipeline(migration):
     after_by_name = {d["name"]: d for d in after["domains"]}
     assert after_by_name["accounting"]["pending_tier3"] > 0
     assert len(after_by_name["accounting"]["control_totals"]) == 2
-    assert after_by_name["inventory"]["control_totals"] == []
-    assert after["cross_domain"]["skipped_count"] >= 1
+    assert len(after_by_name["inventory"]["control_totals"]) == 2
+    assert after["cross_domain"]["skipped_count"] == 0
+    assert after["cross_domain"]["findings_count"] == 7
+
+    # Dropping raw_inventory on a separate workspace verifies inactive domain + XD_SKIPPED reporting.
+    with TestClient(app) as client2:
+        login(client2, "controller")
+        mid2 = client2.post("/api/upload/synthetic").json()["migration_id"]
+        conn2 = find_workspace_db(mid2)
+        try:
+            conn2.execute("DROP TABLE raw_inventory")
+            overview2 = client2.get(f"/api/domains/{mid2}").json()
+            assert not next(d for d in overview2["domains"] if d["name"] == "inventory")["active"]
+            run_pipeline(client2, mid2)
+            after2 = client2.get(f"/api/domains/{mid2}").json()
+            assert after2["cross_domain"]["skipped_count"] == 4
+        finally:
+            close_workspace_db(mid2)
 
 
 def test_domain_signoff_rejects_unauthorized_roles_and_allows_configured_roles(migration):
@@ -124,33 +139,47 @@ def test_domain_signoff_rejects_unauthorized_roles_and_allows_configured_roles(m
     decide_tier3(client, mid, conn)
 
     assert client.post(f"/api/domains/{mid}/unknown/signoff", json={"attested": True}).status_code == 404
-    assert client.post(f"/api/domains/{mid}/inventory/signoff", json={"attested": True}).status_code == 409
 
     login(client, "viewer")
-    for dom in ("core", "service", "accounting"):
+    for dom in ("core", "service", "accounting", "inventory"):
         assert client.post(f"/api/domains/{mid}/{dom}/signoff", json={"attested": True}).status_code == 403
 
     login(client, "specialist")
     assert client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True}).status_code == 403
     core_resp = client.post(f"/api/domains/{mid}/core/signoff", json={"attested": True})
     service_resp = client.post(f"/api/domains/{mid}/service/signoff", json={"attested": True})
+    inv_resp = client.post(f"/api/domains/{mid}/inventory/signoff", json={"attested": True})
     assert core_resp.status_code == 200, core_resp.text
     assert service_resp.status_code == 200, service_resp.text
+    assert inv_resp.status_code == 200, inv_resp.text
 
     login(client, "controller")
     acct_resp = client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True})
     assert acct_resp.status_code == 200, acct_resp.text
 
+    with TestClient(app) as client2:
+        login(client2, "controller")
+        mid2 = client2.post("/api/upload/synthetic").json()["migration_id"]
+        conn2 = find_workspace_db(mid2)
+        try:
+            conn2.execute("DROP TABLE raw_inventory")
+            run_pipeline(client2, mid2)
+            decide_tier3(client2, mid2, conn2)
+            assert client2.post(f"/api/domains/{mid2}/inventory/signoff", json={"attested": True}).status_code == 409
+        finally:
+            close_workspace_db(mid2)
 
-def test_domain_signoff_blocked_by_own_tier3_not_other_domains(migration, tmp_path, monkeypatch):
+
+def test_domain_signoff_blocked_by_own_tier3_not_other_domains(migration):
     client, mid, conn = migration
     run_pipeline(client, mid)
 
-    # Resolve only accounting Tier 3 items; core and service stay pending.
+    # Resolve only accounting Tier 3 items; core, service, and inventory stay pending.
     assert client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True}).status_code == 409
     decide_tier3(client, mid, conn, domain="accounting")
     assert client.post(f"/api/domains/{mid}/core/signoff", json={"attested": True}).status_code == 409
     assert client.post(f"/api/domains/{mid}/service/signoff", json={"attested": True}).status_code == 409
+    assert client.post(f"/api/domains/{mid}/inventory/signoff", json={"attested": True}).status_code == 409
     acct_sign = client.post(f"/api/domains/{mid}/accounting/signoff", json={"attested": True})
     assert acct_sign.status_code == 200, acct_sign.text
 
@@ -169,20 +198,16 @@ def test_domain_signoff_blocked_by_own_tier3_not_other_domains(migration, tmp_pa
         finally:
             close_workspace_db(mid2)
 
-    # Inventory migration with one invalid VIN (INV_002) while accounting has pending Tier 3 items.
+    # Separate migration: resolve only inventory Tier 3 items while accounting remains pending.
     with TestClient(app) as client3:
         login(client3, "controller")
         mid3 = client3.post("/api/upload/synthetic").json()["migration_id"]
         conn3 = find_workspace_db(mid3)
         try:
-            inv_df = pd.DataFrame(
-                [["STK-900", "1HGCM82633A00435Z", "USED", "AVL", "2026-01-10", "", "12000", "20000.00", "23500.00", "", "0.00"]],
-                columns=["STK_NO", "VIN_17", "N_U", "STAT_CD", "ACQ_DT", "SOLD_DT", "ODOM", "COST_AMT", "LIST_PR", "FP_LNDR", "FP_BAL"],
-            )
-            ingest_dataframe_to_raw_table(conn3, inv_df, "raw_inventory")
-            run_pipeline(client3, mid3, confirm_all_proposals=True)
+            run_pipeline(client3, mid3)
             assert client3.post(f"/api/domains/{mid3}/inventory/signoff", json={"attested": True}).status_code == 409
             decide_tier3(client3, mid3, conn3, domain="inventory")
+            assert client3.post(f"/api/domains/{mid3}/accounting/signoff", json={"attested": True}).status_code == 409
             login(client3, "specialist")
             inv_sign = client3.post(f"/api/domains/{mid3}/inventory/signoff", json={"attested": True})
             assert inv_sign.status_code == 200, inv_sign.text
@@ -198,12 +223,13 @@ def test_final_signoff_requires_all_active_domains_and_zero_cross_domain_tier3_a
     # Zero unexplained dollars and zero pending Tier 3, yet final sign-off blocked while domains unsigned.
     preview = client.get(f"/api/report/{mid}/preview").json()
     assert not preview["control_totals"]["can_release"]
-    assert set(preview["control_totals"]["unsigned_domains"]) == {"core", "service", "accounting"}
+    assert set(preview["control_totals"]["unsigned_domains"]) == {"core", "service", "accounting", "inventory"}
     assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
 
-    # Signing only core & service still blocks final sign-off.
+    # Signing only core, service & inventory still blocks final sign-off.
     assert client.post(f"/api/domains/{mid}/core/signoff", json={"attested": True}).status_code == 200
     assert client.post(f"/api/domains/{mid}/service/signoff", json={"attested": True}).status_code == 200
+    assert client.post(f"/api/domains/{mid}/inventory/signoff", json={"attested": True}).status_code == 200
     assert client.post(f"/api/export/{mid}/signoff", json=SIGNOFF).status_code == 409
 
     # Sign accounting, then inject a pending cross-domain Tier 3 item -> still blocked.
@@ -235,8 +261,8 @@ def test_final_signoff_requires_all_active_domains_and_zero_cross_domain_tier3_a
 
     with ZipFile(BytesIO(bundle_bytes)) as archive:
         report = json.loads(archive.read(REPORT_JSON))
-        assert {"core", "service", "accounting"} <= set(report["domains"])
-        for dom in ("core", "service", "accounting"):
+        assert {"core", "service", "accounting", "inventory"} <= set(report["domains"])
+        for dom in ("core", "service", "accounting", "inventory"):
             sec = report["domains"][dom]
             assert {"control_totals", "record_counts", "findings_summary", "decisions", "signoff"} <= set(sec)
             assert sec["signoff"]["domain"] == dom
@@ -294,7 +320,7 @@ def test_rerunning_validation_supersedes_domain_signoffs(migration):
     run_pipeline(client, mid)
     decide_tier3(client, mid, conn)
 
-    for dom in ("core", "service", "accounting"):
+    for dom in ("core", "service", "accounting", "inventory"):
         assert client.post(f"/api/domains/{mid}/{dom}/signoff", json={"attested": True}).status_code == 200
     assert client.get(f"/api/domains/{mid}").json()["all_active_domains_signed"] is True
 
@@ -310,7 +336,7 @@ def test_rerunning_validation_supersedes_domain_signoffs(migration):
         [mid],
     ).fetchone()[0]
     assert active_rows == 0
-    assert superseded_rows == 3
+    assert superseded_rows == 4
 
     overview = client.get(f"/api/domains/{mid}").json()
     assert not overview["all_active_domains_signed"]

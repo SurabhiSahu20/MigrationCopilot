@@ -59,3 +59,9 @@ _raw_row_num,JRNL_ID,LN_ID,POST_DT,ACCT_NO,ACCT_DESC,DR_AMT,CR_AMT,MEMO_TXT
 58,JRNL-1019,GL-0058,2024-10-26,1200,Accounts Receivable,949.00,0.00,Service invoice posting JRNL-1019
 59,JRNL-1019,GL-0059,2024-10-26,4010,Service Labor Sales,0.00,569.40,Labor revenue JRNL-1019
 60,JRNL-1019,GL-0060,2024-10-26,4020,Parts Sales,0.00,379.60,Parts revenue JRNL-1019
+61,JRNL-INV-NEW,GL-0061,2024-06-30,1210,New Vehicle Inventory,1694014.50,0.00,New inventory balance adjustment
+62,JRNL-INV-NEW,GL-0062,2024-06-30,1010,Cash on Hand,0.00,1694014.50,New inventory balance adjustment
+63,JRNL-INV-USED,GL-0063,2024-06-30,1220,Used Vehicle Inventory,1793219.49,0.00,Used inventory $0.01 near-miss balance
+64,JRNL-INV-USED,GL-0064,2024-06-30,1010,Cash on Hand,0.00,1793219.49,Used inventory $0.01 near-miss balance
+65,JRNL-INV-FP,GL-0065,2024-06-30,1010,Cash on Hand,1970734.20,0.00,Floor plan payable reconciliation
+66,JRNL-INV-FP,GL-0066,2024-06-30,2100,Floor Plan Payable,0.00,1970734.20,Floor plan payable reconciliation

@@ -51,9 +51,9 @@ async def test_live_benchmark_scores_mixed_response_without_credit_for_fallback(
     assert run["metrics"] is None
     assert "validator_detection" not in run
     live = run["live_only_without_fallback"]
-    assert (live["accepted_tables"], live["expected_tables"]) == (1, 7)
-    assert (live["correct_columns"], live["expected_columns"]) == (1, 55)
-    assert live["column_accuracy"] == 1 / 55
+    assert (live["accepted_tables"], live["expected_tables"]) == (1, 8)
+    assert (live["correct_columns"], live["expected_columns"]) == (1, 66)
+    assert live["column_accuracy"] == 1 / 66
     assert live["money_accuracy"] == 0
 
 
@@ -160,7 +160,7 @@ def test_labelled_dialect_can_materialize_protected_money(workspace, tmp_path, d
     materialize_raw_to_canonical(conn, mid)
     _, blockers, _ = source_money(conn, mid)
     assert not blockers
-    assert conn.execute("SELECT COUNT(*) FROM repair_orders").fetchone() == (120,)
+    assert conn.execute("SELECT COUNT(*) FROM repair_orders").fetchone() == (124,)
 
 
 def test_transform_guard_and_independent_fuzzy_baseline(workspace):

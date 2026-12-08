@@ -447,7 +447,10 @@ class EvaluationControl(APIResponse):
 
 class EvaluationFault(EvaluationClassification):
     by_rule: list[EvaluationRule]
+    by_domain: dict[str, EvaluationClassification] = {}
+    cross_domain: EvaluationClassification | None = None
     check_digit_x_controls: EvaluationControl
+    xd_hard_negative_controls: EvaluationControl | None = None
 
 
 class EvaluationDedup(EvaluationClassification):

@@ -249,3 +249,7 @@ _raw_row_num,LINE_UID,RO_NUM_FK,SEQ_NO,OP_CD,JOB_DESC,LBR_AMT,PRT_AMT,LN_TOT_AMT
 248,L-00248,RO-8119,1,SVC-106,Brake pad replacement,117.50,49.00,166.50
 249,L-00249,RO-8119,2,SVC-109,Synthetic oil change,216.75,498.50,715.25
 250,L-00250,RO-8119,3,SVC-108,Synthetic oil change,277.50,572.15,849.65
+251,L-00251,RO-8200,1,SVC-101,Pre-delivery / inspection service,215.00,0.00,215.00
+252,L-00252,RO-8201,1,SVC-101,Pre-delivery / inspection service,215.00,0.00,215.00
+253,L-00253,RO-8202,1,SVC-101,Pre-delivery / inspection service,140.00,0.00,140.00
+254,L-00254,RO-8203,1,SVC-101,Pre-delivery / inspection service,320.00,0.00,320.00

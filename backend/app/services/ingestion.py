@@ -32,6 +32,8 @@ def map_filename_to_raw_table(filename: str) -> str:
         return "raw_customers_accounting"
     elif "veh" in lower:
         return "raw_vehicles"
+    elif "inv" in lower:
+        return "raw_inventory"
     elif "line" in lower:
         return "raw_ro_lines"
     elif "repair" in lower or "ro" in lower:
@@ -116,11 +118,14 @@ def get_staged_tables(conn: duckdb.DuckDBPyConnection) -> List[Dict[str, Any]]:
 
 def ingest_synthetic_bundle(migration_id: str, bundle_dir: Optional[str] = None) -> List[Dict[str, Any]]:
     """Generate (if needed) and load the full synthetic dataset into the workspace DuckDB."""
+    default_dir = bundle_dir is None
     if not bundle_dir:
         bundle_dir = os.path.join(os.path.dirname(__file__), "..", "..", "synthetic_exports")
     
-    # Generate bundle if missing
-    if not os.path.exists(os.path.join(bundle_dir, "ground_truth_manifest.json")):
+    # Generate bundle if missing or stale (missing legacy_inventory.csv)
+    if not os.path.exists(os.path.join(bundle_dir, "ground_truth_manifest.json")) or (
+        default_dir and not os.path.exists(os.path.join(bundle_dir, "legacy_inventory.csv"))
+    ):
         generate_synthetic_bundle(bundle_dir, seed=42)
     
     conn = get_workspace_db(migration_id)
@@ -129,6 +134,7 @@ def ingest_synthetic_bundle(migration_id: str, bundle_dir: Optional[str] = None)
         "legacy_customers_service.csv",
         "legacy_customers_accounting.csv",
         "legacy_vehicles.csv",
+        "legacy_inventory.csv",
         "legacy_repair_orders.csv",
         "legacy_ro_lines.csv",
         "legacy_gl_journals.csv",

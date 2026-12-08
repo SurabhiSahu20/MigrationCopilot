@@ -1,6 +1,69 @@
 {
   "findings": [
     [
+      "INV_001",
+      "inventory_units",
+      "STK-2001",
+      3,
+      "0.00"
+    ],
+    [
+      "INV_002",
+      "inventory_units",
+      "STK-2002",
+      3,
+      "0.00"
+    ],
+    [
+      "INV_002",
+      "inventory_units",
+      "STK-2003",
+      3,
+      "0.00"
+    ],
+    [
+      "INV_002",
+      "inventory_units",
+      "STK-2004",
+      3,
+      "0.00"
+    ],
+    [
+      "INV_003",
+      "inventory_units",
+      "STK-2007",
+      3,
+      "-1500.00"
+    ],
+    [
+      "INV_004",
+      "inventory_units",
+      "STK-2009",
+      2,
+      "0.00"
+    ],
+    [
+      "INV_005",
+      "inventory_units",
+      "STK-2008",
+      3,
+      "2500.00"
+    ],
+    [
+      "INV_STATUS_UNMAPPED",
+      "inventory_units",
+      "STK-2005",
+      2,
+      "0.00"
+    ],
+    [
+      "INV_STATUS_UNMAPPED",
+      "inventory_units",
+      "STK-2006",
+      2,
+      "0.00"
+    ],
+    [
       "RULE_FK_005_POST",
       "repair_orders",
       "RO-8008",
@@ -328,31 +391,80 @@
       "X8DWGPA81AK72KRS",
       3,
       "0.00"
+    ],
+    [
+      "XD_001",
+      "inventory_units",
+      "STK-2010",
+      2,
+      "0.00"
+    ],
+    [
+      "XD_001",
+      "inventory_units",
+      "STK-2011",
+      2,
+      "0.00"
+    ],
+    [
+      "XD_002",
+      "inventory_units",
+      "INV_GL_NEW",
+      3,
+      "1250.00"
+    ],
+    [
+      "XD_002",
+      "inventory_units",
+      "INV_GL_USED",
+      3,
+      "0.01"
+    ],
+    [
+      "XD_003",
+      "inventory_units",
+      "INV_GL_FLOOR_PLAN",
+      3,
+      "500.00"
+    ],
+    [
+      "XD_004",
+      "inventory_units",
+      "STK-2012",
+      3,
+      "0.00"
+    ],
+    [
+      "XD_004",
+      "inventory_units",
+      "STK-2013",
+      3,
+      "0.00"
     ]
   ],
   "control_totals": [
     {
       "field": "ro_total",
-      "legacy_total": "127419.97",
-      "verified_total": "96807.94",
+      "legacy_total": "128309.97",
+      "verified_total": "96947.94",
       "approved_adjustments": "0.00",
       "explicitly_excluded_dollars": "0.00",
-      "unexplained_dollars": "30612.03",
-      "unexplained_absolute": "30612.03"
+      "unexplained_dollars": "31362.03",
+      "unexplained_absolute": "31362.03"
     },
     {
       "field": "ro_line_total",
-      "legacy_total": "126831.96",
-      "verified_total": "96807.94",
+      "legacy_total": "127721.96",
+      "verified_total": "96947.94",
       "approved_adjustments": "0.00",
       "explicitly_excluded_dollars": "0.00",
-      "unexplained_dollars": "30024.02",
-      "unexplained_absolute": "30024.02"
+      "unexplained_dollars": "30774.02",
+      "unexplained_absolute": "30774.02"
     },
     {
       "field": "gl_debits",
-      "legacy_total": "25432.01",
-      "verified_total": "19692.00",
+      "legacy_total": "5483400.20",
+      "verified_total": "5477660.19",
       "approved_adjustments": "0.00",
       "explicitly_excluded_dollars": "0.00",
       "unexplained_dollars": "5740.01",
@@ -360,8 +472,8 @@
     },
     {
       "field": "gl_credits",
-      "legacy_total": "24767.00",
-      "verified_total": "19692.00",
+      "legacy_total": "5482735.19",
+      "verified_total": "5477660.19",
       "approved_adjustments": "0.00",
       "explicitly_excluded_dollars": "0.00",
       "unexplained_dollars": "5075.00",
@@ -384,6 +496,24 @@
       "explicitly_excluded_dollars": "7735.87",
       "unexplained_dollars": "10999.15",
       "unexplained_absolute": "10999.15"
+    },
+    {
+      "field": "inventory_cost",
+      "legacy_total": "3520484.00",
+      "verified_total": "3330984.00",
+      "approved_adjustments": "0.00",
+      "explicitly_excluded_dollars": "0.00",
+      "unexplained_dollars": "189500.00",
+      "unexplained_absolute": "189500.00"
+    },
+    {
+      "field": "floor_plan_total",
+      "legacy_total": "1999234.20",
+      "verified_total": "1846734.20",
+      "approved_adjustments": "0.00",
+      "explicitly_excluded_dollars": "0.00",
+      "unexplained_dollars": "152500.00",
+      "unexplained_absolute": "152500.00"
     }
   ],
   "merge_lineage_pairs": [
@@ -569,8 +699,8 @@
     ]
   ],
   "routed_tier_counts": {
-    "tier1": 101,
-    "tier2": 55,
-    "tier3": 33
+    "tier1": 105,
+    "tier2": 60,
+    "tier3": 44
   }
 }

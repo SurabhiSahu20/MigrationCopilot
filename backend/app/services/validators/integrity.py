@@ -113,8 +113,14 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                        for table in get_customer_sources() for row in source_rows(conn, table, bindings[table])
                        if row.get("unified_customer_id")}
 
-    # 2. Collect all known vehicle VINs
+    # 2. Collect all known vehicle VINs and internal IN_RECON VINs
     vehicle_vins = set(r[0] for r in conn.execute("SELECT vin FROM vehicles").fetchall())
+    in_recon_vins = {
+        r[0]
+        for r in conn.execute(
+            "SELECT vin FROM inventory_units WHERE UPPER(COALESCE(status, '')) = 'IN_RECON'"
+        ).fetchall()
+    }
     
     # 3. Check every repair order
     ro_rows = conn.execute("""
@@ -125,6 +131,12 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
     for r_id, cust_id, vin, st, tot in ro_rows:
         has_cust = cust_id in staged_cust_ids if cust_id else False
         has_vin = vin in vehicle_vins if vin else False
+        is_internal_recon = (
+            st != "OPEN"
+            and not (cust_id or "").strip()
+            and has_vin
+            and vin in in_recon_vins
+        )
         
         if st == "OPEN":
             if not has_cust:
@@ -158,8 +170,8 @@ def validate_fk_integrity_pre(conn: duckdb.DuckDBPyConnection, migration_id: str
                     "message": f"Orphaned OPEN Repair Order {r_id} references nonexistent vehicle VIN '{vin}'."
                 })
         else:
-            # Closed or VOID RO missing FKs flagged as WARNING Tier 2
-            if not has_cust or not has_vin:
+            # Closed or VOID RO missing FKs flagged as WARNING Tier 2 (except internal IN_RECON ROs)
+            if not is_internal_recon and (not has_cust or not has_vin):
                 missing_links = [label for label, found in (("customer", has_cust), ("vehicle", has_vin)) if not found]
                 findings.append({
                     "finding_id": f"find_{uuid.uuid4().hex[:10]}",

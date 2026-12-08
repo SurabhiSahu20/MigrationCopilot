@@ -1052,6 +1052,45 @@
         "title": "DomainsOverviewResponse",
         "type": "object"
       },
+      "EvaluationClassification": {
+        "additionalProperties": true,
+        "properties": {
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "false_negatives": {
+            "title": "False Negatives",
+            "type": "integer"
+          },
+          "false_positives": {
+            "title": "False Positives",
+            "type": "integer"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          },
+          "true_positives": {
+            "title": "True Positives",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "true_positives",
+          "false_positives",
+          "false_negatives",
+          "precision",
+          "recall",
+          "f1"
+        ],
+        "title": "EvaluationClassification",
+        "type": "object"
+      },
       "EvaluationControl": {
         "additionalProperties": true,
         "properties": {
@@ -1136,6 +1175,14 @@
       "EvaluationFault": {
         "additionalProperties": true,
         "properties": {
+          "by_domain": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EvaluationClassification"
+            },
+            "default": {},
+            "title": "By Domain",
+            "type": "object"
+          },
           "by_rule": {
             "items": {
               "$ref": "#/components/schemas/EvaluationRule"
@@ -1145,6 +1192,16 @@
           },
           "check_digit_x_controls": {
             "$ref": "#/components/schemas/EvaluationControl"
+          },
+          "cross_domain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationClassification"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "f1": {
             "title": "F1",
@@ -1169,6 +1226,16 @@
           "true_positives": {
             "title": "True Positives",
             "type": "integer"
+          },
+          "xd_hard_negative_controls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
