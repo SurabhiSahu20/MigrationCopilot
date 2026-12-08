@@ -111,7 +111,7 @@ def generate_fallback_mapping(
     target_table = spec.target_table if spec else get_source_targets().get(table_name, "customers_unified")
     known_mappings = config.get("mappings", {})
     known_quarantine = config.get("quarantine", {})
-    assigned = {(target_table, known_mappings[column][0]) for column in all_table_cols & known_mappings.keys()}
+    assigned = {known_mappings[column][0] for column in all_table_cols & known_mappings.keys()}
     canonical_defs = get_canonical_table_definitions()
 
     mappings: List[ColumnMappingProposal] = []
@@ -145,15 +145,21 @@ def generate_fallback_mapping(
             ))
         else:
             targets = [target_table, *spec.extra_targets] if spec else [target_table]
-            fields = {f"{target}.{field['name']}": field["name"] for target in targets
-                      for field in canonical_defs.get(target, {}).get("fields", [])
-                      if projected_field(table_name, target, field["name"])
-                      and (target, field["name"]) not in assigned}
-            ranked = sorted(((lexical_score(col, name, vocabulary=vocabulary), key) for key, name in fields.items()), reverse=True)
-            score, key = ranked[0] if ranked else (0, "")
+            fields = {}
+            for target in targets:
+                for field in canonical_defs.get(target, {}).get("fields", []):
+                    name = field["name"]
+                    if name not in assigned and projected_field(table_name, target, name):
+                        # Shared fields project into one source slot. Prefer the primary target.
+                        fields.setdefault(name, target)
+            ranked = sorted(
+                ((lexical_score(col, name, vocabulary=vocabulary), name) for name in fields),
+                reverse=True,
+            )
+            score, field = ranked[0] if ranked else (0, "")
             if score >= 65 and (len(ranked) == 1 or score > ranked[1][0]):
-                target, field = key.split(".")
-                assigned.add((target, field))
+                target = fields[field]
+                assigned.add(field)
                 mappings.append(ColumnMappingProposal(
                     legacy_table=table_name,
                     legacy_column=col,

@@ -2,6 +2,7 @@
 
 ## CSV uploads and custom quarantine mappings · 2026-12-08
 
+- The Upload screen shows header and row rules, encoding, separators, size limits, a CSV example, and the required fields for each source table. Validated all eight documented field sets against deterministic mapping. Shared GL header and line fields use the primary projection so `journal_entry_id` maps once.
 - Render commit `ad697ae` staged the synthetic customers CSV with 60 rows through the browser upload button and saved `LEGACY_FLAG_X` as `migration_flag`. All 82 backend tests, four frontend tests, TypeScript and the production build passed. The signed release regression verified original custom values and the archive signature.
 - Render now uses the authenticated, bounded file ingestion route. CSV supports UTF-8 and Windows-1252 along with comma, semicolon, pipe, and tab separators. Additional batches from the upload screen stay in the same migration, and the staged list shows every accepted table.
 - Uploaded data uses deterministic mapping on the hosted Gemini setup. Live Gemini remains limited to the built-in synthetic bundle.

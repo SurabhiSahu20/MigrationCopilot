@@ -173,6 +173,10 @@ def test_transform_guard_and_independent_fuzzy_baseline(workspace):
     assert transform("12.5", "line_total", "integer_cents") is None
     assert generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}).mappings
     assert not generate_fallback_mapping("raw_vehicles", {"VH_ID_17"}, use_fixture_lookup=False).mappings
+    journal = generate_fallback_mapping("raw_gl_journals", {"journal_entry_id"}, use_fixture_lookup=False)
+    assert [(proposal.target_table, proposal.target_column) for proposal in journal.mappings] == [
+        ("gl_journal_lines", "journal_entry_id"),
+    ]
 
 
 @pytest.mark.asyncio

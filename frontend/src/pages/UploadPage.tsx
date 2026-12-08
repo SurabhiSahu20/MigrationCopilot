@@ -24,6 +24,69 @@ const tableOptions = {
   raw_gl_journals: 'GL journal lines',
 };
 
+const requiredFields: Record<Exclude<keyof typeof tableOptions, 'auto'>, string[]> = {
+  raw_customers_sales: ['unified_customer_id', 'customer_deposit'],
+  raw_customers_service: ['unified_customer_id', 'balance_due'],
+  raw_customers_accounting: ['unified_customer_id', 'customer_deposit', 'balance_due'],
+  raw_vehicles: ['vin'],
+  raw_inventory: ['stock_number', 'vin', 'vehicle_cost', 'floor_plan_balance'],
+  raw_repair_orders: ['ro_id', 'status', 'ro_total', 'balance_due'],
+  raw_ro_lines: ['ro_line_id', 'ro_id', 'labor_amount', 'parts_amount', 'line_total'],
+  raw_gl_journals: ['journal_entry_id', 'debit_amount', 'credit_amount'],
+};
+
+function UploadFormatGuide() {
+  return (
+    <section aria-labelledby="upload-format-title" className="mt-4 w-full rounded-lg border border-[#243554] bg-[#0A1120] p-4 text-left text-xs text-[#CBD5E1]">
+      <h5 id="upload-format-title" className="text-sm font-semibold text-[#F1F5F9]">File format requirements</h5>
+      <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+        <li>Put the column names on row 1. Remove report titles, dates, and blank rows above the headers.</li>
+        <li>Give every column a unique, nonempty name. Remove unnamed columns and trailing separators.</li>
+        <li>Keep the same number of fields in each data row. In a comma-separated CSV, quote a value containing a comma, such as <code>"Smith, Alex"</code>.</li>
+        <li>Use one source table per file. If auto-detection is ambiguous, select the table from the dropdown next to your file.</li>
+      </ol>
+
+      <p className="mt-3 font-semibold text-[#F1F5F9]">Example for Sales or general customers</p>
+      <pre className="mt-1 overflow-x-auto rounded border border-[#243554] bg-[#111C33] p-2 text-[#5EEAD4]"><code>{
+        'unified_customer_id,first_name,last_name,customer_deposit\nS-0001,Alex,Patel,0.00'
+      }</code></pre>
+
+      <dl className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+        <div><dt className="font-semibold text-[#F1F5F9]">CSV</dt><dd>UTF-8 or Windows-1252. Comma, semicolon, pipe, or tab separators.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">XLSX</dt><dd>One worksheet with headers on row 1.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>8 MiB per file and 16 MiB per upload. Up to 8 files per batch.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>25,000 data rows, 128 columns, and 32,768 characters per cell.</dd></div>
+      </dl>
+
+      <details className="mt-3 border-t border-[#243554] pt-3">
+        <summary className="cursor-pointer font-semibold text-[#5EEAD4]">Required fields for each source table</summary>
+        <p className="mt-2">Use these header names when creating a file, or map equivalent legacy headers to these fields after upload. The migration checks require these mappings.</p>
+        <table className="mt-2 w-full text-left">
+          <thead>
+            <tr className="border-b border-[#243554] text-[#F1F5F9]">
+              <th scope="col" className="pb-1 pr-3">Source table</th>
+              <th scope="col" className="pb-1">Required fields</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(requiredFields).map(([source, fields]) => (
+              <tr key={source} className="border-b border-[#243554]/50 last:border-0">
+                <th scope="row" className="py-1.5 pr-3 align-top font-medium">{tableOptions[source as keyof typeof requiredFields]}</th>
+                <td className="py-1.5 align-top">
+                  {fields.map((field, index) => <React.Fragment key={field}>
+                    {index > 0 && ', '}<code className="break-words text-[#5EEAD4]">{field}</code>
+                  </React.Fragment>)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2">Use plain decimal amounts such as <code>25.00</code>, ISO dates such as <code>2026-06-25</code>, and 17-character VINs. Repair order lines reference the matching <code>ro_id</code>. Journal lines for the same entry share a <code>journal_entry_id</code>.</p>
+      </details>
+    </section>
+  );
+}
+
 export const UploadPage: React.FC = () => {
   const navigate = useNavigate();
   const { setActiveMigration } = useMigration();
@@ -125,9 +188,7 @@ export const UploadPage: React.FC = () => {
             <UploadCloud className="w-6 h-6 text-[#14B8A6]" />
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
-          <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Choose up to eight CSV or XLSX files. Each file can contain up to 25,000 rows and 128 columns.
-          </p>
+          <UploadFormatGuide />
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
             <span>Choose files</span>
             <input
