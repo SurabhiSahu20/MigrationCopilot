@@ -35,8 +35,11 @@ else:
 @asynccontextmanager
 async def lifespan(app):
     if settings.secure_cookies:
-        origin = urlsplit(settings.FRONTEND_ORIGIN)
-        if settings.DEMO_MODE or origin.scheme != "https" or not origin.hostname or origin.path:
+        origins = [urlsplit(value) for value in settings.frontend_origins]
+        if settings.DEMO_MODE or not settings.FRONTEND_ORIGIN or any(
+            origin.scheme != "https" or not origin.hostname or origin.path or origin.query
+            or origin.fragment or origin.username is not None for origin in origins
+        ):
             raise RuntimeError("Production requires DEMO_MODE=false and an exact HTTPS FRONTEND_ORIGIN.")
         if not settings.AUTH_USERS_FILE:
             raise RuntimeError("Production requires a private AUTH_USERS_FILE.")
@@ -60,7 +63,7 @@ app.add_middleware(RequestLimits)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_ORIGIN],
+    allow_origins=settings.frontend_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Content-Type", "X-CSRF-Token"],

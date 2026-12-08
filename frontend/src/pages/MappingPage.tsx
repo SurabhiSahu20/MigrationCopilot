@@ -51,7 +51,7 @@ export const MappingPage: React.FC = () => {
   const [selectedQuarantineCol, setSelectedQuarantineCol] = useState<QuarantinedColumn | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { migrationId, refreshStatus } = useMigration();
+  const { migrationId, refreshStatus, liveAIProvider } = useMigration();
   const activeMigrationId = migrationId ?? '';
 
   const loadCurrentMappings = async () => {
@@ -194,12 +194,22 @@ export const MappingPage: React.FC = () => {
         </div>
       )}
 
+      {!mappingMode && liveAIProvider && (
+        <p className="rounded-lg border border-[#14B8A6]/40 bg-[#111C33] p-3 text-xs text-[#CBD5E1]">
+          <strong className="text-[#5EEAD4]">{liveAIProvider} is available.</strong> Header matching handles clear matches and AI reviews the remaining columns.
+        </p>
+      )}
+
       {mappingMode && (
         <p role="status" className="p-3 rounded-lg border border-[#243554] text-xs text-[#94A3B8]">
           Mapping source · {{
             live: 'Header matching + live AI', recorded: 'Header matching + recorded AI', fuzzy: 'Fuzzy baseline',
             cached: 'Legacy fixture lookup', mixed: 'Provider and fallback', fallback: 'Deterministic fallback',
           }[mappingMode]}
+          {(mappingMode === 'live' || mappingMode === 'mixed' || mappingMode === 'recorded') &&
+            <span className="ml-2 font-semibold text-[#5EEAD4]">
+              {proposals.filter(proposal => proposal.reasoning.startsWith('AI suggestion: ')).length} AI suggestions
+            </span>}
         </p>
       )}
 

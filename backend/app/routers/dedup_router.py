@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from app.config import settings
 from app.services.duplicate_adjudicator import DuplicatePairAdvice, adjudicate, local_advice
-from app.services.ai_provider import live_available
+from app.services.ai_provider import live_available, workspace_can_use_provider
 from app.services.masking import collect_raw_pii_set
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
@@ -38,7 +38,10 @@ async def run_dedup(
     conn.execute("UPDATE migrations SET dedup_run_id = ? WHERE migration_id = ?", [run_id, migration_id])
     conn.execute("DELETE FROM duplicate_advice WHERE migration_id = ?", [migration_id])
     if pairs:
-        live = settings.AI_ADJUDICATION_ENABLED and settings.AI_MODE == "live" and live_available()
+        live = (
+            settings.AI_ADJUDICATION_ENABLED and settings.AI_MODE == "live"
+            and live_available() and workspace_can_use_provider(conn, migration_id)
+        )
         raw_tokens = collect_raw_pii_set(conn) if live else set()
 
         async def advise(evidence, index):

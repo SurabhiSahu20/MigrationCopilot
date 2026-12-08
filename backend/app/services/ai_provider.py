@@ -34,6 +34,17 @@ def live_available():
     return bool(key) and not key.startswith("mock")
 
 
+def workspace_can_use_provider(conn, migration_id):
+    """Allow the built-in bundle or explicitly identified synthetic uploads for Gemini."""
+    if settings.AI_PROVIDER != "gemini" or settings.GEMINI_ALLOW_NON_SYNTHETIC:
+        return True
+    result = conn.execute("""
+        SELECT synthetic_manifest IS NOT NULL OR synthetic_upload
+        FROM migrations WHERE migration_id = ?
+    """, [migration_id]).fetchone()
+    return bool(result and result[0])
+
+
 class ProviderPolicyError(ValueError):
     pass
 
@@ -51,7 +62,7 @@ def reserve_workspace_call(conn, migration_id, provider, wire, max_output):
             ai_reserved_usd = ai_reserved_usd + ?
         WHERE migration_id = ? AND ai_calls < ? AND ai_reserved_tokens + ? <=?
           AND (ai_reserved_usd + ? <= ?)
-          AND (? OR synthetic_manifest IS NOT NULL)
+          AND (? OR synthetic_manifest IS NOT NULL OR synthetic_upload)
         RETURNING ai_calls
     """, [tokens, price, migration_id, settings.AI_MAX_CALLS_PER_MIGRATION, tokens,
           settings.AI_MAX_RESERVED_TOKENS, price, cost_limit if cost_limit is not None else Decimal("999999"),

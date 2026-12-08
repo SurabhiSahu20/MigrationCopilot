@@ -333,7 +333,9 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
         <summary className="cursor-pointer text-[#14B8A6]">Explain finding</summary>
         <p className="mt-2 text-[#F1F5F9]">{finding}</p>
         {isHistoricalWarning && <p>Acknowledging this warning records your review. It leaves the missing link unresolved.</p>}
-        {!isResolved && userRole !== 'viewer' && <div className="mt-2">
+      </details>
+      {!isResolved && userRole !== 'viewer' && <section className="mx-4 my-2 rounded-lg border border-[#14B8A6]/40 bg-[#111C33] p-3 text-xs">
+          <h4 className="mb-1 font-semibold text-[#F1F5F9]">AI review guidance</h4>
           {!assistance && <button type="button" disabled={assisting} onClick={loadAssistance} className="text-[#14B8A6] underline">
             {assisting ? 'Loading review guidance…' : 'Get review guidance'}
           </button>}
@@ -344,8 +346,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
             {assistance.observed != null && assistance.expected != null &&
               <p>Observed {formatDollars(assistance.observed)} · Calculated {formatDollars(assistance.expected)}</p>}
           </div>}
-        </div>}
-      </details>
+        </section>}
 
       {/* Decision Controls */}
       {!isResolved && (

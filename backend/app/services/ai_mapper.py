@@ -13,7 +13,7 @@ from app.services.lexical_mapping import lexical_score, load_vocabulary
 
 from app.config import settings
 from app.services.materializer import get_money_fields, get_source_specs, get_source_targets, projected_field
-from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash
+from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash, workspace_can_use_provider
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
 from app.db.star_schema import get_canonical_table_definitions, get_star_schema
@@ -247,7 +247,7 @@ async def map_single_table(
         for candidate in baseline.mappings:
             if candidate.legacy_column in pending:
                 candidate.reasoning = f"Fallback suggestion: {candidate.reasoning}"[:500]
-    if mode == "live" and settings.AI_PROVIDER == "gemini" and not synthetic and not settings.GEMINI_ALLOW_NON_SYNTHETIC:
+    if mode == "live" and not workspace_can_use_provider(conn, migration_id):
         event(reason="gemini_synthetic_only")
         return baseline, True
 

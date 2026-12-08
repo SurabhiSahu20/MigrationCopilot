@@ -36,6 +36,10 @@ Set `AUTH_USERS_FILE` to the absolute path of the mode-0600 file. Use separate a
 
 Use HTTPS, `APP_ENV=production`, `DEMO_MODE=false`, and the exact HTTPS `FRONTEND_ORIGIN`. Serve the UI and API on the same site for the strict session cookie. Production cookies are Secure and HttpOnly, expire after 30 minutes by default, and are revoked on logout. Mutating requests and downloads require the session’s CSRF header. Configure the reverse proxy to trust only its own forwarded headers and enforce a 16 MiB request-body cap. Use one backend worker per instance because sessions, rate limits, and workspaces are in memory.
 
+### Vercel frontend
+
+Keep the API on Render so the DuckDB workspace stays in a single process. In Vercel, set the project root to `frontend` and deploy the desired Git branch. The Vercel configuration sends same-origin API and health requests to the Render service and leaves API responses uncached. Set `VERCEL_FRONTEND_ORIGIN` on the Render backend to the exact production HTTPS Vercel origin, then redeploy Render. This gives the production Vercel site the same session and CSRF protections. The browser and Vercel build do not receive provider credentials.
+
 ### Environment
 
 The launcher uses [.env.example](.env.example) to initialize backend settings. Shell variables override `.env`. The launcher passes `VITE_API_BASE_URL` from the shell, with a localhost default. Use the same host for the UI and API so the session cookie is sent.
@@ -97,7 +101,7 @@ Ed25519 authenticates the exact CSV bytes and canonical report sections. A separ
 
 ### Custom uploads
 
-Upload up to eight CSV or XLSX files per batch. CSV supports UTF-8 and Windows-1252 with comma, semicolon, pipe, or tab separators. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. On Render, uploaded files use deterministic mapping. Live Gemini is reserved for the built-in synthetic bundle. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
+Upload up to eight CSV or XLSX files per batch. CSV supports UTF-8 and Windows-1252 with comma, semicolon, pipe, or tab separators. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 8 MiB per file, 16 MiB per request, 25,000 rows, and 128 columns. On Render, the built-in bundle and uploads marked as synthetic test data can use live Gemini. Leave the checkbox clear for real or confidential data. A batch uploaded without the checkbox disables Gemini for that migration. Provider requests still pass through the Privacy Wall. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
 
 ### Synthetic evaluation
 

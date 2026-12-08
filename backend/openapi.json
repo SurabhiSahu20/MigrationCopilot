@@ -58,6 +58,11 @@
               }
             ],
             "title": "Migration Id"
+          },
+          "synthetic_upload": {
+            "default": false,
+            "title": "Synthetic Upload",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2194,9 +2199,29 @@
       "MigrationStatus": {
         "additionalProperties": true,
         "properties": {
+          "ai_provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anthropic",
+                  "gemini"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Provider"
+          },
           "current_step": {
             "title": "Current Step",
             "type": "integer"
+          },
+          "live_ai_available": {
+            "default": false,
+            "title": "Live Ai Available",
+            "type": "boolean"
           },
           "migration_id": {
             "title": "Migration Id",

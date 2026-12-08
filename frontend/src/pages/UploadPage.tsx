@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMigration } from '../components/Layout';
+import { AIFeatureShowcase } from '../components/AIFeatureShowcase';
 import { uploadApi } from '../api/client';
 import { StagedTableInfo } from '../api/types';
 import {
@@ -89,12 +90,13 @@ function UploadFormatGuide() {
 
 export const UploadPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setActiveMigration } = useMigration();
+  const { setActiveMigration, availableStep, liveAIProvider } = useMigration();
   const [files, setFiles] = useState<{file: File; table: string}[]>([]);
   const [loading, setLoading] = useState(false);
   const [stagedTables, setStagedTables] = useState<StagedTableInfo[]>([]);
   const [migrationId, setMigrationId] = useState<string | null>(null);
   const [fileMigrationId, setFileMigrationId] = useState<string>();
+  const [syntheticUpload, setSyntheticUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleLoadSynthetic = async () => {
@@ -123,9 +125,11 @@ export const UploadPage: React.FC = () => {
         formData.append('files', file);
         formData.append('assignments', table);
       });
+      if (syntheticUpload) formData.append('synthetic_upload', 'true');
       const res = await uploadApi.uploadFiles(formData, fileMigrationId);
       setFileMigrationId(res.migration_id);
       setFiles([]);
+      setSyntheticUpload(false);
       setMigrationId(res.migration_id);
       setStagedTables(res.tables);
       setActiveMigration(res.migration_id);
@@ -157,6 +161,8 @@ export const UploadPage: React.FC = () => {
           <span>{error}</span>
         </div>
       )}
+
+      <AIFeatureShowcase availableStep={availableStep} provider={liveAIProvider} />
 
       {/* Main Ingest Action Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -197,6 +203,7 @@ export const UploadPage: React.FC = () => {
               accept=".csv,.xlsx"
               onChange={(event) => {
                 setFiles(Array.from(event.target.files ?? [], file => ({file, table: 'auto'})));
+                setSyntheticUpload(false);
                 event.target.value = '';
                 setError(null);
               }}
@@ -215,6 +222,14 @@ export const UploadPage: React.FC = () => {
                 </select>
               </label>
             ))}
+            <label className="flex gap-2 rounded-lg border border-[#14B8A6]/40 bg-[#0A1120] p-3 text-xs">
+              <input type="checkbox" checked={syntheticUpload} onChange={event => setSyntheticUpload(event.target.checked)}
+                className="mt-0.5 size-4 accent-[#14B8A6]" />
+              <span>
+                <strong className="block text-[#F1F5F9]">Use live AI for these synthetic files</strong>
+                <span className="mt-1 block text-[#94A3B8]">Select only for fictional test data with no real customer or confidential information. The provider receives masked metadata. Select this for every batch in this migration.</span>
+              </span>
+            </label>
             <button type="button" disabled={loading} onClick={handleFileUpload}
               className="mt-2 rounded bg-[#14B8A6] px-4 py-2 text-xs font-semibold text-[#0A1120]">
               {loading ? 'Staging…' : 'Upload selected files'}

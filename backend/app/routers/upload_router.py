@@ -33,6 +33,7 @@ async def upload_files(
     files: list[UploadFile] = File(...),
     migration_id: str | None = Form(None),
     assignments: list[str] = Form(default=[]),
+    synthetic_upload: bool = Form(False),
     user: User = Depends(require_role(DATA_ROLES)),
 ):
     max_files = max(MAX_FILES, len(get_source_targets()))
@@ -63,9 +64,11 @@ async def upload_files(
     try:
         invalidate_downstream(conn, mid)
         conn.execute("""
-            UPDATE migrations SET current_step = 2, synthetic_manifest = NULL,
-                mapping_benchmark = NULL, mapping_mode = NULL WHERE migration_id = ?
-        """, [mid])
+            UPDATE migrations SET current_step = 2,
+                synthetic_upload = ? AND (? OR synthetic_upload OR synthetic_manifest IS NOT NULL),
+                synthetic_manifest = NULL, mapping_benchmark = NULL, mapping_mode = NULL
+            WHERE migration_id = ?
+        """, [synthetic_upload, migration_id is None, mid])
         conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [mid])
         for table, frame in parsed:
             ingest_dataframe_to_raw_table(conn, frame, table)

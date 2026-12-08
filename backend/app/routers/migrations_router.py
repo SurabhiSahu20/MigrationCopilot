@@ -2,6 +2,8 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import get_current_user
+from app.config import settings
+from app.services.ai_provider import live_available, workspace_can_use_provider
 from app.models.api import MigrationStatus
 from app.models.auth import User
 from app.db.duckdb_manager import find_workspace_db
@@ -38,5 +40,7 @@ async def get_migration_status(
         "unexplained_dollars": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "unexplained_dollars_decimal": str(reconciliation.unexplained_dollars) if reconciliation else "0.00",
         "tier3_pending_count": reconciliation.tier3_pending_count if reconciliation else 0,
-        "privacy_wall_active": True
+        "privacy_wall_active": True,
+        "live_ai_available": settings.AI_MODE == "live" and live_available() and workspace_can_use_provider(conn, migration_id),
+        "ai_provider": settings.AI_PROVIDER,
     }

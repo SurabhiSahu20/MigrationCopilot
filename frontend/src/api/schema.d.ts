@@ -644,6 +644,11 @@ export interface components {
             files: string[];
             /** Migration Id */
             migration_id?: string | null;
+            /**
+             * Synthetic Upload
+             * @default false
+             */
+            synthetic_upload: boolean;
         };
         /** ControlBlocker */
         ControlBlocker: {
@@ -1422,8 +1427,15 @@ export interface components {
         };
         /** MigrationStatus */
         MigrationStatus: {
+            /** Ai Provider */
+            ai_provider?: ("anthropic" | "gemini") | null;
             /** Current Step */
             current_step: number;
+            /**
+             * Live Ai Available
+             * @default false
+             */
+            live_ai_available: boolean;
             /** Migration Id */
             migration_id: string;
             /** Privacy Wall Active */

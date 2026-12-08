@@ -134,7 +134,7 @@ def limit_login(request):
 
 def origin_check(request):
     origin = request.headers.get("origin")
-    if origin and origin not in {settings.FRONTEND_ORIGIN, str(request.base_url).rstrip("/")}:
+    if origin and origin not in {*settings.frontend_origins, str(request.base_url).rstrip("/")}:
         raise HTTPException(403, "Unexpected request origin.")
 
 
