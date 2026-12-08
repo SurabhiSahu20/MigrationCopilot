@@ -12,7 +12,13 @@ Surabhi Sahu · Swara Mandale · Veerta Shrivastava
 
 **[Open the live demo → migration-copilot-demo.onrender.com](https://migration-copilot-demo.onrender.com/login)**
 
-> The demo runs on a free Render instance, so the first load can take up to a minute while it wakes up. Sign in with the demo credentials shared in the presentation, then click **Load Synthetic Legacy DMS Bundle** to walk through the pipeline. The hosted demo uses the cached synthetic mapping mode.
+#### Demo Credentials
+| Role | Username | Password |
+| --- | --- | --- |
+| `controller` | `demo-controller` | `DyGyJ0Ub1FEs+4T9DjX8ZkX6XA9pEMp98Xg52qachzY=` |
+
+> The demo runs on a free Render instance, so the first load can take up to a minute while it wakes up. Sign in with the demo credentials above, then click **Load Synthetic Legacy DMS Bundle** to walk through the pipeline. The hosted demo uses the cached synthetic mapping mode.
+
 ---
 ## Overview
 
@@ -21,10 +27,10 @@ Dealerships hesitate to switch off legacy Dealer Management Systems (DMS) to mod
 **Migration Copilot** turns raw, cryptic legacy dealership exports into a **STAR-aligned, cryptographically signed Tekion-ready data package**, complete with a **Before & After Reconciliation Report** proving **zero unexplained dollars**.
 
 ```
-[1. Ingest Files] ─▶ [2. Profile & Mask] ─▶ [3. AI Mapping] ─▶ [4. Rule Checks] ─▶ [5. Deduplicate]
-                                                                                          │
-  [7. Signed STAR Package & Report] ◀──┬── [No: Clean Record] ◀── [Safety Checkpoint] ◀───┘
-                                       └── [Yes: Touches Money / Fails Check] ─▶ [6. Human Review]
+[1. Ingest Files] ─▶ [2. Domains] ─▶ [3. Profile & Mask] ─▶ [4. AI Mapping] ─▶ [5. Rule Checks] ─▶ [6. Deduplicate]
+                                                                                                          │
+  [8. Signed STAR Package & Report] ◀──┬── [No: Clean Record] ◀── [Safety Checkpoint] ◀───────────────────┘
+                                       └── [Yes: Touches Money / Fails Check] ─▶ [7. Human Review]
 ```
 
 ### Why Existing Cloud Tools Aren't Enough
@@ -69,17 +75,18 @@ Beyond the core pipeline, the prototype organizes validation, control totals, an
 
 ---
 
-## End-to-End 7-Step Workflow
+## End-to-End 8-Step Workflow
 
 | Step | Route | What Happens |
 | --- | --- | --- |
 | **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 25,000 rows & 128 cols each) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
-| **2. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
-| **3. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
-| **4. Rule Engine** | `/validation` & `/domains` | Materializes approved mappings into canonical DuckDB tables and executes deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
-| **5. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
-| **6. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
-| **7. Report & Sign-Off** | `/report` | Tracks 6 exact `Decimal` control totals (`ro_total`, `ro_line_total`, `gl_debits`, `gl_credits`, `customer_deposit`, `balance_due`). Enforces a hard `409` release gate until `unexplained_dollars == $0.00`, `tier3_pending_count == 0`, and all active domains are signed off. Exports an Ed25519-signed ZIP + PDF + JSON, then wipes temporary state. |
+| **2. Domains** | `/domains` | Inspects header-based source file classification (`DETECTED`, `AMBIGUOUS`, or collisions with manual table reassignment), previews the scoped rule plan, confirms active domain packs (`core`, `service`, `accounting`, `inventory`) before profiling, and tracks per-domain & cross-domain sign-offs. |
+| **3. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
+| **4. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
+| **5. Rule Engine** | `/validation` | Materializes approved mappings into canonical DuckDB tables and executes scoped deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
+| **6. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
+| **7. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
+| **8. Report & Sign-Off** | `/report` | Tracks 6 exact `Decimal` control totals (`ro_total`, `ro_line_total`, `gl_debits`, `gl_credits`, `customer_deposit`, `balance_due`). Enforces a hard `409` release gate until `unexplained_dollars == $0.00`, `tier3_pending_count == 0`, and all active domains are signed off. Exports an Ed25519-signed ZIP + PDF + JSON, then wipes temporary state. |
 
 ---
 
@@ -306,3 +313,7 @@ Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/A
 - **In-memory state & hosted demo:** Active DuckDB workspaces, sessions, and rate limits live in process memory (single backend worker), so a server restart clears active migrations. A hosted demo on a free Render instance (`render.yaml`) may take about a minute to wake from sleep and will clear in-memory workspaces on restart.
 
 ---
+
+## Presentation (PPT)
+
+**[View Project Presentation (PPT) →](<PPT_LINK>)**
