@@ -125,7 +125,7 @@ def report_sections(conn, migration_id, reconciliation):
     signoffs = active_domain_signoffs(conn, migration_id)
     domains_payload = {
         pack.name: domain_report_section(conn, migration_id, pack, reconciliation, signoff=signoffs.get(pack.name))
-        for pack in active_packs(conn)
+        for pack in active_packs(conn, migration_id)
     }
     return {
         "control_totals": reconciliation.summary(),

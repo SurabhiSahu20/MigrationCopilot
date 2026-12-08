@@ -4,6 +4,7 @@ import re
 import uuid
 from decimal import Decimal
 from app.services.materializer import approved_projection, get_customer_sources, source_rows
+from app.services.reconciliation import active_packs
 from typing import Dict, List, Any, Set, Tuple, Optional
 import duckdb
 from app.services.duplicate_adjudicator import describe_pair, surname, weighted_score
@@ -63,33 +64,35 @@ class UnionFind:
 
 def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: str, *, advisory_pairs=None) -> Dict[str, Any]:
     """Execute rapidfuzz cross-department deduplication across Sales, Service, and Accounting."""
-    
-    _, bindings, _ = approved_projection(conn, migration_id)
-    vins = {}
-    for owner, vin in conn.execute("""
-        SELECT unified_customer_id, vin FROM vehicles
-        UNION SELECT legacy_customer_id, vin FROM repair_orders
-    """).fetchall():
-        if owner and vin:
-            vins.setdefault(owner, set()).add(vin)
+    active = active_packs(conn, migration_id)
+    active_names = {p.name for p in active}
     raw_records = []
-    for table, dept in get_customer_sources().items():
-        for row in source_rows(conn, table, bindings[table]):
-            if not row.get("unified_customer_id"):
-                continue
-            raw_records.append({
-                "legacy_id": row["unified_customer_id"],
-                "source_table": table,
-                "dept": dept,
-                "vins": vins.get(row["unified_customer_id"], set()),
-                "fname": row.get("first_name", ""),
-                "lname": row.get("last_name", ""),
-                "email": row.get("email", "").lower(),
-                "phone": normalize_phone(row.get("phone")),
-                "address": row.get("address", ""),
-                "deposit": row.get("customer_deposit", Decimal("0.00")),
-                "balance": row.get("balance_due", Decimal("0.00")),
-            })
+    if "core" in active_names:
+        _, bindings, _ = approved_projection(conn, migration_id)
+        vins = {}
+        for owner, vin in conn.execute("""
+            SELECT unified_customer_id, vin FROM vehicles
+            UNION SELECT legacy_customer_id, vin FROM repair_orders
+        """).fetchall():
+            if owner and vin:
+                vins.setdefault(owner, set()).add(vin)
+        for table, dept in get_customer_sources().items():
+            for row in source_rows(conn, table, bindings[table]):
+                if not row.get("unified_customer_id"):
+                    continue
+                raw_records.append({
+                    "legacy_id": row["unified_customer_id"],
+                    "source_table": table,
+                    "dept": dept,
+                    "vins": vins.get(row["unified_customer_id"], set()),
+                    "fname": row.get("first_name", ""),
+                    "lname": row.get("last_name", ""),
+                    "email": row.get("email", "").lower(),
+                    "phone": normalize_phone(row.get("phone")),
+                    "address": row.get("address", ""),
+                    "deposit": row.get("customer_deposit", Decimal("0.00")),
+                    "balance": row.get("balance_due", Decimal("0.00")),
+                })
 
     records_by_id = {rec["legacy_id"]: rec for rec in raw_records}
     
@@ -260,58 +263,61 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
     if advisory_pairs is not None:
         advisory_pairs.extend((cluster_ids[uf.find(first)], evidence) for first, _, evidence in uncertain)
 
-    # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
-    if not conn.execute("SELECT 1 FROM repair_orders LIMIT 1").fetchone():
-        from app.services.materializer import materialize_raw_to_canonical
-        materialize_raw_to_canonical(conn, migration_id)
-
-    # Remap repair_orders.legacy_customer_id to unified_customer_id
-    conn.execute("""
-        UPDATE repair_orders
-        SET unified_customer_id = (
-            SELECT ml.unified_customer_id
-            FROM merge_lineage ml
-            WHERE ml.legacy_customer_id = repair_orders.legacy_customer_id
-            LIMIT 1
-        )
-    """)
-
     conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM validation_findings WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST'", [migration_id])
-    conn.execute("""
-        INSERT INTO validation_findings (
-            finding_id, migration_id, rule_id, domain, severity, tier, touches_money,
-            entity_table, record_ref, legacy_value, expected_value, delta_amount, message
-        )
-        SELECT uuid(), ?, 'RULE_FK_005_POST', 'service',
-            CASE WHEN ro.status = 'OPEN' THEN 'CRITICAL' ELSE 'WARNING' END,
-            CASE WHEN ro.status = 'OPEN' THEN 3 ELSE 2 END,
-            ro.status = 'OPEN' AND COALESCE(ro.ro_total, 0.00) <> 0.00,
-            'repair_orders', ro.ro_id, ro.legacy_customer_id, 'Valid unified customer ID',
-            CASE WHEN ro.status = 'OPEN' THEN ro.ro_total ELSE 0.00 END,
-            'Repair order has no customer link after deduplication.'
-        FROM repair_orders ro
-        LEFT JOIN customers_unified u ON ro.unified_customer_id = u.unified_customer_id
-        WHERE u.unified_customer_id IS NULL
-          AND NOT (
-              (ro.legacy_customer_id IS NULL OR trim(ro.legacy_customer_id) = '')
-              AND UPPER(COALESCE(ro.status, '')) <> 'OPEN'
-              AND EXISTS (
-                  SELECT 1 FROM inventory_units iu
-                  WHERE iu.vin = ro.vin AND UPPER(COALESCE(iu.status, '')) = 'IN_RECON'
+    if "service" in active_names:
+        # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
+        if not conn.execute("SELECT 1 FROM repair_orders LIMIT 1").fetchone():
+            from app.services.materializer import materialize_raw_to_canonical
+            materialize_raw_to_canonical(conn, migration_id, packs=active)
+
+        # Remap repair_orders.legacy_customer_id to unified_customer_id
+        conn.execute("""
+            UPDATE repair_orders
+            SET unified_customer_id = (
+                SELECT ml.unified_customer_id
+                FROM merge_lineage ml
+                WHERE ml.legacy_customer_id = repair_orders.legacy_customer_id
+                LIMIT 1
+            )
+        """)
+
+        conn.execute("""
+            INSERT INTO validation_findings (
+                finding_id, migration_id, rule_id, domain, severity, tier, touches_money,
+                entity_table, record_ref, legacy_value, expected_value, delta_amount, message
+            )
+            SELECT uuid(), ?, 'RULE_FK_005_POST', 'service',
+                CASE WHEN ro.status = 'OPEN' THEN 'CRITICAL' ELSE 'WARNING' END,
+                CASE WHEN ro.status = 'OPEN' THEN 3 ELSE 2 END,
+                ro.status = 'OPEN' AND COALESCE(ro.ro_total, 0.00) <> 0.00,
+                'repair_orders', ro.ro_id, ro.legacy_customer_id, 'Valid unified customer ID',
+                CASE WHEN ro.status = 'OPEN' THEN ro.ro_total ELSE 0.00 END,
+                'Repair order has no customer link after deduplication.'
+            FROM repair_orders ro
+            LEFT JOIN customers_unified u ON ro.unified_customer_id = u.unified_customer_id
+            WHERE u.unified_customer_id IS NULL
+              AND NOT (
+                  (ro.legacy_customer_id IS NULL OR trim(ro.legacy_customer_id) = '')
+                  AND UPPER(COALESCE(ro.status, '')) <> 'OPEN'
+                  AND EXISTS (
+                      SELECT 1 FROM inventory_units iu
+                      WHERE iu.vin = ro.vin AND UPPER(COALESCE(iu.status, '')) = 'IN_RECON'
+                  )
               )
-          )
-    """, [migration_id])
-    conn.execute("""
-        UPDATE repair_orders SET tier = 3 WHERE ro_id IN (
-            SELECT record_ref FROM validation_findings
+        """, [migration_id])
+        conn.execute("""
+            UPDATE repair_orders SET tier = 3 WHERE ro_id IN (
+                SELECT record_ref FROM validation_findings
+                WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST' AND tier = 3
+            )
+        """, [migration_id])
+        post_unlinked_count = conn.execute("""
+            SELECT COUNT(*) FROM validation_findings
             WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST' AND tier = 3
-        )
-    """, [migration_id])
-    post_unlinked_count = conn.execute("""
-        SELECT COUNT(*) FROM validation_findings
-        WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST' AND tier = 3
-    """, [migration_id]).fetchone()[0]
+        """, [migration_id]).fetchone()[0]
+    else:
+        post_unlinked_count = 0
     conn.execute("""
         UPDATE migrations SET current_step = 5,
             stale_from_step = CASE WHEN stale_from_step IS NOT NULL THEN 6 END

@@ -74,7 +74,7 @@ def _viewer_domains(conn, migration_id: str, reconciliation, raw_domains: dict |
             "decisions": [],
             "signoff": None,
         }
-        for pack in active_packs(conn)
+        for pack in active_packs(conn, migration_id)
     }
 
 

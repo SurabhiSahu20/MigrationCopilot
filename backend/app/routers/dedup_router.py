@@ -30,9 +30,6 @@ async def run_dedup(
     step = conn.execute("SELECT current_step FROM migrations").fetchone()[0]
     if step < 4 or step >= 6:
         raise HTTPException(409, "Run validation before deduplication.")
-    raw_count = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'raw_customers_%'").fetchone()[0]
-    if raw_count == 0:
-        raise HTTPException(status_code=400, detail="No staged customer tables found. Please ingest files first.")
     
     pairs = [] if settings.AI_ADJUDICATION_ENABLED else None
     run_id = str(uuid4())

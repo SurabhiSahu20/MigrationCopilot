@@ -46,18 +46,19 @@ def test_b4_gates_status_and_confirm_unconfirm_flow(monkeypatch):
             assert cls_data["unassigned_count"] == 0
             assert len(cls_data["available_targets"]) >= 7
 
-            # service depends on core -> rule_plan expands both and marks inventory/accounting inactive.
+            # service depends on core, which has no uploaded files -> only service is active and a dependency warning is shown.
             plan = cls_data["rule_plan"]
-            assert plan["active_domains"] == ["core", "service"]
+            assert plan["active_domains"] == ["service"]
             by_dom = {d["domain"]: d for d in plan["domains"]}
             assert by_dom["service"]["active"] is True
             assert by_dom["service"]["reason"] == "source_assigned"
-            assert by_dom["core"]["active"] is True
-            assert by_dom["core"]["reason"] == "dependency"
+            assert by_dom["core"]["active"] is False
+            assert by_dom["core"]["reason"] == "not_present"
             assert by_dom["accounting"]["active"] is False
             assert by_dom["accounting"]["rule_ids"] == []
             assert len(by_dom["accounting"]["skipped_rule_ids"]) > 0
             assert all(not xd["will_run"] for xd in plan["cross_domain_rules"])
+            assert any("core" in w and "service" in w for w in plan["warnings"])
 
             # Viewer cannot mutate or confirm/unconfirm domains.
             _login(client, "viewer")
@@ -95,9 +96,10 @@ def test_b4_gates_status_and_confirm_unconfirm_flow(monkeypatch):
             assert conf.status_code == 200, conf.text
             conf_data = conf.json()
             assert conf_data["domains_confirmed"] is True
-            assert conf_data["active_domains"] == ["core", "service"]
+            assert conf_data["active_domains"] == ["service"]
             assert conf_data["domains_confirmed_by"]
             assert conf_data["domains_confirmed_at"]
+            assert any("core" in w for w in conf_data["warnings"])
 
             conn = find_workspace_db(mid)
             ledger_row = conn.execute(
@@ -108,12 +110,12 @@ def test_b4_gates_status_and_confirm_unconfirm_flow(monkeypatch):
                 """,
                 [mid],
             ).fetchone()
-            assert ledger_row == ("domains", "core, service", 0, "DOMAINS_CONFIRMED", False)
+            assert ledger_row == ("domains", "service", 0, "DOMAINS_CONFIRMED", False)
 
             st_after = client.get(f"/api/migrations/{mid}/status")
             assert st_after.status_code == 200
             assert st_after.json()["domains_confirmed"] is True
-            assert st_after.json()["active_domains"] == ["core", "service"]
+            assert st_after.json()["active_domains"] == ["service"]
             assert client.get(f"/api/profile/{mid}").status_code == 200
 
             # Unconfirm re-gates downstream routes while preserving staged files.

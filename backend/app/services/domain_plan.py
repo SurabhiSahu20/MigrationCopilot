@@ -34,22 +34,6 @@ def _raw_table_to_domain() -> dict[str, str]:
     return mapping
 
 
-def _expand_dependencies(direct_domains: set[str], packs_by_name: dict[str, DomainPack]) -> list[str]:
-    expanded = set(direct_domains)
-    changed = True
-    while changed:
-        changed = False
-        for name in list(expanded):
-            pack = packs_by_name.get(name)
-            if pack is None:
-                continue
-            for dep in pack.depends_on:
-                if dep not in expanded:
-                    expanded.add(dep)
-                    changed = True
-    return [pack.name for pack in ordered_packs() if pack.name in expanded]
-
-
 def _format_ts(value: Any) -> str | None:
     if value is None:
         return None
@@ -138,17 +122,23 @@ def _available_targets_metadata() -> list[dict[str, str]]:
 def build_rule_plan(conn: Any, migration_id: str) -> dict[str, Any]:
     """Compute which domain packs, rules, cross-domain checks, and warnings follow from assigned sources."""
     classifications = get_source_classifications(conn, migration_id)
+    existing_raw = {
+        r[0]
+        for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE starts_with(table_name, 'raw_')"
+        ).fetchall()
+    }
     active_files = [c for c in classifications if c.get("assigned_raw_table") != EXCLUDED_SOURCE_MARKER]
     assigned_tables = {
         str(c["assigned_raw_table"])
         for c in active_files
-        if c.get("assigned_raw_table")
+        if c.get("assigned_raw_table") and str(c["assigned_raw_table"]) in existing_raw
     }
     raw_to_domain = _raw_table_to_domain()
     packs_by_name = _packs_by_name()
 
     direct_domains = {raw_to_domain[t] for t in assigned_tables if t in raw_to_domain}
-    active_domains = _expand_dependencies(direct_domains, packs_by_name)
+    active_domains = [pack.name for pack in ordered_packs() if pack.name in direct_domains]
     active_set = set(active_domains)
 
     domain_entries: list[dict[str, Any]] = []
@@ -157,12 +147,7 @@ def build_rule_plan(conn: Any, migration_id: str) -> dict[str, Any]:
         matched_tables = sorted(spec.raw_table for spec in pack.sources if spec.raw_table in assigned_tables)
         is_active = pack.name in active_set
         all_rule_ids = [rule.rule_id for rule in pack.rules]
-        if pack.name in direct_domains:
-            reason = "source_assigned"
-        elif is_active:
-            reason = "dependency"
-        else:
-            reason = "not_present"
+        reason = "source_assigned" if is_active else "not_present"
         if is_active:
             active_rule_count += len(all_rule_ids)
         domain_entries.append(
@@ -212,6 +197,19 @@ def build_rule_plan(conn: Any, migration_id: str) -> dict[str, Any]:
             if msg not in seen_warnings:
                 seen_warnings.add(msg)
                 warnings.append(msg)
+
+    for pack in ordered_packs():
+        if pack.name not in active_set:
+            continue
+        for dep in pack.depends_on:
+            if dep not in active_set:
+                msg = (
+                    f"Domain '{pack.name}' depends on '{dep}', which has no assigned source files; "
+                    f"cross-domain or reference checks involving '{dep}' may skip or flag records."
+                )
+                if msg not in seen_warnings:
+                    seen_warnings.add(msg)
+                    warnings.append(msg)
 
     return {
         "active_domains": active_domains,

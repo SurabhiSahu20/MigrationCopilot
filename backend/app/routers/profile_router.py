@@ -7,7 +7,7 @@ from app.models.api import ProfileResponse
 from app.models.auth import User
 from app.services.workspace import active_workspace, require_domains_confirmed
 from app.services.ingestion import get_staged_tables
-from app.services.reconciliation import records
+from app.services.reconciliation import active_packs, records
 from app.services.masking import (
     build_masked_table_profile,
     collect_raw_pii_set,
@@ -25,7 +25,8 @@ async def get_profile(
     """Generate allowlist-only masked column profiles and verify zero outbound PII."""
     conn = active_workspace(migration_id)
     require_domains_confirmed(conn, migration_id)
-    staged = get_staged_tables(conn)
+    allowed_raw = {spec.raw_table for pack in active_packs(conn, migration_id) for spec in pack.sources}
+    staged = [s for s in get_staged_tables(conn) if s["table_name"] in allowed_raw]
     if not staged:
         raise HTTPException(
             status_code=404,

@@ -528,14 +528,21 @@ async def run_ai_mapping_all_tables(
             "SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'raw_%' ORDER BY table_name"
         ).fetchall()
     ]
-    
+    from app.services.reconciliation import active_packs
+
+    allowed_raw = {spec.raw_table for pack in active_packs(conn, migration_id) for spec in pack.sources}
+    if allowed_raw:
+        raw_tables = [t for t in raw_tables if t in allowed_raw]
+    else:
+        raw_tables = []
+
     raw_pii_set = collect_raw_pii_set(conn) if settings.AI_MODE in {"live", "recorded"} else set()
     conn.execute("DELETE FROM mapping_outbound_requests WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM mapping_runs WHERE migration_id = ?", [migration_id])
 
     # Run concurrently via asyncio.gather per Errata §2.6
     tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot) for t in raw_tables]
-    results = await asyncio.gather(*tasks)
+    results = await asyncio.gather(*tasks) if tasks else []
     
     # Store proposals and quarantined columns into DuckDB
     conn.execute("DELETE FROM mapping_proposals WHERE migration_id = ?", [migration_id])
