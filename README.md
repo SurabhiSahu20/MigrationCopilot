@@ -232,8 +232,12 @@ The launcher initializes `.env` from [.env.example](.env.example). Shell variabl
 ## Signed Export and Workspace Wipe
 
 The reconciliation engine verifies **zero unexplained dollars** across six `Decimal` control fields:
-
-$$\text{unexplained\_dollars} = \text{legacy\_total} - \text{verified\_total} - \text{approved\_adjustments} - \text{explicitly\_excluded\_dollars}$$
+```text
+unexplained_dollars = legacy_total
+                    - verified_total
+                    - approved_adjustments
+                    - explicitly_excluded_dollars
+```
 
 * Release (`POST /api/report/{id}/signoff`) returns HTTP `409` if any dollar remains unexplained, any Tier 3 item is pending, or any active domain pack lacks sign-off.
 * Exports are stored server-side as **Fernet ciphertext** in `EXPORT_DIR/<migration_id>/`. Authorized download (`controller` / `admin`) returns a ZIP containing:
@@ -313,7 +317,3 @@ Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/A
 - **In-memory state & hosted demo:** Active DuckDB workspaces, sessions, and rate limits live in process memory (single backend worker), so a server restart clears active migrations. A hosted demo on a free Render instance (`render.yaml`) may take about a minute to wake from sleep and will clear in-memory workspaces on restart.
 
 ---
-
-## Presentation (PPT)
-
-**[View Project Presentation (PPT) →](<PPT_LINK>)**
