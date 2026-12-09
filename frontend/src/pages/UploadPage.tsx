@@ -55,8 +55,8 @@ function UploadFormatGuide() {
       <dl className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2">
         <div><dt className="font-semibold text-[#F1F5F9]">CSV</dt><dd>UTF-8 or Windows-1252. Comma, semicolon, pipe, or tab separators.</dd></div>
         <div><dt className="font-semibold text-[#F1F5F9]">XLSX</dt><dd>One worksheet with headers on row 1.</dd></div>
-        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>8 MiB per file and 16 MiB per upload. Up to 8 files per batch.</dd></div>
-        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>25,000 data rows, 128 columns, and 32,768 characters per cell.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>32 MiB per file and 64 MiB per upload. Up to 8 files per batch.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>Up to 100,000 data rows, 3,000,000 cells, and 128 columns per file. Up to 32,768 characters per cell.</dd></div>
       </dl>
 
       <details className="mt-3 border-t border-[#243554] pt-3">
@@ -238,9 +238,6 @@ export const UploadPage: React.FC = () => {
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
           <UploadFormatGuide />
-          <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Choose up to seven CSV or XLSX files. Each file can contain up to 100,000 rows, 3,000,000 cells, and 128 columns.
-          </p>
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
             <span>Choose files</span>
             <input

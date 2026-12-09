@@ -1,5 +1,10 @@
 # Migration Copilot progress
 
+## Upload limits shown in the UI · 2026-12-09
+
+- Unified the Upload page and README with the existing per-file limits of 100,000 data rows, 3,000,000 cells, and 128 columns. Removed the duplicate upload summary. The backend limits are unchanged.
+- Brought the existing upload and mapping merge fixes from GitHub main to the Render branch.
+
 ## Live AI for synthetic uploads and demo visibility · 2026-12-08
 
 - Render commit `4c196da` showed all four AI feature cards. A manually uploaded synthetic vehicle CSV produced two live Gemini suggestions for manufacturer code and odometer reading. All 84 backend tests, four frontend tests, TypeScript and the production build passed.
