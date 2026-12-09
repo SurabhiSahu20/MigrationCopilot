@@ -106,6 +106,7 @@ export const authApi = {
 };
 
 export const uploadApi = {
+  listOwnWorkspaces: () => apiRequest<string[]>('/api/workspace/mine'),
   loadSynthetic: () =>
     apiRequest<UploadResponse>('/api/upload/synthetic', { method: 'POST' }),
   uploadFiles: (files: FormData, migrationId?: string) => {

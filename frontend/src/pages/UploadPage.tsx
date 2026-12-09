@@ -100,6 +100,10 @@ export const UploadPage: React.FC = () => {
   const [syntheticUpload, setSyntheticUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [atCapacity, setAtCapacity] = useState(false);
+  const [workspaceIds, setWorkspaceIds] = useState<string[] | null>(null);
+  const [lookupPending, setLookupPending] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,11 +119,26 @@ export const UploadPage: React.FC = () => {
     return () => window.removeEventListener('migration:workspace-expired', syncNotice);
   }, []);
 
+  const findWorkspaces = async () => {
+    setLookupPending(true);
+    setLookupFailed(false);
+    try {
+      setWorkspaceIds(await uploadApi.listOwnWorkspaces());
+    } catch {
+      setLookupFailed(true);
+    } finally {
+      setLookupPending(false);
+    }
+  };
+
   const handleLoadSynthetic = async () => {
     setLoading(true);
     setError(null);
     setWarnings([]);
     setExpiredNotice(null);
+    setAtCapacity(false);
+    setWorkspaceIds(null);
+    setLookupFailed(false);
     try {
       const res = await uploadApi.loadSynthetic();
       setFileMigrationId(undefined);
@@ -129,6 +148,7 @@ export const UploadPage: React.FC = () => {
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
+      setAtCapacity(err.status === 429);
       setError(err.message || 'Failed to load synthetic legacy DMS bundle');
     } finally {
       setLoading(false);
@@ -141,6 +161,9 @@ export const UploadPage: React.FC = () => {
     setError(null);
     setWarnings([]);
     setExpiredNotice(null);
+    setAtCapacity(false);
+    setWorkspaceIds(null);
+    setLookupFailed(false);
     try {
       const formData = new FormData();
       files.forEach(({file, table}) => {
@@ -158,6 +181,7 @@ export const UploadPage: React.FC = () => {
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
+      setAtCapacity(err.status === 429);
       setError(err.message || 'Upload failed');
     } finally {
       setLoading(false);
@@ -192,6 +216,31 @@ export const UploadPage: React.FC = () => {
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
         </div>
+      )}
+
+      {atCapacity && (
+        <section aria-labelledby="resume-workspace" className="rounded-lg border border-[#243554] bg-[#111C33] p-4 text-xs text-[#CBD5E1]">
+          <h2 id="resume-workspace" className="text-sm font-semibold text-[#F1F5F9]">Resume an existing migration</h2>
+          <p className="mt-1">Open a workspace you already created to continue without using another slot.</p>
+          <button type="button" onClick={findWorkspaces} disabled={lookupPending}
+            className="mt-2 rounded border border-[#14B8A6]/50 px-3 py-2 font-semibold text-[#5EEAD4] disabled:opacity-50">
+            {lookupPending ? 'Finding workspaces…' : 'Find my workspaces'}
+          </button>
+          {lookupFailed && <p role="status" className="mt-2">Could not load your workspaces. Try again.</p>}
+          {workspaceIds?.length === 0 && <p role="status" className="mt-2">No resumable workspaces found. Try again when a workspace slot becomes available.</p>}
+          {workspaceIds && workspaceIds.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {workspaceIds.map(id => (
+                <li key={id}>
+                  <button type="button" className="rounded px-2 py-1 font-medium text-[#5EEAD4] hover:bg-[#192744]"
+                    onClick={() => { setActiveMigration(id); navigate('/domains'); }}>
+                    Resume {id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <AIFeatureShowcase availableStep={availableStep} provider={liveAIProvider} />

@@ -3,11 +3,11 @@
 import re
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from app.auth import require_role
-from app.db.duckdb_manager import find_workspace_db, purge_workspace, sweep_idle_workspaces
+from app.auth import DATA_ROLES, require_role
+from app.db.duckdb_manager import find_workspace_db, list_user_workspaces, purge_workspace, sweep_idle_workspaces
 from app.models.api import WipeResponse
 from app.models.auth import User
 from app.services.workspace import package_path, wipe_workspace
@@ -27,6 +27,13 @@ class AdminPurgeRequest(BaseModel):
 class AdminPurgeResponse(BaseModel):
     status: Literal["purged"]
     purged_count: int
+
+
+@router.get("/mine")
+def own_workspaces(response: Response, user: User = Depends(require_role(DATA_ROLES))) -> list[str]:
+    """Return the signed-in account's resumable migration IDs, most recent first."""
+    response.headers["Cache-Control"] = "no-store"
+    return list_user_workspaces(user.username)
 
 
 @router.post("/admin/purge", response_model=AdminPurgeResponse)

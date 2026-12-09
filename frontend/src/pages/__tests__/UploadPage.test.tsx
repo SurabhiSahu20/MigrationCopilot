@@ -8,6 +8,7 @@ const mockNavigate = vi.fn();
 const mockSetActiveMigration = vi.fn();
 const mockLoadSynthetic = vi.fn();
 const mockUploadFiles = vi.fn();
+const mockListOwnWorkspaces = vi.fn();
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -29,6 +30,7 @@ vi.mock('../../components/Layout', () => ({
 vi.mock('../../api/client', () => ({
   uploadApi: {
     loadSynthetic: () => mockLoadSynthetic(),
+    listOwnWorkspaces: () => mockListOwnWorkspaces(),
     uploadFiles: (fd: FormData, mid?: string) => mockUploadFiles(fd, mid),
   },
 }));
@@ -40,6 +42,21 @@ describe('UploadPage', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('lets users resume their own workspace after an upload reaches the quota', async () => {
+    mockLoadSynthetic.mockRejectedValue(Object.assign(new Error('Workspace quota reached'), { status: 429 }));
+    mockListOwnWorkspaces.mockResolvedValue(['MIG-EXISTING']);
+
+    render(<MemoryRouter><UploadPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /load synthetic legacy dms bundle/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Workspace quota reached');
+
+    fireEvent.click(screen.getByRole('button', { name: /find my workspaces/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume MIG-EXISTING' }));
+    expect(mockSetActiveMigration).toHaveBeenCalledWith('MIG-EXISTING');
+    expect(mockNavigate).toHaveBeenCalledWith('/domains');
+    expect(mockLoadSynthetic).toHaveBeenCalledTimes(1);
   });
 
   it('shows detection verdicts after ingest and directs user to Domains without profiling bypass', async () => {

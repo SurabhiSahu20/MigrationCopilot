@@ -352,7 +352,7 @@ def check_workspace_quota(owner: Optional[str]) -> None:
             if owned >= settings.MAX_WORKSPACES_PER_USER:
                 raise HTTPException(
                     429,
-                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Close or wait for an existing workspace to expire.",
+                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Resume an existing migration or wait for an idle workspace to expire.",
                 )
         if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
             raise HTTPException(429, "Workspace capacity reached. Try again later.")
@@ -378,7 +378,7 @@ def get_workspace_db(migration_id: str, *, owner: Optional[str] = None) -> duckd
             if owned >= settings.MAX_WORKSPACES_PER_USER:
                 raise HTTPException(
                     429,
-                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Close or wait for an existing workspace to expire.",
+                    f"Per-user workspace quota reached ({settings.MAX_WORKSPACES_PER_USER} active workspaces). Resume an existing migration or wait for an idle workspace to expire.",
                 )
         if len(_active_workspaces) >= settings.MAX_ACTIVE_WORKSPACES:
             raise HTTPException(429, "Workspace capacity reached. Try again later.")
@@ -426,6 +426,18 @@ def list_workspaces() -> list[str]:
     """List currently active in-memory migration workspaces."""
     with _lock:
         return list(_active_workspaces.keys())
+
+
+def list_user_workspaces(owner: str) -> list[str]:
+    """List one user's resumable workspaces without extending their lifetime."""
+    with _lock:
+        cutoff = _clock() - settings.WORKSPACE_IDLE_TTL_SECONDS
+        candidates = [
+            (migration_id, meta["last_accessed"])
+            for migration_id, meta in _workspace_meta.items()
+            if meta["owner"] == owner and (meta["in_use"] or meta["last_accessed"] > cutoff)
+        ]
+    return [migration_id for migration_id, _ in sorted(candidates, key=lambda item: item[1], reverse=True)]
 
 
 def find_workspace_db(migration_id: str) -> Optional[duckdb.DuckDBPyConnection]:
