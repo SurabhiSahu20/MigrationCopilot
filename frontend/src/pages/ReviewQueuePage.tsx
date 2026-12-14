@@ -284,8 +284,8 @@ export const ReviewQueuePage: React.FC = () => {
       <div className="flex space-x-1 border-b border-[#243554]">
         {([
           { key: 'tier1' as TabKey, label: 'Tier 1 Auto-Applied', count: domainScopedAutoApplied.length, color: 'text-[#4ADE80]' },
-          { key: 'tier3' as TabKey, label: 'Tier 3 Blockers', count: tier3Count, color: 'text-[#F87171]' },
           { key: 'tier2' as TabKey, label: 'Tier 2 One-Click', count: tier2Count, color: 'text-[#FBBF24]' },
+          { key: 'tier3' as TabKey, label: 'Tier 3 Blockers', count: tier3Count, color: 'text-[#F87171]' },
           { key: 'resolved' as TabKey, label: 'Resolved History', count: resolvedCount, color: 'text-[#4ADE80]' },
         ]).map((tab) => (
           <button

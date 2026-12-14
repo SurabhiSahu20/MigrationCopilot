@@ -1,5 +1,9 @@
 # Migration Copilot progress
 
+## Review Queue tab order
+
+- Review Queue tabs display Tier 1, Tier 2, Tier 3, then Resolved History.
+
 ## Live mapping cache coalescing
 
 - Concurrent identical live requests share validated results within each backend process. Failed, invalid and cancelled attempts release waiting callers to retry.
