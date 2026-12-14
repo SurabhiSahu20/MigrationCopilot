@@ -1,5 +1,9 @@
 # Migration Copilot progress
 
+## AI Mapping confirmation · 2026-12-14
+
+- Interactive mapping automatically confirms supported non-money proposals above 60% confidence and records each decision in the reconciliation ledger. Proposals at 60% or below and all money mappings stay under manual review. Quarantine and the deterministic Rule Engine keep their existing workflow.
+
 ## Workspace quota recovery · 2026-12-09
 
 - When upload hits the workspace limit, Ingest Files can list and reopen the signed-in account's existing migrations. The lookup does not extend their idle lifetime or discard any work. Workspace limits are unchanged.

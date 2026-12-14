@@ -82,7 +82,7 @@ Beyond the core pipeline, the prototype organizes validation, control totals, an
 | **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 100,000 data rows, 3,000,000 cells, and 128 columns per file) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
 | **2. Domains** | `/domains` | Inspects header-based source file classification (`DETECTED`, `AMBIGUOUS`, or collisions with manual table reassignment), previews the scoped rule plan, confirms active domain packs (`core`, `service`, `accounting`, `inventory`) before profiling, and tracks per-domain & cross-domain sign-offs. |
 | **3. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
-| **4. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
+| **4. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Supported non-money mappings above 60% confidence are confirmed automatically. Mappings at or below 60% and all money fields require individual confirmation. Unknown columns move to **Quarantine**. |
 | **5. Rule Engine** | `/validation` | Materializes approved mappings into canonical DuckDB tables and executes scoped deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
 | **6. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
 | **7. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
@@ -125,7 +125,7 @@ MigrationCopilot-main/
 ├── docs/                           # PRD, TRD, App Flow, Errata & Decisions, AI Evaluation guide
 ├── scripts/local-demo.sh           # One-command local setup, key generation & server launcher (macOS/Linux/WSL/Git Bash)
 ├── docker-compose.yml              # Local containerized stack
-└── PROGRESS.md                     # Workspace recovery and upload change notes
+└── PROGRESS.md                     # Mapping, workspace recovery, and upload change notes
 ```
 
 ---

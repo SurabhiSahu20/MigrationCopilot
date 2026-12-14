@@ -38,8 +38,12 @@ def test_synthetic_benchmark_matches_ground_truth(synthetic_migration):
     client, mid = synthetic_migration
     endpoint = f"/api/evaluate/{mid}"
     assert client.get(endpoint).status_code == 409
-    assert client.post(f"/api/mapping/{mid}/run").status_code == 200
     assert client.post(f"/api/validation/{mid}/run").status_code == 409
+    result = client.post(f"/api/mapping/{mid}/run")
+    assert result.status_code == 200, result.text
+    proposals = result.json()["proposals"]
+    assert any(p["status"] == "confirmed" for p in proposals)
+    assert all(p["status"] == "needs_review" for p in proposals if p["requires_explicit_confirmation"])
     assert client.get(f"/api/validation/{mid}/findings").status_code == 409
     run_benchmark_pipeline(client, mid)
     result = client.get(endpoint).json()
