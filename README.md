@@ -79,7 +79,7 @@ Beyond the core pipeline, the prototype organizes validation, control totals, an
 
 | Step | Route | What Happens |
 | --- | --- | --- |
-| **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 25,000 rows & 128 cols each) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
+| **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 100,000 data rows, 3,000,000 cells, and 128 columns per file) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
 | **2. Domains** | `/domains` | Inspects header-based source file classification (`DETECTED`, `AMBIGUOUS`, or collisions with manual table reassignment), previews the scoped rule plan, confirms active domain packs (`core`, `service`, `accounting`, `inventory`) before profiling, and tracks per-domain & cross-domain sign-offs. |
 | **3. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
 | **4. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
@@ -125,7 +125,7 @@ MigrationCopilot-main/
 ├── docs/                           # PRD, TRD, App Flow, Errata & Decisions, AI Evaluation guide
 ├── scripts/local-demo.sh           # One-command local setup, key generation & server launcher (macOS/Linux/WSL/Git Bash)
 ├── docker-compose.yml              # Local containerized stack
-└── PROGRESS.md                     # Detailed verification log & benchmark measurements
+└── PROGRESS.md                     # Workspace recovery and upload change notes
 ```
 
 ---
@@ -273,18 +273,18 @@ Ed25519 verification checks the exact `star_package/*.csv` bytes, canonical JSON
 
 
 
-### Recorded Prototype Benchmarks (from [PROGRESS.md](PROGRESS.md))
+### Recorded Prototype Benchmarks
 * **Seed-42 Cached Regression:** 100% field mapping accuracy (55/55 outcomes), 100% validator precision & recall (41/41 injected faults), 1.000 duplicate F1 (45/45 pairs).
 * **Duplicate Scorer (Weighted RapidFuzz):** **70.69% F1** on 720 graded synthetic pairs (1.11% false-merge rate) and **98.16% F1** on 10,000 Febrl pairs (1.64% false-merge rate).
 * **Lexical Baseline (`S0`, Seeds 42–44):** 80.00% / 96.36% / 80.00% / 10.34% exact mapping accuracy across Original and Dialects A / B / C, with 90.24% validator recall on Dialect A.
 * **Offline Scaling (Ingest → Routing):** `0.74 s` (1k rows, 156 MiB RSS), `5.27 s` (10k rows, 178 MiB RSS), `50.59 s` (100k rows, 507 MiB RSS).
-* **Custom Upload Limits:** `MAX_FILES` is `7` in `upload_limits.py`, dynamically expanded in `upload_router.py` (`max(MAX_FILES, len(get_source_targets()))`) to **8 files** so all 8 source tables (including `raw_inventory`) can be uploaded; capped at 8 MiB/file, 16 MiB/request, 25,000 rows, 128 columns, and single-sheet XLSX.
+* **Custom Upload Limits:** `MAX_FILES` is `7` in `upload_limits.py`, dynamically expanded in `upload_router.py` (`max(MAX_FILES, len(get_source_targets()))`) to **8 files** so all 8 source tables (including `raw_inventory`) can be uploaded; capped at 32 MiB/file and 64 MiB/request, with up to 100,000 data rows, 3,000,000 cells, and 128 columns per file, and single-sheet XLSX.
 
 ---
 
 ## Known Limitations
 
-- **Mapping modes:** The default demo runs in `cached` mode, a synthetic-only lookup table, so results are repeatable offline. The live Anthropic and Gemini paths are implemented and covered by mocked tests. Live Gemini produced partial results due to rate-limit/validation fallbacks (see [PROGRESS.md](PROGRESS.md)), and live Claude runs are not yet benchmarked.
+- **Mapping modes:** The default demo runs in `cached` mode, a synthetic-only lookup table, so results are repeatable offline. The live Anthropic and Gemini paths are implemented and covered by mocked tests. Live Gemini produced partial results due to rate-limit/validation fallbacks (see [AI evaluation notes](docs/ai-evaluation.md)), and live Claude runs are not yet benchmarked.
 - **Synthetic data only:** All benchmarks use synthetic dealership fixtures or public Febrl benchmark data. The 100% seed-42 figures are a cached fixture regression, not a measure of real-world dealership accuracy.
 - **In-memory state & hosted demo:** Active DuckDB workspaces, sessions, and rate limits live in process memory (single backend worker), so a server restart clears active migrations. A hosted demo on a free Render instance (`render.yaml`) may take about a minute to wake from sleep and will clear in-memory workspaces on restart.
 

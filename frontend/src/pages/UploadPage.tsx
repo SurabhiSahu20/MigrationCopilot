@@ -55,8 +55,8 @@ function UploadFormatGuide() {
       <dl className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2">
         <div><dt className="font-semibold text-[#F1F5F9]">CSV</dt><dd>UTF-8 or Windows-1252. Comma, semicolon, pipe, or tab separators.</dd></div>
         <div><dt className="font-semibold text-[#F1F5F9]">XLSX</dt><dd>One worksheet with headers on row 1.</dd></div>
-        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>8 MiB per file and 16 MiB per upload. Up to 8 files per batch.</dd></div>
-        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>25,000 data rows, 128 columns, and 32,768 characters per cell.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">File limits</dt><dd>32 MiB per file and 64 MiB per upload. Up to 8 files per batch.</dd></div>
+        <div><dt className="font-semibold text-[#F1F5F9]">Data limits</dt><dd>Up to 100,000 data rows, 3,000,000 cells, and 128 columns per file. Up to 32,768 characters per cell.</dd></div>
       </dl>
 
       <details className="mt-3 border-t border-[#243554] pt-3">
@@ -100,6 +100,10 @@ export const UploadPage: React.FC = () => {
   const [syntheticUpload, setSyntheticUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [atCapacity, setAtCapacity] = useState(false);
+  const [workspaceIds, setWorkspaceIds] = useState<string[] | null>(null);
+  const [lookupPending, setLookupPending] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,11 +119,26 @@ export const UploadPage: React.FC = () => {
     return () => window.removeEventListener('migration:workspace-expired', syncNotice);
   }, []);
 
+  const findWorkspaces = async () => {
+    setLookupPending(true);
+    setLookupFailed(false);
+    try {
+      setWorkspaceIds(await uploadApi.listOwnWorkspaces());
+    } catch {
+      setLookupFailed(true);
+    } finally {
+      setLookupPending(false);
+    }
+  };
+
   const handleLoadSynthetic = async () => {
     setLoading(true);
     setError(null);
     setWarnings([]);
     setExpiredNotice(null);
+    setAtCapacity(false);
+    setWorkspaceIds(null);
+    setLookupFailed(false);
     try {
       const res = await uploadApi.loadSynthetic();
       setFileMigrationId(undefined);
@@ -129,6 +148,7 @@ export const UploadPage: React.FC = () => {
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
+      setAtCapacity(err.status === 429);
       setError(err.message || 'Failed to load synthetic legacy DMS bundle');
     } finally {
       setLoading(false);
@@ -141,6 +161,9 @@ export const UploadPage: React.FC = () => {
     setError(null);
     setWarnings([]);
     setExpiredNotice(null);
+    setAtCapacity(false);
+    setWorkspaceIds(null);
+    setLookupFailed(false);
     try {
       const formData = new FormData();
       files.forEach(({file, table}) => {
@@ -158,6 +181,7 @@ export const UploadPage: React.FC = () => {
       setWarnings(res.warnings ?? []);
       setActiveMigration(res.migration_id);
     } catch (err: any) {
+      setAtCapacity(err.status === 429);
       setError(err.message || 'Upload failed');
     } finally {
       setLoading(false);
@@ -192,6 +216,31 @@ export const UploadPage: React.FC = () => {
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
         </div>
+      )}
+
+      {atCapacity && (
+        <section aria-labelledby="resume-workspace" className="rounded-lg border border-[#243554] bg-[#111C33] p-4 text-xs text-[#CBD5E1]">
+          <h2 id="resume-workspace" className="text-sm font-semibold text-[#F1F5F9]">Resume an existing migration</h2>
+          <p className="mt-1">Open a workspace you already created to continue without using another slot.</p>
+          <button type="button" onClick={findWorkspaces} disabled={lookupPending}
+            className="mt-2 rounded border border-[#14B8A6]/50 px-3 py-2 font-semibold text-[#5EEAD4] disabled:opacity-50">
+            {lookupPending ? 'Finding workspaces…' : 'Find my workspaces'}
+          </button>
+          {lookupFailed && <p role="status" className="mt-2">Could not load your workspaces. Try again.</p>}
+          {workspaceIds?.length === 0 && <p role="status" className="mt-2">No resumable workspaces found. Try again when a workspace slot becomes available.</p>}
+          {workspaceIds && workspaceIds.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {workspaceIds.map(id => (
+                <li key={id}>
+                  <button type="button" className="rounded px-2 py-1 font-medium text-[#5EEAD4] hover:bg-[#192744]"
+                    onClick={() => { setActiveMigration(id); navigate('/domains'); }}>
+                    Resume {id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <AIFeatureShowcase availableStep={availableStep} provider={liveAIProvider} />
@@ -238,9 +287,6 @@ export const UploadPage: React.FC = () => {
           </div>
           <h4 className="text-sm font-semibold text-[#F1F5F9]">Upload Custom Dealership Files</h4>
           <UploadFormatGuide />
-          <p className="text-xs text-[#94A3B8] mt-1 max-w-sm">
-            Choose up to seven CSV or XLSX files. Each file can contain up to 100,000 rows, 3,000,000 cells, and 128 columns.
-          </p>
           <label className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded bg-[#192744] border border-[#243554] text-xs font-medium text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer transition">
             <span>Choose files</span>
             <input

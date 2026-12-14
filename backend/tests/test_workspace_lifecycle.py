@@ -88,6 +88,30 @@ def test_idle_workspace_evicted_after_ttl_preserves_exports(clean_workspaces):
     assert export_file.is_file()
 
 
+def test_list_own_workspaces_can_recover_from_quota_without_touching_ttl(clean_workspaces, monkeypatch):
+    now, _ = clean_workspaces
+    monkeypatch.setattr(settings, "MAX_WORKSPACES_PER_USER", 1)
+    with TestClient(app) as specialist, TestClient(app) as controller:
+        assert specialist.get("/api/workspace/mine").status_code == 401
+        _login(specialist, "specialist")
+        _login(controller, "controller")
+        own = "MIG-SPECIALIST-RESUME"
+        other = "MIG-CONTROLLER-PRIVATE"
+        get_workspace_db(own, owner="alex_specialist")
+        get_workspace_db(other, owner="sarah_controller")
+
+        now[0] += 599
+        assert specialist.post("/api/upload/synthetic").status_code == 429
+        response = specialist.get("/api/workspace/mine")
+        assert response.json() == [own]
+        assert response.headers["Cache-Control"] == "no-store"
+        assert controller.get("/api/workspace/mine").json() == [other]
+
+        now[0] += 1
+        assert specialist.get("/api/workspace/mine").json() == []
+        assert get_workspace_meta(own)["last_accessed"] == now[0] - 600
+
+
 def test_per_user_quota_and_controller_isolation(clean_workspaces):
     now, _ = clean_workspaces
     with TestClient(app) as spec_client, TestClient(app) as ctrl_client:
