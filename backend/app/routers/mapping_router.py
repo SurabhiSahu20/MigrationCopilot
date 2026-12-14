@@ -1,6 +1,6 @@
 """AI Column Mapping endpoints supporting proposal review, remapping, and quarantine resolution."""
 
-from typing import Literal, Optional, List
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role

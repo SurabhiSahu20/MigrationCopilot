@@ -7,7 +7,19 @@ Surabhi Sahu · Swara Mandale · Veerta Shrivastava
 *Theme 1: AI & Automation — Intelligent Solutions for Operations*
 
 ---
+### 🚀 Live Demo
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?logo=render&logoColor=white)](https://migration-copilot-demo.onrender.com/login)
 
+**[Open the live demo → migration-copilot-demo.onrender.com](https://migration-copilot-demo.onrender.com/login)**
+
+#### Demo Credentials
+| Role | Username | Password |
+| --- | --- | --- |
+| `controller` | `demo-controller` | `DyGyJ0Ub1FEs+4T9DjX8ZkX6XA9pEMp98Xg52qachzY=` |
+
+> The demo runs on a free Render instance, so the first load can take up to a minute while it wakes up. Sign in with the demo credentials above, then click **Load Synthetic Legacy DMS Bundle** to walk through the pipeline. The hosted demo uses the cached synthetic mapping mode.
+
+---
 ## Overview
 
 Dealerships hesitate to switch off legacy Dealer Management Systems (DMS) to modern platforms like Tekion because messy spreadsheet exports, silent column drops, duplicate customer profiles, and post-launch accounting imbalances create massive operational and financial risk.
@@ -15,10 +27,10 @@ Dealerships hesitate to switch off legacy Dealer Management Systems (DMS) to mod
 **Migration Copilot** turns raw, cryptic legacy dealership exports into a **STAR-aligned, cryptographically signed Tekion-ready data package**, complete with a **Before & After Reconciliation Report** proving **zero unexplained dollars**.
 
 ```
-[1. Ingest Files] ─▶ [2. Profile & Mask] ─▶ [3. AI Mapping] ─▶ [4. Rule Checks] ─▶ [5. Deduplicate]
-                                                                                          │
-  [7. Signed STAR Package & Report] ◀──┬── [No: Clean Record] ◀── [Safety Checkpoint] ◀───┘
-                                       └── [Yes: Touches Money / Fails Check] ─▶ [6. Human Review]
+[1. Ingest Files] ─▶ [2. Domains] ─▶ [3. Profile & Mask] ─▶ [4. AI Mapping] ─▶ [5. Rule Checks] ─▶ [6. Deduplicate]
+                                                                                                          │
+  [8. Signed STAR Package & Report] ◀──┬── [No: Clean Record] ◀── [Safety Checkpoint] ◀───────────────────┘
+                                       └── [Yes: Touches Money / Fails Check] ─▶ [7. Human Review]
 ```
 
 ### Why Existing Cloud Tools Aren't Enough
@@ -63,17 +75,18 @@ Beyond the core pipeline, the prototype organizes validation, control totals, an
 
 ---
 
-## End-to-End 7-Step Workflow
+## End-to-End 8-Step Workflow
 
 | Step | Route | What Happens |
 | --- | --- | --- |
-| **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 100,000 data rows, 3,000,000 cells, and 128 columns each) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
-| **2. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
-| **3. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
-| **4. Rule Engine** | `/validation` & `/domains` | Materializes approved mappings into canonical DuckDB tables and executes deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
-| **5. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
-| **6. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
-| **7. Report & Sign-Off** | `/report` | Tracks 6 exact `Decimal` control totals (`ro_total`, `ro_line_total`, `gl_debits`, `gl_credits`, `customer_deposit`, `balance_due`). Enforces a hard `409` release gate until `unexplained_dollars == $0.00`, `tier3_pending_count == 0`, and all active domains are signed off. Exports an Ed25519-signed ZIP + PDF + JSON, then wipes temporary state. |
+| **1. Ingest Files** | `/upload` | Upload up to 8 custom CSV/XLSX exports (matching all 8 source tables; up to 100,000 data rows, 3,000,000 cells, and 128 columns per file) or click **Load Synthetic Legacy DMS Bundle** for the **968-row, 8-table** seed-42 bundle with injected flaws (8 invalid VINs, 6 broken ROs, 4 unbalanced GLs, 45 duplicate pairs, 2 quarantined columns, plus inventory & cross-domain faults). *(Note: UI card copy and the custom seed-73 demo notes reference 7 CSVs / 680 rows from the pre-inventory schema.)* |
+| **2. Domains** | `/domains` | Inspects header-based source file classification (`DETECTED`, `AMBIGUOUS`, or collisions with manual table reassignment), previews the scoped rule plan, confirms active domain packs (`core`, `service`, `accounting`, `inventory`) before profiling, and tracks per-domain & cross-domain sign-offs. |
+| **3. Profile & Mask** | `/profile` | Scans column types/null rates in RAM, masks PII, and exposes the **Privacy Wall Inspector** showing the exact masked payload and captured outbound requests. |
+| **4. AI Mapping** | `/mapping` | Maps legacy headers to STAR canonical tables with confidence scores and transform hints (`none`, `trim_upper`, `parse_date_iso`, `parse_decimal`, `strip_currency`, `split_full_name`, `split_last_first`, `parse_date_mmddyy`, `integer_cents`; the cached fallback map uses `parse_decimal`, `split_full_name`, and `trim_upper`). Unknown columns move to **Quarantine** so nothing drops silently. |
+| **5. Rule Engine** | `/validation` | Materializes approved mappings into canonical DuckDB tables and executes scoped deterministic domain & cross-domain rules, classifying every finding into Tiers 1–3. |
+| **6. Deduplication** | `/dedup` | Blocks and scores duplicate customers across Sales, Service, and Accounting using `rapidfuzz`, Soundex, normalized phone digits, and email, assigning `CUST-U-XXXXX` IDs and recording `merge_lineage` (while protecting distinct people sharing surnames/phone suffixes). |
+| **7. Review Queue** | `/review-queue` | Triage Tier 2 and Tier 3 diff cards with RO/GL line breakdowns, keyboard triage (`J` next, `K` prev, `A` approve/focus note, `R` reject/focus note, `Esc` close shortcuts panel), role gating, and mandatory decision notes (including `CONTROLLER_CORRECTING_ENTRY` or `HOLD_FOR_SOURCE_CORRECTION` for unbalanced GLs). |
+| **8. Report & Sign-Off** | `/report` | Tracks 6 exact `Decimal` control totals (`ro_total`, `ro_line_total`, `gl_debits`, `gl_credits`, `customer_deposit`, `balance_due`). Enforces a hard `409` release gate until `unexplained_dollars == $0.00`, `tier3_pending_count == 0`, and all active domains are signed off. Exports an Ed25519-signed ZIP + PDF + JSON, then wipes temporary state. |
 
 ---
 
@@ -112,7 +125,7 @@ MigrationCopilot-main/
 ├── docs/                           # PRD, TRD, App Flow, Errata & Decisions, AI Evaluation guide
 ├── scripts/local-demo.sh           # One-command local setup, key generation & server launcher (macOS/Linux/WSL/Git Bash)
 ├── docker-compose.yml              # Local containerized stack
-└── PROGRESS.md                     # Detailed verification log & benchmark measurements
+└── PROGRESS.md                     # Workspace recovery and upload change notes
 ```
 
 ---
@@ -140,11 +153,12 @@ The launcher creates a Python virtual environment, installs backend and frontend
 
 `sh scripts/local-demo.sh` requires Git Bash or WSL. In plain **PowerShell**, run the setup steps directly from the repository root:
 
-### Vercel frontend
-
-Keep the API on Render so the DuckDB workspace stays in a single process. In Vercel, set the project root to `frontend` and deploy the desired Git branch. The Vercel configuration sends same-origin API and health requests to the Render service and leaves API responses uncached. Set `VERCEL_FRONTEND_ORIGIN` on the Render backend to the exact production HTTPS Vercel origin, then redeploy Render. This gives the production Vercel site the same session and CSRF protections. The browser and Vercel build do not receive provider credentials.
-
-### Environment
+1. **Create the virtual environment and install dependencies:**
+   ```powershell
+   py -3.11 -m venv venv
+   .\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+   npm --prefix frontend ci
+   ```
 
 2. **Generate `.env` with independent private keys and unique demo passwords** (only if `.env` does not exist yet):
    ```powershell
@@ -257,53 +271,21 @@ Ed25519 verification checks the exact `star_package/*.csv` bytes, canonical JSON
 
 ---
 
-## Testing, Benchmarks & Evaluation
 
-### Run Test Suites & Builds
 
-```sh
-(cd backend && ../venv/bin/python -m pytest -q)
-(cd frontend && npx --no-install tsc --noEmit && npm run build)
-(cd frontend && npm test)
-```
-
-Regenerate the OpenAPI schema and TypeScript client types after backend API changes:
-
-```sh
-(cd backend && ../venv/bin/python -m scripts.export_openapi > openapi.json)
-npm --prefix frontend run generate:api
-```
-
-### CLI Benchmarks & In-App Metrics
-
-In the UI, after running mapping, validation, and deduplication on the synthetic bundle, open **Evaluation Metrics** in the sidebar (`GET /api/evaluate/{migration_id}`) to inspect mapping accuracy, fault precision/recall, and duplicate F1 alongside mapping mode provenance.
-
-Run offline and multi-dialect CLI benchmarks (see [docs/AI_EVALUATION.md](docs/AI_EVALUATION.md) for full options and human-study scoring):
-
-```sh
-(cd backend && ../venv/bin/python -m scripts.evaluate_ai mapping --seeds 42 43 44)
-(cd backend && ../venv/bin/python -m scripts.evaluate_ai dedup)
-(cd backend && ../venv/bin/python -m scripts.evaluate_scale 10000)
-(cd backend && ../venv/bin/python -m scripts.evaluate_scale 100000)
-```
-
-Upload up to eight CSV or XLSX files per batch. CSV supports UTF-8 and Windows-1252 with comma, semicolon, pipe, or tab separators. The API classifies headers, supports explicit assignments, and rejects collisions before staging a batch. Limits are 32 MiB per file, 64 MiB per request, 100,000 data rows, 3,000,000 cells, and 128 columns per file. On Render, the built-in bundle and uploads marked as synthetic test data can use live Gemini. Leave the checkbox clear for real or confidential data. A batch uploaded without the checkbox disables Gemini for that migration. Provider requests still pass through the Privacy Wall. An XLSX must contain one worksheet. Missing required fields or unapproved money mappings block release.
-### Recorded Prototype Benchmarks (from [PROGRESS.md](PROGRESS.md))
+### Recorded Prototype Benchmarks
 * **Seed-42 Cached Regression:** 100% field mapping accuracy (55/55 outcomes), 100% validator precision & recall (41/41 injected faults), 1.000 duplicate F1 (45/45 pairs).
 * **Duplicate Scorer (Weighted RapidFuzz):** **70.69% F1** on 720 graded synthetic pairs (1.11% false-merge rate) and **98.16% F1** on 10,000 Febrl pairs (1.64% false-merge rate).
 * **Lexical Baseline (`S0`, Seeds 42–44):** 80.00% / 96.36% / 80.00% / 10.34% exact mapping accuracy across Original and Dialects A / B / C, with 90.24% validator recall on Dialect A.
 * **Offline Scaling (Ingest → Routing):** `0.74 s` (1k rows, 156 MiB RSS), `5.27 s` (10k rows, 178 MiB RSS), `50.59 s` (100k rows, 507 MiB RSS).
-* **Custom Upload Limits:** `MAX_FILES` is `7` in `upload_limits.py`, dynamically expanded in `upload_router.py` (`max(MAX_FILES, len(get_source_targets()))`) to **8 files** so all 8 source tables (including `raw_inventory`) can be uploaded; capped at 32 MiB/file, 64 MiB/request, 100,000 data rows, 3,000,000 cells, 128 columns, and single-sheet XLSX.
+* **Custom Upload Limits:** `MAX_FILES` is `7` in `upload_limits.py`, dynamically expanded in `upload_router.py` (`max(MAX_FILES, len(get_source_targets()))`) to **8 files** so all 8 source tables (including `raw_inventory`) can be uploaded; capped at 32 MiB/file and 64 MiB/request, with up to 100,000 data rows, 3,000,000 cells, and 128 columns per file, and single-sheet XLSX.
 
 ---
 
 ## Known Limitations
 
-In live or recorded mode, the interactive mapper reserves unambiguous abbreviation matches and sends remaining columns through the masked provider flow. Use **Preview transform** to check the results of applying a proposed transform to a bounded local sample. Confirm money mappings individually. In **Quarantined Columns**, use **Resolve** to map a field to a custom name. The signed reconciliation JSON preserves its original values and source row numbers. STAR CSV headers stay canonical. Cached mode uses the existing synthetic fixture lookup.
-
-The Controller or Admin can open **Exception investigator** in the Review Queue to see recurring rule failures, shared source mappings, and suggested checks. **Preview** uses the same resolution logic as a decision, rolls back its changes, and displays the projected reconciliation impact. The Deduplication page shows pair evidence even offline. Set `AI_REVIEW_ASSIST_ENABLED=true` and `AI_ADJUDICATION_ENABLED=true` with `AI_MODE=live` to enable provider-ranked checks and duplicate recommendations. Provider failures use rule-based guidance. The Render demo defaults to cached mode. A workspace owner can set the same AI flags and a private provider key in Render to enable live AI for synthetic data.
-
-After loading the built-in synthetic bundle, run mapping, validation, and deduplication. Open **Evaluation Metrics** in the sidebar to view the scores and targets. The read-only API is `GET /api/evaluate/{migration_id}`.
+- **Mapping modes:** The default demo runs in `cached` mode, a synthetic-only lookup table, so results are repeatable offline. The live Anthropic and Gemini paths are implemented and covered by mocked tests. Live Gemini produced partial results due to rate-limit/validation fallbacks (see [AI evaluation notes](docs/ai-evaluation.md)), and live Claude runs are not yet benchmarked.
+- **Synthetic data only:** All benchmarks use synthetic dealership fixtures or public Febrl benchmark data. The 100% seed-42 figures are a cached fixture regression, not a measure of real-world dealership accuracy.
+- **In-memory state & hosted demo:** Active DuckDB workspaces, sessions, and rate limits live in process memory (single backend worker), so a server restart clears active migrations. A hosted demo on a free Render instance (`render.yaml`) may take about a minute to wake from sleep and will clear in-memory workspaces on restart.
 
 ---
-

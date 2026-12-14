@@ -1,6 +1,6 @@
 """Deterministic Rule Engine API endpoints."""
 
-from typing import Optional, List
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import DATA_ROLES, require_role
 from app.models.api import ValidationResponse
