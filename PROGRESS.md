@@ -1,5 +1,11 @@
 # Migration Copilot progress
 
+## Persistent live schema mapping cache · 2026-12-14
+
+- Live mapping can reuse validated tool responses from an opt-in SQLite cache. The default scope is one signed-in account. Cache hits record telemetry and consume no provider budget. Money mappings still need manual confirmation.
+- Cache entries contain schema decisions without row samples or provider explanations. Read and write failures continue through the normal live path. The operator CLI supports invalidation by account, prompt version or all entries.
+- A redeploy needs a persistent volume to retain the cache. Concurrent cold requests can call the provider independently. Both provider transports were exercised with mocks.
+
 ## AI Mapping confirmation · 2026-12-14
 
 - Interactive mapping automatically confirms supported non-money proposals above 60% confidence and records each decision in the reconciliation ledger. Proposals at 60% or below and all money mappings stay under manual review. Quarantine and the deterministic Rule Engine keep their existing workflow.

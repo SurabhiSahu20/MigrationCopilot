@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     AI_REPLAY_DIR: str = "./ai_recordings"
     AI_RECORD_SYNTHETIC: bool = False
     AI_MAPPING_VARIANT: Literal["S1", "S2", "S3", "S4"] = "S3"
+    AI_MAPPING_CACHE_ENABLED: bool = False
+    AI_MAPPING_CACHE_PATH: str = "./ai_mapping_cache/schema.sqlite3"
+    AI_MAPPING_CACHE_TTL_SECONDS: int = Field(default=86400, ge=1)
+    AI_MAPPING_CACHE_SHARED: bool = False
     LEXICAL_CONFIDENT_THRESHOLD: float = Field(default=0.85, ge=0.5, le=1.0)
     AI_ADJUDICATION_ENABLED: bool = False
     AI_REVIEW_ASSIST_ENABLED: bool = False

@@ -14,7 +14,11 @@ from app.services.lexical_mapping import lexical_match_table, lexical_score
 
 from app.config import settings
 from app.services.materializer import get_decimal_fields, get_money_fields, get_source_specs, get_source_targets, projected_field
-from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash, workspace_can_use_provider
+from app.services.ai_provider import (
+    GuardedProvider, MappingCachePolicy, ProviderPolicyError, ReplayMiss, live_available,
+    model_name, request_hash, workspace_can_use_provider,
+)
+from app.services.mapping_cache import SHARED_SCOPE, SQLiteMappingCache, account_scope, schema_tool_blocks
 from app.services.gemini_transport import GeminiRequestError
 from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping, hint_matches_field
 from app.services.workspace import invalidate_downstream, require_domains_confirmed, require_writable_workspace
@@ -28,6 +32,11 @@ from app.services.masking import assert_no_pii_in_payload, build_masked_table_pr
 
 logger = logging.getLogger(__name__)
 AUTO_CONFIRM_THRESHOLD = 0.60
+MAPPING_PROMPT_VERSION = "schema-mapping-v1"
+
+
+class ClaimedMappingTarget(ValueError):
+    """A provider proposal attempted to reuse a lexical destination."""
 
 def sanitize_header_for_ai(header: str) -> str:
     """Strip control characters, truncate to 64 chars, and restrict to safe character set."""
@@ -202,7 +211,7 @@ async def map_single_table_with_sources(
     migration_id: str,
     table_name: str,
     raw_pii_set: Set[str],
-    *, replay_slot: int = 0, hybrid: bool = False,
+    *, replay_slot: int = 0, hybrid: bool = False, cache_account_id: str | None = None,
 ) -> Tuple[TableMappingResponse, bool, Dict[str, str]]:
     """Map a single legacy table and return per-column provenance sources."""
     # 1. Fetch column names (excluding _raw_row_num)
@@ -405,10 +414,71 @@ async def map_single_table_with_sources(
         context = {"variant": variant, "profile": profile.model_dump(), "model": model_name(), "slot": replay_slot}
         if hybrid:
             context["reserved"] = [(row.target_table, row.target_column) for row in pinned]
+        def validate_submission(args, *, check_all_transforms=False):
+            proposal = TableMappingResponse.model_validate(args)
+            if proposal.legacy_table != profile.table_name or any(
+                row.legacy_table != profile.table_name for row in (*proposal.mappings, *proposal.quarantined)
+            ):
+                raise ValueError("Use the table alias from the profile.")
+            valid, _ = validate_mapping_proposal(proposal, set(by_alias))
+            if not valid or any(row.legacy_column in forced_quarantine for row in proposal.mappings):
+                raise ValueError("Use valid STAR targets and cover each permitted alias exactly once.")
+
+            def claims(occupied):
+                return any(
+                    (row.target_table, row.target_column) in occupied
+                    or (row.transform_hint in {"split_full_name", "split_last_first"}
+                        and (row.target_table, "last_name") in occupied)
+                    for row in proposal.mappings
+                )
+
+            if hybrid and claims({(row.target_table, row.target_column) for row in pinned}):
+                raise ValueError("A hybrid proposal reuses a reserved destination.")
+            if claimed_targets and claims(claimed_targets):
+                raise ClaimedMappingTarget("Duplicate target already claimed by lexical matcher.")
+            if not all(projected_field(table_name, row.target_table, row.target_column) for row in proposal.mappings):
+                raise ValueError("Unsupported destination for the staged source.")
+            if not all(compatible_mapping(
+                conn, table_name, by_alias[row.legacy_column], row.target_column, row.transform_hint
+            ) for row in proposal.mappings if check_all_transforms or hybrid
+                or variant in {"S3", "S4"} or row.transform_hint in NEW_HINT_FIELDS):
+                raise ValueError("Incompatible local sample or transform.")
+            return proposal
+
+        def observe_cache(status, digest):
+            if status == "cache_hit":
+                event(digest=digest, stop=status, skipped_ai=True)
+            else:
+                event(stop=status)
+
+        cache_options = {}
+        if mode == "live" and settings.AI_MAPPING_CACHE_ENABLED and (cache_account_id or settings.AI_MAPPING_CACHE_SHARED):
+            definitions = get_canonical_table_definitions()
+            # YAML may parse abbreviation keys such as "NO" as booleans.
+            vocabulary_version = request_hash([
+                sorted(section.items(), key=lambda item: (type(item[0]).__name__, str(item[0])))
+                for section in vocabulary
+            ])
+            cache_options["mapping_cache"] = MappingCachePolicy(
+                store=SQLiteMappingCache(settings.AI_MAPPING_CACHE_PATH),
+                scope=SHARED_SCOPE if settings.AI_MAPPING_CACHE_SHARED else account_scope(cache_account_id),
+                prompt_version=MAPPING_PROMPT_VERSION,
+                metadata={
+                    "variant": variant, "vocabulary_version": vocabulary_version,
+                    "star_schema_version": request_hash(definitions), "hybrid": hybrid, "replay_slot": replay_slot,
+                    "profile": request_hash(context), "forced_quarantine": sorted(forced_quarantine),
+                },
+                ttl=settings.AI_MAPPING_CACHE_TTL_SECONDS,
+                prepare_blocks=lambda blocks: schema_tool_blocks(
+                    blocks, lambda args: validate_submission(args, check_all_transforms=True), set(definitions),
+                    provider=settings.AI_PROVIDER,
+                ),
+                observe=observe_cache,
+            )
         provider = GuardedProvider(mode, context,
                                    raw_pii_set,
                                    record=mode == "live" and synthetic and settings.AI_RECORD_SYNTHETIC,
-                                   guard=assert_no_pii_in_payload, workspace=(conn, migration_id))
+                                   guard=assert_no_pii_in_payload, workspace=(conn, migration_id), **cache_options)
         max_revisions = 0 if variant == "S1" else settings.MAX_AI_RETRIES
         def capture(checked_request):
             nonlocal attempted_hash, attempted_at
@@ -432,15 +502,15 @@ async def map_single_table_with_sources(
                     "get_masked_table_profile" if turn == 1 else "submit_mapping_proposal"
                 )}
             content, blocks, usage, stop, latency = await provider.send(request, before_send=capture)
-            event(
-                digest=attempted_hash,
-                usage=usage,
-                stop=stop,
-                latency=latency,
-                lexical_resolved=lex_count if variant == "S4" else 0,
-                columns_sent=len(by_alias),
-                skipped_ai=False,
-            )
+            if attempted_hash is not None:
+                event(
+                    digest=attempted_hash,
+                    usage=usage,
+                    stop=stop,
+                    latency=latency,
+                    lexical_resolved=lex_count if variant == "S4" else 0,
+                    columns_sent=len(by_alias),
+                )
             attempted_hash = attempted_at = None
             tool_calls = [block for block in content if block.type == "tool_use"]
             if not tool_calls:
@@ -465,72 +535,44 @@ async def map_single_table_with_sources(
                 elif tool_call.name == "submit_mapping_proposal":
                     claimed_collision = False
                     try:
-                        proposal = TableMappingResponse.model_validate(tool_call.input)
-                        if proposal.legacy_table != profile.table_name or any(
-                            row.legacy_table != profile.table_name for row in (*proposal.mappings, *proposal.quarantined)
-                        ):
-                            raise ValueError("Use the table alias from the profile.")
-                        valid, _ = validate_mapping_proposal(proposal, set(by_alias))
-                        valid = valid and not any(row.legacy_column in forced_quarantine for row in proposal.mappings)
-                        if hybrid and valid:
-                            occupied = {(row.target_table, row.target_column) for row in pinned}
-                            valid = not any(
-                                (row.target_table, row.target_column) in occupied
-                                or (row.transform_hint in {"split_full_name", "split_last_first"}
-                                    and (row.target_table, "last_name") in occupied)
-                                for row in proposal.mappings
-                            )
-                        if claimed_targets and any(
-                            (row.target_table, row.target_column) in claimed_targets
-                            or (
-                                row.transform_hint in {"split_full_name", "split_last_first"}
-                                and (row.target_table, "last_name") in claimed_targets
-                            )
-                            for row in proposal.mappings
-                        ):
-                            claimed_collision = True
-                            raise ValueError("Duplicate target already claimed by lexical matcher.")
-                        if valid and all(projected_field(table_name, row.target_table, row.target_column)
-                                         for row in proposal.mappings):
-                            if not all(compatible_mapping(
-                                conn, table_name, by_alias[row.legacy_column], row.target_column, row.transform_hint
-                            ) for row in proposal.mappings if hybrid or variant in {"S3", "S4"} or row.transform_hint in NEW_HINT_FIELDS):
-                                raise ValueError("Incompatible local sample or transform.")
-                            provider.save()
-                            event(
-                                stop="accepted",
-                                lexical_resolved=lex_count if variant == "S4" else 0,
-                                ai_resolved=len(proposal.mappings),
-                                columns_sent=len(by_alias),
-                                skipped_ai=False,
-                            )
-                            proposal.legacy_table = table_name
-                            for row in (*proposal.mappings, *proposal.quarantined):
-                                row.legacy_table = table_name
-                                row.legacy_column = by_alias[row.legacy_column]
-                            if hybrid:
-                                for row in proposal.mappings:
-                                    row.reasoning = f"AI suggestion: {row.reasoning}"[:500]
-                                merged_mappings = [*pinned, *proposal.mappings]
-                                sources = {
-                                    **{m.legacy_column: "lexical" for m in pinned},
-                                    **{m.legacy_column: "ai" for m in proposal.mappings},
-                                }
-                            else:
-                                merged_mappings = [*lex_mappings, *proposal.mappings] if variant == "S4" else list(proposal.mappings)
-                                sources = {
-                                    **{m.legacy_column: "lexical" for m in lex_mappings},
-                                    **{m.legacy_column: "ai" for m in proposal.mappings},
-                                }
-                            return (
-                                TableMappingResponse(
-                                    legacy_table=table_name,
-                                    mappings=merged_mappings,
-                                    quarantined=proposal.quarantined,
-                                ),
-                                False,
-                                sources,
-                            )
+                        proposal = validate_submission(tool_call.input)
+                        provider.save()
+                        event(
+                            stop="accepted",
+                            lexical_resolved=lex_count if variant == "S4" else 0,
+                            ai_resolved=len(proposal.mappings),
+                            columns_sent=len(by_alias),
+                            skipped_ai=False,
+                        )
+                        proposal.legacy_table = table_name
+                        for row in (*proposal.mappings, *proposal.quarantined):
+                            row.legacy_table = table_name
+                            row.legacy_column = by_alias[row.legacy_column]
+                        if hybrid:
+                            for row in proposal.mappings:
+                                row.reasoning = f"AI suggestion: {row.reasoning}"[:500]
+                            merged_mappings = [*pinned, *proposal.mappings]
+                            sources = {
+                                **{m.legacy_column: "lexical" for m in pinned},
+                                **{m.legacy_column: "ai" for m in proposal.mappings},
+                            }
+                        else:
+                            merged_mappings = [*lex_mappings, *proposal.mappings] if variant == "S4" else list(proposal.mappings)
+                            sources = {
+                                **{m.legacy_column: "lexical" for m in lex_mappings},
+                                **{m.legacy_column: "ai" for m in proposal.mappings},
+                            }
+                        return (
+                            TableMappingResponse(
+                                legacy_table=table_name,
+                                mappings=merged_mappings,
+                                quarantined=proposal.quarantined,
+                            ),
+                            False,
+                            sources,
+                        )
+                    except ClaimedMappingTarget:
+                        claimed_collision = True
                     except (ValidationError, ValueError):
                         pass
                     revisions += 1
@@ -589,7 +631,7 @@ async def map_single_table_with_sources(
 async def run_ai_mapping_all_tables(
     conn: duckdb.DuckDBPyConnection,
     migration_id: str,
-    *, replay_slot: int = 0, hybrid: bool = False, auto_confirm: bool = False,
+    *, replay_slot: int = 0, hybrid: bool = False, auto_confirm: bool = False, cache_account_id: str | None = None,
 ) -> Dict[str, Any]:
     """Concurrently map all staged raw_* tables in the workspace."""
     raw_tables = [
@@ -610,7 +652,13 @@ async def run_ai_mapping_all_tables(
     conn.execute("DELETE FROM mapping_runs WHERE migration_id = ?", [migration_id])
 
     # Run table mapping concurrently.
-    tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
+    tasks = [
+        map_single_table_with_sources(
+            conn, migration_id, table, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid,
+            cache_account_id=cache_account_id,
+        )
+        for table in raw_tables
+    ]
     results = await asyncio.gather(*tasks) if tasks else []
     
     conn.begin()

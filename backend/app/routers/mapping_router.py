@@ -38,7 +38,9 @@ async def run_mapping(
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
     
-    result = await run_ai_mapping_all_tables(conn, migration_id, hybrid=True, auto_confirm=True)
+    result = await run_ai_mapping_all_tables(
+        conn, migration_id, hybrid=True, auto_confirm=True, cache_account_id=user.user_id,
+    )
     return result
 
 @router.get("/{migration_id}", response_model=MappingResponse, response_model_exclude_unset=True)

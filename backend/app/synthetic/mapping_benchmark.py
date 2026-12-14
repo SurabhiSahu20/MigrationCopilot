@@ -93,7 +93,7 @@ def mapping_metrics(truth, response, conn):
 
 def telemetry(conn, mid, input_price, output_price):
     rows = records(conn, """
-        SELECT legacy_table, COUNT(request_hash) AS provider_calls, SUM(input_tokens) AS input_tokens,
+        SELECT legacy_table, COUNT(request_hash) FILTER (WHERE NOT skipped_ai_call) AS provider_calls, SUM(input_tokens) AS input_tokens,
             SUM(output_tokens) AS output_tokens, SUM(latency_ms) AS latency_ms, MAX(revision_count) AS revisions,
             COUNT(*) FILTER (WHERE stop_reason = 'accepted') > 0 AS converged,
             MAX(fallback_reason) AS fallback_reason

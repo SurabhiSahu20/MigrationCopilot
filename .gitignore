@@ -28,5 +28,6 @@ exports/
 .DS_Store
 
 ai_recordings/
+ai_mapping_cache/
 
 .auth-users.json

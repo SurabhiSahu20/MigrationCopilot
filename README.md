@@ -222,10 +222,25 @@ The launcher initializes `.env` from [.env.example](.env.example). Shell variabl
 | `AI_PROVIDER`, `AI_MODE`, `MAX_AI_RETRIES` | Provider (`anthropic` or `gemini`) and mode (`cached`, `fuzzy`, `recorded`, or `live`) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Credentials and model IDs (defaults: `claude-sonnet-5-5`, `gemini-3.5-flash-lite`) |
 | `AI_REPLAY_DIR`, `AI_RECORD_SYNTHETIC`, `AI_MAPPING_VARIANT` | Deterministic synthetic replay directory and ablation variant (`S1`, `S2`, `S3`) |
+| `AI_MAPPING_CACHE_ENABLED`, `AI_MAPPING_CACHE_PATH`, `AI_MAPPING_CACHE_TTL_SECONDS`, `AI_MAPPING_CACHE_SHARED` | Persistent live schema mapping cache. Defaults are `false`, `./ai_mapping_cache/schema.sqlite3`, `86400` seconds, and `false`. |
 | `AI_MAX_CALLS_PER_MIGRATION`, `AI_MAX_RESERVED_TOKENS`, `AI_MAX_ESTIMATED_USD` | Per-migration AI call, token, and optional cost guardrails |
 | `AI_ADJUDICATION_ENABLED`, `AI_REVIEW_ASSIST_ENABLED` | Opt-in AI duplicate advice and reviewer guidance (never alters money autonomously) |
 | `SESSION_SECRET_KEY`, `REPORT_SIGNING_KEY`, `REPORT_VERIFY_KEY`, `EXPORT_ENCRYPTION_KEY` | Private session key, Ed25519 signing/verification keys, and Fernet export storage key |
 | `DEMO_MODE`, `DEMO_*_PASSWORD`, `AUTH_USERS_FILE` | Local loopback demo switcher vs. provisioned account store |
+
+### Persistent live mapping cache
+
+Set `AI_MAPPING_CACHE_ENABLED=true` with `AI_MODE=live` to reuse validated AI schema decisions on identical masked requests. Entries expire based on their creation time. An entry is scoped to the signed-in account unless `AI_MAPPING_CACHE_SHARED=true`. On a hit the mapper reruns privacy, target and transform checks, and money mappings still require human approval. The cache stores tool calls and schema decisions with generic explanations. Raw rows, source samples, request bodies, provider reasoning and fallback responses are excluded. Only complete, accepted tool exchanges are reused. Exact synthetic transcript recording uses its separate store.
+
+The database path is relative to the backend process's working directory. Use a writable private directory on a persistent volume if you need entries to survive a Docker or Render redeploy. Requests with different masked profile statistics or mapping versions can miss. Operational workflow metrics expose `mapping_cache_hits` and `mapping_cache_misses` for the latest mapping run as counts of lookup attempts across provider turns.
+
+From the `backend` directory with its Python environment active, use the same cache path as the service. The operator running these commands needs write access to the cache. `--account` uses the account's internal user ID and clears that account's entries. Use `--prompt-version` or `--all` for shared entries.
+
+```bash
+python -m scripts.clear_mapping_cache --account USER_ID
+python -m scripts.clear_mapping_cache --prompt-version schema-mapping-v1
+python -m scripts.clear_mapping_cache --all
+```
 
 ---
 

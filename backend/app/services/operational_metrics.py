@@ -44,7 +44,13 @@ def workflow_metrics(conn, migration_id):
         FROM review_assistance_runs a JOIN review_queue r USING (review_id)
         WHERE a.migration_id = ? AND r.status <> 'SUPERSEDED'
     """, [migration_id]).fetchone()
+    cache_hits, cache_misses = conn.execute("""
+        SELECT count(*) FILTER (WHERE stop_reason = 'cache_hit' AND skipped_ai_call),
+               count(*) FILTER (WHERE stop_reason = 'cache_miss')
+        FROM mapping_runs WHERE migration_id = ?
+    """, [migration_id]).fetchone()
     return {
+        "mapping_cache_hits": cache_hits, "mapping_cache_misses": cache_misses,
         "source_rows": rows, "auto_applied_records": automatic, "human_decisions": touches,
         "automation_rate": automatic / rows if rows else None,
         "human_touches_per_100_records": touches * 100 / rows if rows else None,
