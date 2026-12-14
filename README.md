@@ -125,7 +125,7 @@ MigrationCopilot-main/
 ├── docs/                           # PRD, TRD, App Flow, Errata & Decisions, AI Evaluation guide
 ├── scripts/local-demo.sh           # One-command local setup, key generation & server launcher (macOS/Linux/WSL/Git Bash)
 ├── docker-compose.yml              # Local containerized stack
-└── PROGRESS.md                     # Mapping and upload change notes
+└── PROGRESS.md                     # Mapping, workspace recovery, and upload change notes
 ```
 
 ---

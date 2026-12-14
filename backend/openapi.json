@@ -6288,6 +6288,32 @@
         ]
       }
     },
+    "/api/workspace/mine": {
+      "get": {
+        "description": "Return the signed-in account's resumable migration IDs, most recent first.",
+        "operationId": "own_workspaces_api_workspace_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Own Workspaces Api Workspace Mine Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Own Workspaces",
+        "tags": [
+          "Workspace"
+        ]
+      }
+    },
     "/api/workspace/{migration_id}/wipe": {
       "post": {
         "operationId": "wipe_api_workspace__migration_id__wipe_post",
