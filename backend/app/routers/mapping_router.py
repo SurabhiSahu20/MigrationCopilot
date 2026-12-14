@@ -8,9 +8,9 @@ from app.models.api import MappingTransformPreview, MappingResponse, StatusRespo
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
-from app.services.materializer import get_money_fields, get_target_tables, projected_field, quote_identifier, transform
-from app.services.materializer import get_money_fields, projected_field, quote_identifier, transform
-from app.services.materializer import get_money_fields, projected_field
+from app.services.materializer import (
+    get_decimal_fields, get_money_fields, get_target_tables, projected_field, quote_identifier, transform,
+)
 
 router = APIRouter(prefix="/api/mapping", tags=["AI Mapping"])
 
@@ -38,8 +38,7 @@ async def run_mapping(
     if raw_count == 0:
         raise HTTPException(status_code=400, detail="No staged tables found. Please ingest files first.")
     
-    invalidate_downstream(conn, migration_id)
-    result = await run_ai_mapping_all_tables(conn, migration_id, hybrid=True)
+    result = await run_ai_mapping_all_tables(conn, migration_id, hybrid=True, auto_confirm=True)
     return result
 
 @router.get("/{migration_id}", response_model=MappingResponse, response_model_exclude_unset=True)
@@ -60,6 +59,7 @@ async def get_mappings(
     prop_query += " ORDER BY legacy_table, legacy_column"
     
     proposals = []
+    money_fields = get_money_fields() | get_decimal_fields()
     for r in conn.execute(prop_query, params).fetchall():
         proposals.append({
             "proposal_id": r[0],
@@ -70,7 +70,7 @@ async def get_mappings(
             "confidence": float(r[5]),
             "reasoning": r[6],
             "transform_hint": r[7],
-            "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in get_money_fields(),
+            "requires_explicit_confirmation": projected_field(r[1], r[3], r[4]) in money_fields,
             "source": r[8],
             "status": r[9]
         })
@@ -222,7 +222,7 @@ async def confirm_all_high_confidence(
         SELECT proposal_id, legacy_table, target_table, target_column FROM mapping_proposals
         WHERE migration_id = ? AND status = 'proposed_high_confidence' AND confidence >= 0.85
     """, [migration_id]).fetchall()
-    money_fields = get_money_fields()
+    money_fields = get_money_fields() | get_decimal_fields()
     eligible = [proposal for proposal, source, target, field in rows
                 if projected_field(source, target, field) not in money_fields]
     if eligible:

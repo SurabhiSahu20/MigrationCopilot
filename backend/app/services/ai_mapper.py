@@ -13,10 +13,11 @@ from app.services.lexical_mapping import lexical_score, load_vocabulary
 from app.services.lexical_mapping import lexical_match_table, lexical_score
 
 from app.config import settings
-from app.services.materializer import get_money_fields, get_source_specs, get_source_targets, projected_field
+from app.services.materializer import get_decimal_fields, get_money_fields, get_source_specs, get_source_targets, projected_field
 from app.services.ai_provider import GuardedProvider, ProviderPolicyError, ReplayMiss, live_available, model_name, request_hash, workspace_can_use_provider
 from app.services.gemini_transport import GeminiRequestError
-from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping
+from app.services.transforms import NEW_HINT_FIELDS, compatible_mapping, hint_matches_field
+from app.services.workspace import invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.db.star_schema import get_canonical_table_definitions, get_star_schema
 from app.models.mapping import (
     ColumnMappingProposal,
@@ -26,6 +27,7 @@ from app.models.mapping import (
 from app.services.masking import assert_no_pii_in_payload, build_masked_table_profile, collect_raw_pii_set
 
 logger = logging.getLogger(__name__)
+AUTO_CONFIRM_THRESHOLD = 0.60
 
 # Header sanitization per Errata §1.4
 def sanitize_header_for_ai(header: str) -> str:
@@ -594,7 +596,7 @@ async def map_single_table_with_sources(
 async def run_ai_mapping_all_tables(
     conn: duckdb.DuckDBPyConnection,
     migration_id: str,
-    *, replay_slot: int = 0, hybrid: bool = False,
+    *, replay_slot: int = 0, hybrid: bool = False, auto_confirm: bool = False,
 ) -> Dict[str, Any]:
     """Concurrently map all staged raw_* tables in the workspace."""
     raw_tables = [
@@ -618,6 +620,22 @@ async def run_ai_mapping_all_tables(
     tasks = [map_single_table_with_sources(conn, migration_id, t, raw_pii_set, replay_slot=replay_slot, hybrid=hybrid) for t in raw_tables]
     results = await asyncio.gather(*tasks) if tasks else []
     
+    conn.begin()
+    try:
+        if auto_confirm:
+            require_writable_workspace(conn, migration_id)
+            require_domains_confirmed(conn, migration_id)
+            invalidate_downstream(conn, migration_id)
+        response = _store_mapping_results(conn, migration_id, results, hybrid=hybrid, auto_confirm=auto_confirm)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return response
+
+
+def _store_mapping_results(conn, migration_id, results, *, hybrid, auto_confirm):
+    """Persist proposals, quarantine and automatic confirmations together."""
     # Store proposals and quarantined columns into DuckDB
     conn.execute("DELETE FROM mapping_proposals WHERE migration_id = ?", [migration_id])
     conn.execute("""
@@ -633,7 +651,7 @@ async def run_ai_mapping_all_tables(
     custom_fields = [column[0] for column in custom.description]
     all_quarantined = [dict(zip(custom_fields, row)) for row in custom.fetchall()]
     any_fallback = False
-    money_fields = get_money_fields()
+    money_fields = get_money_fields() | get_decimal_fields()
     
     for (proposal, is_fallback, sources_by_col) in results:
         if is_fallback:
@@ -643,9 +661,15 @@ async def run_ai_mapping_all_tables(
             SELECT COALESCE(MAX(revision_count), 0) FROM mapping_runs WHERE migration_id = ? AND legacy_table = ?
         """, [migration_id, proposal.legacy_table]).fetchone()[0]
         for m in proposal.mappings:
-            money = projected_field(m.legacy_table, m.target_table, m.target_column) in get_money_fields()
-            needs_review = money or m.confidence < 0.85 or m.reasoning.startswith(("AI suggestion: ", "Fallback suggestion: "))
-            status = "needs_review" if needs_review else "proposed_high_confidence"
+            field = projected_field(m.legacy_table, m.target_table, m.target_column)
+            money = field in money_fields
+            automatic = (auto_confirm and field is not None and not money
+                         and m.confidence > AUTO_CONFIRM_THRESHOLD and hint_matches_field(field, m.transform_hint))
+            if auto_confirm:
+                status = "confirmed" if automatic else "needs_review"
+            else:
+                needs_review = money or m.confidence < 0.85 or m.reasoning.startswith(("AI suggestion: ", "Fallback suggestion: "))
+                status = "needs_review" if needs_review else "proposed_high_confidence"
             src = sources_by_col.get(m.legacy_column, "fallback" if is_fallback else "ai")
             prop_id = f"prop_{uuid.uuid4().hex[:10]}"
             conn.execute("""
@@ -659,6 +683,13 @@ async def run_ai_mapping_all_tables(
                 m.target_table, m.target_column, m.confidence, m.reasoning,
                 m.transform_hint, src, status, revision_count
             ])
+            if automatic:
+                conn.execute("""
+                    INSERT INTO reconciliation_ledger (
+                        ledger_id, migration_id, entity_table, record_ref, tier, action, actor
+                    ) VALUES (uuid(), ?, ?, ?, 1, 'AUTO_CONFIRMED_MAPPING', 'SYSTEM_DETERMINISTIC')
+                """, [migration_id, m.legacy_table,
+                      f"{m.legacy_column} -> {m.target_table}.{m.target_column} ({m.transform_hint})"])
             all_proposals.append({
                 "proposal_id": prop_id,
                 "legacy_table": m.legacy_table,

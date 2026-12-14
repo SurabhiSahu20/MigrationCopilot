@@ -1,5 +1,9 @@
 # Migration Copilot progress
 
+## AI Mapping confirmation · 2026-12-14
+
+- Interactive mapping automatically confirms supported non-money proposals above 60% confidence and records each decision in the reconciliation ledger. Proposals at 60% or below and all money mappings stay under manual review. Quarantine and the deterministic Rule Engine keep their existing workflow.
+
 ## Upload limits shown in the UI · 2026-12-09
 
 - Unified the Upload page and README with the existing per-file limits of 100,000 data rows, 3,000,000 cells, and 128 columns. Removed the duplicate upload summary. The backend limits are unchanged.

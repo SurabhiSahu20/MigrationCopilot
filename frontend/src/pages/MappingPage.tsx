@@ -132,6 +132,7 @@ export const MappingPage: React.FC = () => {
     );
   };
 
+  const hasLegacyBulkMatches = proposals.some(p => p.status === 'proposed_high_confidence');
   const mappingDomainOptions = DOMAIN_FILTER_OPTIONS.filter((opt) => opt.key !== 'cross_domain');
   const filteredProposals = domainFilter === 'all'
     ? proposals
@@ -162,7 +163,7 @@ export const MappingPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold text-[#F1F5F9]">Semantic Schema Mapping & Quarantine</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
-            Review proposed mappings from legacy headers to STAR fields and resolve quarantined columns.
+            Non-money mappings above 60% confidence are confirmed automatically. Review mappings at 60% or below and confirm money fields individually.
           </p>
         </div>
 
@@ -271,7 +272,7 @@ export const MappingPage: React.FC = () => {
               </button>
             </div>
 
-            {activeTab === 'mapped' && (
+            {activeTab === 'mapped' && hasLegacyBulkMatches && (
               <button
                 onClick={handleConfirmAll}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80] hover:bg-[#22C55E]/25 rounded text-xs font-semibold transition"
@@ -405,7 +406,7 @@ export const MappingPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-xs text-[#F1F5F9]">Zero Silent Drops Guarantee</h3>
                   <p className="text-[11px] text-[#94A3B8]">
-                    Unrecognized or low-confidence columns are safely segregated into quarantined_columns and preserved for the final audit pack.
+                    Columns with no proposed mapping are kept here for review and preserved in the audit pack.
                   </p>
                 </div>
               </div>
