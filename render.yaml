@@ -8,6 +8,8 @@ services:
     healthCheckPath: /health
     autoDeployTrigger: off
     envVars:
+      - key: AI_MAPPING_CACHE_ENABLED
+        value: "false"
       - key: SESSION_SECRET_KEY
         generateValue: true
       - key: RENDER_SIGNING_SEED

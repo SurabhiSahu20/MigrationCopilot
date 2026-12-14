@@ -1,13 +1,16 @@
 """Persistent request-response storage for the live schema mapper."""
 
+from concurrent.futures import Future
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from errno import EACCES, EEXIST, EISDIR, ENOTDIR, EPERM, EROFS
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
+from threading import Lock
 from time import time
 from typing import Protocol
 
@@ -28,6 +31,60 @@ class MappingCacheKey:
     prompt_version: str
 
 
+class MappingCacheRuntime:
+    """Coordinate cache misses and disable an unwritable cache for this process."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._flights: dict[MappingCacheKey, Future] = {}
+        self._disabled = False
+
+    @property
+    def enabled(self) -> bool:
+        with self._lock:
+            return not self._disabled
+
+    def claim(self, key: MappingCacheKey) -> tuple[Future | None, bool]:
+        with self._lock:
+            if self._disabled:
+                return None, False
+            future = self._flights.get(key)
+            if future is not None:
+                return future, False
+            future = Future()
+            self._flights[key] = future
+            return future, True
+
+    def finish(self, key: MappingCacheKey, entry: dict | None) -> None:
+        with self._lock:
+            future = self._flights.pop(key, None)
+        if future is not None:
+            future.set_result(entry)
+
+    def disable(self) -> bool:
+        with self._lock:
+            was_enabled = not self._disabled
+            self._disabled = True
+            return was_enabled
+
+
+def is_unwritable(error: Exception) -> bool:
+    if isinstance(error, PermissionError) or (
+        isinstance(error, OSError) and error.errno in {EACCES, EEXIST, EISDIR, ENOTDIR, EPERM, EROFS}
+    ):
+        return True
+    if not isinstance(error, sqlite3.Error):
+        return False
+    code = getattr(error, "sqlite_errorcode", 0) or 0
+    # SQLite primary result codes for PERM, READONLY and CANTOPEN.
+    if (code & 0xFF) in {3, 8, 14}:
+        return True
+    # Python 3.10 does not expose SQLite result codes.
+    return str(error).lower() in {
+        "attempt to write a readonly database", "unable to open database file", "access permission denied",
+    }
+
+
 class MappingCacheStore(Protocol):
     def get(self, key: MappingCacheKey) -> dict | None: ...
     def hit(self, key: MappingCacheKey) -> None: ...
@@ -41,12 +98,16 @@ class SQLiteMappingCache:
     @contextmanager
     def _connect(self):
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not os.access(self.path.parent, os.W_OK | os.X_OK):
+            raise PermissionError("Mapping cache directory is unwritable.")
         # SQLite's default file mode depends on umask. Reserve the file privately first.
         try:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
             if self.path.is_symlink() or not self.path.is_file() or self.path.stat().st_mode & 0o077:
                 raise PermissionError("Mapping cache must be a private regular file.")
+            if not os.access(self.path, os.W_OK):
+                raise PermissionError("Mapping cache file is unwritable.")
         else:
             os.close(fd)
         with closing(sqlite3.connect(self.path, timeout=0.25)) as conn, conn:

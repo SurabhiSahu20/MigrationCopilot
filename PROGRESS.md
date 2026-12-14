@@ -1,10 +1,15 @@
 # Migration Copilot progress
 
+## Live mapping cache coalescing
+
+- Concurrent identical live requests share validated results within each backend process. Failed, invalid and cancelled attempts release waiting callers to retry.
+- An unwritable cache logs once and switches the process to ordinary live requests. The free Render blueprint explicitly leaves the cache disabled.
+
 ## Persistent live schema mapping cache · 2026-12-14
 
 - Live mapping can reuse validated tool responses from an opt-in SQLite cache. The default scope is one signed-in account. Cache hits record telemetry and consume no provider budget. Money mappings still need manual confirmation.
 - Cache entries contain schema decisions without row samples or provider explanations. Read and write failures continue through the normal live path. The operator CLI supports invalidation by account, prompt version or all entries.
-- A redeploy needs a persistent volume to retain the cache. Concurrent cold requests can call the provider independently. Both provider transports were exercised with mocks.
+- Both provider transports were exercised with mocks.
 
 ## AI Mapping confirmation · 2026-12-14
 

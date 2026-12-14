@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import closing
 import json
 import sqlite3
@@ -9,7 +10,7 @@ from anthropic.types import ToolUseBlock
 
 from app.config import settings
 from app.db.duckdb_manager import close_workspace_db, get_workspace_db
-from app.services import ai_mapper, gemini_transport, mapping_cache
+from app.services import ai_mapper, ai_provider, gemini_transport, mapping_cache
 from app.services.mapping_cache import MappingCacheKey, SQLiteMappingCache, account_scope
 from app.services.operational_metrics import workflow_metrics
 from app.synthetic.mapping_benchmark import telemetry
@@ -43,6 +44,7 @@ def submission():
 def live_cache(tmp_path, monkeypatch):
     import anthropic
 
+    monkeypatch.setattr(ai_provider, "cache_runtime", mapping_cache.MappingCacheRuntime())
     path = tmp_path / "schema-cache.sqlite3"
     for name, value in {
         "AI_MODE": "live", "AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "test-only-token",
@@ -119,6 +121,161 @@ async def test_disk_cache_survives_workspaces_without_consuming_budget(live_cach
     assert len(rows) == 2 and all(row[1:] == (2, settings.ANTHROPIC_MODEL, settings.AI_MAPPING_CACHE_TTL_SECONDS) for row in rows)
     assert all(CANARY not in row[0] and "Provider column explanation." not in row[0] and "4.25" not in row[0] for row in rows)
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("turns", [1, 2])
+async def test_concurrent_live_misses_share_provider_budget(live_cache, workspace, turns):
+    _, provider = live_cache
+    migrations = [(f"MIG-FLIGHT-{i}", workspace(f"MIG-FLIGHT-{i}")) for i in range(6)]
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def answer(**request):
+        entered.set()
+        await release.wait()
+        block = profile_block() if turns == 2 and len(request["messages"]) == 1 else submission()
+        return SimpleNamespace(content=[ToolUseBlock.model_validate(block)], stop_reason="tool_use")
+
+    async def release_provider():
+        await entered.wait()
+        assert provider.await_count == 1
+        release.set()
+
+    provider.side_effect = answer
+    results = await asyncio.wait_for(asyncio.gather(
+        *(run_mapping(conn, mid) for mid, conn in migrations),
+        release_provider(),
+    ), timeout=5)
+    assert all(not result["ai_fallback_mode"] for result in results[:-1])
+    assert provider.await_count == turns
+    reservations = [budget(conn)[0] for _, conn in migrations]
+    assert reservations == [turns, 0, 0, 0, 0, 0]
+    assert all(workflow_metrics(conn, mid)["mapping_cache_hits"] == turns for mid, conn in migrations[1:])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["rate_limit", "invalid_proposal", "cancelled_leader"])
+async def test_waiters_retry_after_failed_leader(live_cache, workspace, monkeypatch, failure):
+    path, provider = live_cache
+    monkeypatch.setattr(settings, "MAX_AI_RETRIES", 0)
+    migrations = [(f"MIG-RETRY-{i}", workspace(f"MIG-RETRY-{i}")) for i in range(4)]
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    waiting = asyncio.Event()
+    claim = ai_provider.cache_runtime.claim
+
+    def track_waiter(key):
+        future, leader = claim(key)
+        if not leader:
+            waiting.set()
+        return future, leader
+
+    monkeypatch.setattr(ai_provider.cache_runtime, "claim", track_waiter)
+
+    async def answer(**_):
+        block = submission()
+        if provider.await_count == 1:
+            entered.set()
+            await release.wait()
+            if failure == "rate_limit":
+                raise gemini_transport.GeminiRequestError(429)
+            block["input"]["mappings"] = []
+        return SimpleNamespace(content=[ToolUseBlock.model_validate(block)], stop_reason="tool_use")
+
+    provider.side_effect = answer
+    leader_mid, leader_conn = migrations[0]
+    leader = asyncio.create_task(run_mapping(leader_conn, leader_mid))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    waiters = asyncio.gather(*(run_mapping(conn, mid) for mid, conn in migrations[1:]))
+    await asyncio.wait_for(waiting.wait(), timeout=5)
+    if failure == "cancelled_leader":
+        leader.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await leader
+    else:
+        release.set()
+        assert (await leader)["ai_fallback_mode"]
+    results = await asyncio.wait_for(waiters, timeout=5)
+    assert all(not result["ai_fallback_mode"] for result in results)
+    assert provider.await_count == sum(budget(conn)[0] for _, conn in migrations) == 2
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM mapping_cache").fetchone() == (1,)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_waiter_leaves_leader_and_other_waiters_running(live_cache, workspace, monkeypatch):
+    _, provider = live_cache
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    waiting = asyncio.Event()
+    claim = ai_provider.cache_runtime.claim
+
+    def track_waiter(key):
+        future, leader = claim(key)
+        if not leader:
+            waiting.set()
+        return future, leader
+
+    monkeypatch.setattr(ai_provider.cache_runtime, "claim", track_waiter)
+
+    async def answer(**_):
+        entered.set()
+        await release.wait()
+        return SimpleNamespace(content=[ToolUseBlock.model_validate(submission())], stop_reason="tool_use")
+
+    provider.side_effect = answer
+    leader_conn = workspace("MIG-LEADER")
+    leader = asyncio.create_task(run_mapping(leader_conn, "MIG-LEADER"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    cancelled_conn = workspace("MIG-CANCELLED")
+    cancelled = asyncio.create_task(run_mapping(cancelled_conn, "MIG-CANCELLED"))
+    await asyncio.wait_for(waiting.wait(), timeout=5)
+    waiting.clear()
+    remaining_conn = workspace("MIG-REMAINING")
+    remaining = asyncio.create_task(run_mapping(remaining_conn, "MIG-REMAINING"))
+    await asyncio.wait_for(waiting.wait(), timeout=5)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    release.set()
+    results = await asyncio.wait_for(asyncio.gather(leader, remaining), timeout=5)
+    assert all(not result["ai_fallback_mode"] for result in results)
+    assert provider.await_count == 1
+    assert budget(leader_conn)[0] == 1
+    assert budget(cancelled_conn)[0] == budget(remaining_conn)[0] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["blocked_path", "readonly_on_write"])
+async def test_unwritable_cache_disables_once_for_process(live_cache, workspace, monkeypatch, caplog, failure):
+    path, provider = live_cache
+    original_put_many = SQLiteMappingCache.put_many
+    if failure == "blocked_path":
+        blocked = path.parent / "blocked"
+        blocked.write_text("a file where the cache directory would be")
+        monkeypatch.setattr(settings, "AI_MAPPING_CACHE_PATH", str(blocked / "schema.sqlite3"))
+    else:
+        def readonly(*args, **kwargs):
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+
+        monkeypatch.setattr(SQLiteMappingCache, "put_many", readonly)
+
+    for i in range(3):
+        mid = f"MIG-CACHE-DISABLED-{i}"
+        conn = workspace(mid)
+        result = await run_mapping(conn, mid)
+        assert not result["ai_fallback_mode"] and budget(conn)[0] == 2
+        # Repair the cause after the first run. The current process must still bypass the cache.
+        if i == 0 and failure == "blocked_path":
+            blocked.unlink()
+            blocked.mkdir()
+        elif i == 0:
+            monkeypatch.setattr(SQLiteMappingCache, "put_many", original_put_many)
+
+    assert provider.await_count == 6
+    assert not ai_provider.cache_runtime.enabled
+    assert caplog.text.count("AI schema cache path is unwritable") == 1
 
 
 @pytest.mark.asyncio

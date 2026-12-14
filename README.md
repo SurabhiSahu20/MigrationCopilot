@@ -232,7 +232,11 @@ The launcher initializes `.env` from [.env.example](.env.example). Shell variabl
 
 Set `AI_MAPPING_CACHE_ENABLED=true` with `AI_MODE=live` to reuse validated AI schema decisions on identical masked requests. Entries expire based on their creation time. An entry is scoped to the signed-in account unless `AI_MAPPING_CACHE_SHARED=true`. On a hit the mapper reruns privacy, target and transform checks, and money mappings still require human approval. The cache stores tool calls and schema decisions with generic explanations. Raw rows, source samples, request bodies, provider reasoning and fallback responses are excluded. Only complete, accepted tool exchanges are reused. Exact synthetic transcript recording uses its separate store.
 
-The database path is relative to the backend process's working directory. Use a writable private directory on a persistent volume if you need entries to survive a Docker or Render redeploy. Requests with different masked profile statistics or mapping versions can miss. Operational workflow metrics expose `mapping_cache_hits` and `mapping_cache_misses` for the latest mapping run as counts of lookup attempts across provider turns.
+Concurrent identical misses within one backend process share a provider request once its mapping is accepted. If the leader fails or is cancelled, a waiting caller can retry. An unwritable cache path disables caching for the process and logs one warning. Live requests continue.
+
+The database path is relative to the backend process's working directory. The free Render blueprint leaves caching off. Persistent cache requires a paid Render plan with a disk mounted at `/var/data` (single instance only), or an external store. For the built-in SQLite store on a paid plan, set `AI_MAPPING_CACHE_PATH=/var/data/ai_mapping_cache/schema.sqlite3`. External stores would need a cache adapter. [Render persistent disks](https://render.com/docs/disks)
+
+Requests with different masked profile statistics or mapping versions can miss. Operational workflow metrics expose `mapping_cache_hits` and `mapping_cache_misses` for the latest mapping run as counts of lookup attempts across provider turns.
 
 From the `backend` directory with its Python environment active, use the same cache path as the service. The operator running these commands needs write access to the cache. `--account` uses the account's internal user ID and clears that account's entries. Use `--prompt-version` or `--all` for shared entries.
 

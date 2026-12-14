@@ -1,5 +1,7 @@
 """Guarded AI transport and exact response replay for synthetic benchmarks."""
 
+import asyncio
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
@@ -12,12 +14,15 @@ from types import SimpleNamespace
 from typing import Callable
 
 from app.config import settings
-from app.services.mapping_cache import CACHE_ERRORS, MappingCacheKey, MappingCacheStore
+from app.services.mapping_cache import (
+    CACHE_ERRORS, MappingCacheKey, MappingCacheRuntime, MappingCacheStore, is_unwritable,
+)
 from app.services.masking import PIILeakageBlockedError, assert_no_pii_in_payload
 from app.services import gemini_transport
 
 
 logger = logging.getLogger(__name__)
+cache_runtime = MappingCacheRuntime()
 
 
 @dataclass(frozen=True)
@@ -103,6 +108,7 @@ class GuardedProvider:
         self.exchanges = {}
         self.mapping_cache = mapping_cache if mode == "live" and not record else None
         self.pending_cache: dict[MappingCacheKey, dict] = {}
+        self.cache_flights: set[MappingCacheKey] = set()
         self.cacheable_run = True
 
     @property
@@ -112,30 +118,74 @@ class GuardedProvider:
     def validate(self, request):
         self.guard(request, self.raw_tokens)
 
-    def _cached_mapping(self, key):
-        cache = self.mapping_cache
-        try:
-            entry = cache.store.get(key)
-            if entry is not None:
-                blocks = entry["content"]
-                self.validate(blocks)
-                if cache.prepare_blocks(blocks) != blocks or entry["stop_reason"] not in {"tool_use", "STOP"}:
-                    raise ValueError("Invalid persisted mapping exchange.")
-        except (*CACHE_ERRORS, PIILeakageBlockedError, KeyError, TypeError, RecursionError) as exc:
-            logger.warning("AI schema cache read ignored (%s)", type(exc).__name__)
-            entry = None
-        if entry is None:
-            cache.observe("cache_miss", key.digest)
+    def _cache_error(self, operation, error):
+        if is_unwritable(error):
+            if cache_runtime.disable():
+                logger.warning("AI schema cache path is unwritable. Cache disabled for this process.")
+        elif cache_runtime.enabled:
+            logger.warning("AI schema cache %s ignored (%s)", operation, type(error).__name__)
+
+    def _validated_entry(self, entry):
+        if entry is not None:
+            blocks = entry["content"]
+            self.validate(blocks)
+            if (self.mapping_cache.prepare_blocks(blocks) != blocks
+                    or entry["stop_reason"] not in {"tool_use", "STOP"}):
+                raise ValueError("Invalid persisted mapping exchange.")
+        return entry
+
+    def _reuse_mapping(self, key, entry):
+        if not cache_runtime.enabled:
             return None
+        cache = self.mapping_cache
         try:
             cache.store.hit(key)
         except CACHE_ERRORS as exc:
-            logger.warning("AI schema cache hit counter unavailable (%s)", type(exc).__name__)
+            self._cache_error("hit counter", exc)
+        if not cache_runtime.enabled:
+            return None
         cache.observe("cache_hit", key.digest)
+        blocks = deepcopy(entry["content"])
         return [SimpleNamespace(**block) for block in blocks], blocks, {}, entry["stop_reason"], 0.0
 
+    async def _coalesce_mapping(self, key):
+        cache = self.mapping_cache
+        while self.cacheable_run:
+            future, leader = cache_runtime.claim(key)
+            if future is None:
+                return None
+            if leader:
+                self.cache_flights.add(key)
+            try:
+                # A cancelled waiter must not cancel the shared future.
+                entry = (cache.store.get(key) if leader
+                         else await asyncio.shield(asyncio.wrap_future(future)))
+                entry = self._validated_entry(entry)
+            except (*CACHE_ERRORS, PIILeakageBlockedError, KeyError, TypeError, RecursionError) as exc:
+                self._cache_error("read", exc)
+                entry = None
+            if entry is not None:
+                reused = self._reuse_mapping(key, entry)
+                if leader:
+                    self.cache_flights.remove(key)
+                    cache_runtime.finish(key, entry if reused is not None else None)
+                return reused
+            if leader:
+                if cache_runtime.enabled:
+                    cache.observe("cache_miss", key.digest)
+                return None
+            # The previous leader did not publish a valid result. Compete for the key again.
+        return None
+
+    def discard_pending_mapping_cache(self):
+        for key in self.cache_flights:
+            cache_runtime.finish(key, None)
+        self.cache_flights.clear()
+        self.pending_cache.clear()
+
     def _stage_mapping(self, key, blocks, stop_reason):
-        if not self.cacheable_run:
+        if not self.cacheable_run or not cache_runtime.enabled:
+            self.discard_pending_mapping_cache()
             return
         try:
             if stop_reason not in {"tool_use", "STOP"}:
@@ -145,17 +195,25 @@ class GuardedProvider:
             self.validate(safe_blocks)
         except (PIILeakageBlockedError, ValueError, KeyError, TypeError):
             self.cacheable_run = False
-            self.pending_cache.clear()
+            self.discard_pending_mapping_cache()
             return
         self.pending_cache[key] = {"content": safe_blocks, "stop_reason": stop_reason}
 
     async def send(self, request, *, before_send=None):
+        try:
+            return await self._send(request, before_send=before_send)
+        except (Exception, asyncio.CancelledError):
+            self.discard_pending_mapping_cache()
+            raise
+
+    async def _send(self, request, *, before_send):
         wire = ({"provider": "gemini", "model": request["model"], "body": gemini_transport.wire_body(request)}
                 if self.provider == "gemini" else request)
         self.validate(wire)
         digest = request_hash(wire)
         cache = self.mapping_cache
-        if cache is not None:
+        key = None
+        if cache is not None and self.cacheable_run and cache_runtime.enabled:
             key = MappingCacheKey(
                 request_hash({
                     "wire": digest, "provider": self.provider, "model": request["model"],
@@ -163,7 +221,7 @@ class GuardedProvider:
                 }),
                 cache.scope, request["model"], cache.prompt_version,
             )
-            cached = self._cached_mapping(key)
+            cached = await self._coalesce_mapping(key)
             if cached is not None:
                 return cached
         if self.mode == "live" and self.workspace is not None:
@@ -201,7 +259,7 @@ class GuardedProvider:
             counts = {field: getattr(usage, field, None) for field in ("input_tokens", "output_tokens")}
             stop_reason = getattr(response, "stop_reason", None)
         elapsed = (perf_counter() - start) * 1000
-        if cache is not None:
+        if key in self.cache_flights:
             self._stage_mapping(key, blocks, stop_reason)
         if self.record:
             self.guard(blocks, self.raw_tokens)
@@ -209,12 +267,17 @@ class GuardedProvider:
         return content, blocks, counts, stop_reason, elapsed
 
     def save(self):
-        if self.mapping_cache is not None and self.pending_cache:
+        if self.cache_flights:
             try:
-                self.mapping_cache.store.put_many(self.pending_cache, self.mapping_cache.ttl)
+                if cache_runtime.enabled and self.pending_cache:
+                    self.mapping_cache.store.put_many(self.pending_cache, self.mapping_cache.ttl)
+                    for key, entry in self.pending_cache.items():
+                        cache_runtime.finish(key, entry)
+                        self.cache_flights.remove(key)
             except CACHE_ERRORS as exc:
-                logger.warning("AI schema cache write ignored (%s)", type(exc).__name__)
-            self.pending_cache.clear()
+                self._cache_error("write", exc)
+            finally:
+                self.discard_pending_mapping_cache()
         if not self.record or not self.exchanges:
             return
         self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -347,6 +347,8 @@ async def map_single_table_with_sources(
     already_claimed_targets = sorted(f"{t}.{f}" for t, f in claimed_targets)
     lex_count = len(lex_mappings)
 
+    provider = None
+    cache_options = {}
     try:
         profile = build_masked_table_profile(conn, table_name)
         if hybrid:
@@ -451,7 +453,6 @@ async def map_single_table_with_sources(
             else:
                 event(stop=status)
 
-        cache_options = {}
         if mode == "live" and settings.AI_MAPPING_CACHE_ENABLED and (cache_account_id or settings.AI_MAPPING_CACHE_SHARED):
             definitions = get_canonical_table_definitions()
             # YAML may parse abbreviation keys such as "NO" as booleans.
@@ -596,6 +597,9 @@ async def map_single_table_with_sources(
     except Exception as exc:
         error_class = type(exc).__name__
         failure = str(exc) if isinstance(exc, (ReplayMiss, GeminiRequestError, ProviderPolicyError)) else "provider_or_privacy_error"
+    finally:
+        if provider is not None and cache_options:
+            provider.discard_pending_mapping_cache()
     event(
         digest=attempted_hash,
         latency=(perf_counter() - attempted_at) * 1000 if attempted_at is not None else None,
