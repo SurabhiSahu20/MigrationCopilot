@@ -96,8 +96,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
 
     records_by_id = {rec["legacy_id"]: rec for rec in raw_records}
     
-    # 2. Candidate Blocking per Errata §2.3:
-    # (last_name_first3, phone_last4) OR exact phone_digits OR exact email OR soundex(last_name)
+    # Candidate blocking: (last_name_first3, phone_last4) OR exact phone_digits OR exact email OR soundex(last_name)
     blocks: Dict[str, List[str]] = {}
     for rec in raw_records:
         lid = rec["legacy_id"]
@@ -180,8 +179,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
         cluster_score = round(sum(scores) / len(scores), 2) if scores else 100.0
         is_singleton = len(members) == 1
         
-        # Survivorship rules (Errata §2.3)
-        # Most recent contact info, sum deposits and balance due
+        # Survivorship: keep most recent contact info, sum deposits and balance due
         sum_deposit = Decimal("0.00")
         sum_balance = Decimal("0.00")
         depts = set()
@@ -272,7 +270,7 @@ def run_customer_deduplication(conn: duckdb.DuckDBPyConnection, migration_id: st
     conn.execute("UPDATE domain_signoffs SET superseded = TRUE WHERE migration_id = ?", [migration_id])
     conn.execute("DELETE FROM validation_findings WHERE migration_id = ? AND rule_id = 'RULE_FK_005_POST'", [migration_id])
     if "service" in active_names:
-        # 6. Step-Order Fix for RULE_FK_005 (Errata §1.1):
+        # Materialize canonical tables if needed before remapping RO customer IDs
         if not conn.execute("SELECT 1 FROM repair_orders LIMIT 1").fetchone():
             from app.services.materializer import materialize_raw_to_canonical
             materialize_raw_to_canonical(conn, migration_id, packs=active)

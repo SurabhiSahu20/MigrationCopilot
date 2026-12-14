@@ -1,0 +1,21 @@
+CUST_NO,FNAME,LNAME,E_MAIL,HPHONE,ADDR1,DEPOSIT_AMT,LEGACY_FLAG_X
+C-1001,Olivia,Garcia,olivia.garcia0@example.com,916-555-1000,100 Maple Ave  Sacramento  CA 95814,0.00,B7
+C-1002,Liam,Fischer,liam.fischer1@example.com,916-555-1037,113 Riverside Dr  Sacramento  CA 95814,0.00,A1
+C-1003,Emma,Novak,emma.novak2@example.com,916-555-1074,126 Oak St  Sacramento  CA 95814,500.00,Z9
+C-1004,Noah,Morales,noah.morales3@example.com,916-555-1111,139 Cedar Ln  Sacramento  CA 95814,0.00,Z9
+C-1005,Ava,Nguyen,ava.nguyen4@example.com,916-555-1148,152 Harbor Blvd  Sacramento  CA 95814,0.00,A1
+C-1006,Elijah,Moreau,elijah.moreau5@example.com,916-555-1185,165 Elm St  Sacramento  CA 95814,1000.00,Q2
+C-1007,Sophia,Dubois,sophia.dubois6@example.com,916-555-1222,178 Lakeview Rd  Sacramento  CA 95814,0.00,B7
+C-1008,Lucas,Hughes,lucas.hughes7@example.com,916-555-1259,191 Pine Ct  Sacramento  CA 95814,0.00,Z9
+C-1009,Mia,Kowalski,mia.kowalski8@example.com,916-555-1296,204 Sunset Blvd  Sacramento  CA 95814,0.00,Q2
+C-1010,Mason,Brennan,mason.brennan9@example.com,916-555-1333,217 Willow Way  Sacramento  CA 95814,500.00,Q2
+C-1011,Harper,Russo,harper.russo10@example.com,916-555-1370,230 Maple Ave  Sacramento  CA 95814,0.00,Z9
+C-1012,Ethan,Ivanova,ethan.ivanova11@example.com,916-555-1407,243 Riverside Dr  Sacramento  CA 95814,0.00,A1
+C-1013,Amelia,Haddad,amelia.haddad12@example.com,916-555-1444,256 Oak St  Sacramento  CA 95814,0.00,A1
+C-1014,Logan,Mendez,logan.mendez13@example.com,916-555-1481,269 Cedar Ln  Sacramento  CA 95814,0.00,B7
+C-1015,Evelyn,Sato,evelyn.sato14@example.com,916-555-1518,282 Harbor Blvd  Sacramento  CA 95814,500.00,Q2
+C-1016,Aiden,Patel,aiden.patel15@example.com,916-555-1555,295 Elm St  Sacramento  CA 95814,0.00,B7
+C-1017,Abigail,Tanaka,abigail.tanaka16@example.com,916-555-1592,308 Lakeview Rd  Sacramento  CA 95814,0.00,Z9
+C-1018,Carter,Achebe,carter.achebe17@example.com,916-555-1629,321 Pine Ct  Sacramento  CA 95814,0.00,A1
+C-1019,Ella,Quinn,ella.quinn18@example.com,916-555-1666,334 Sunset Blvd  Sacramento  CA 95814,0.00,A1
+C-1020,Wyatt,Okafor,wyatt.okafor19@example.com,916-555-1703,347 Willow Way  Sacramento  CA 95814,0.00,Q2
