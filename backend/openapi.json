@@ -197,6 +197,61 @@
         "title": "ClassificationCandidate",
         "type": "object"
       },
+      "ColumnSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "description": {
+            "maxLength": 200,
+            "minLength": 12,
+            "title": "Description",
+            "type": "string"
+          },
+          "looks_like_money": {
+            "title": "Looks Like Money",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "deterministic"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "suggested_name": {
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "title": "Suggested Name",
+            "type": "string"
+          },
+          "suggested_type": {
+            "enum": [
+              "text",
+              "integer",
+              "decimal",
+              "date",
+              "boolean"
+            ],
+            "title": "Suggested Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggested_name",
+          "suggested_type",
+          "description",
+          "looks_like_money",
+          "confidence",
+          "source"
+        ],
+        "title": "ColumnSuggestion",
+        "type": "object"
+      },
       "ConfirmDomainsResponse": {
         "additionalProperties": true,
         "properties": {
@@ -685,6 +740,35 @@
           "review_id"
         ],
         "title": "DecideRequest",
+        "type": "object"
+      },
+      "DecisionNoteDraft": {
+        "properties": {
+          "note": {
+            "maxLength": 400,
+            "minLength": 20,
+            "title": "Note",
+            "type": "string"
+          },
+          "numbers_grounded": {
+            "title": "Numbers Grounded",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "deterministic"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "source",
+          "numbers_grounded"
+        ],
+        "title": "DecisionNoteDraft",
         "type": "object"
       },
       "DecisionPreview": {
@@ -1495,6 +1579,34 @@
           "all_active_domains_signed"
         ],
         "title": "DomainsOverviewResponse",
+        "type": "object"
+      },
+      "DraftNoteRequest": {
+        "properties": {
+          "action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Type"
+          },
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "DraftNoteRequest",
         "type": "object"
       },
       "DuplicateAdvice": {
@@ -5509,6 +5621,58 @@
         ]
       }
     },
+    "/api/mapping/{migration_id}/quarantine/{quarantine_id}/suggest": {
+      "post": {
+        "description": "Suggest a custom column name and metadata for a quarantined column (read-only).",
+        "operationId": "suggest_quarantine_column_api_mapping__migration_id__quarantine__quarantine_id__suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quarantine_id",
+            "required": true,
+            "schema": {
+              "title": "Quarantine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnSuggestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Quarantine Column",
+        "tags": [
+          "AI Mapping"
+        ]
+      }
+    },
     "/api/mapping/{migration_id}/run": {
       "post": {
         "description": "Trigger provider tool-use agent (or fallback) to map all staged legacy tables.",
@@ -5875,6 +6039,68 @@
           }
         },
         "summary": "Assist Review",
+        "tags": [
+          "Review Queue"
+        ]
+      }
+    },
+    "/api/review/{migration_id}/{review_id}/draft-note": {
+      "post": {
+        "description": "Draft a read-only audit decision note for a pending review item.",
+        "operationId": "draft_review_note_api_review__migration_id___review_id__draft_note_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "title": "Migration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionNoteDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Review Note",
         "tags": [
           "Review Queue"
         ]

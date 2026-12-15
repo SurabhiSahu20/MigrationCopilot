@@ -13,18 +13,24 @@ import {
   Loader2,
   Keyboard,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { DOMAIN_FILTER_OPTIONS, inferTableDomain } from '../components/DomainBadge';
+import { formatDollars } from '../components/ControlTotalsTable';
 import { TierBadge } from '../components/TierBadge';
 import { useMigration } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { reviewApi } from '../api/client';
-import { AutoAppliedRecord, ReviewDecision, ReviewItem } from '../api/types';
+import { AutoAppliedRecord, Investigation, ReviewDecision, ReviewItem } from '../api/types';
 import { DiffCard } from '../components/DiffCard';
 import { ExceptionInvestigator } from '../components/ExceptionInvestigator';
+import { getRuleFilterKey, getRuleLabel } from '../utils/ruleLabels';
 
 type TabKey = 'tier1' | 'tier2' | 'tier3' | 'resolved';
+type SortKey = 'default' | 'dollar_desc' | 'error_asc' | 'money_first';
+type ViewMode = 'list' | 'grouped';
 
 export const ReviewQueuePage: React.FC = () => {
   const { user } = useAuth();
@@ -45,6 +51,11 @@ export const ReviewQueuePage: React.FC = () => {
   const [autoApplied, setAutoApplied] = useState<AutoAppliedRecord[]>([]);
   const [tier3PendingCount, setTier3PendingCount] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [ruleFilter, setRuleFilter] = useState('all');
+  const [sortBy, setSortBy] = useState<SortKey>('default');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [investigationState, setInvestigationState] = useState<{ key: string; data: Investigation } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const fetchQueue = useCallback(async () => {
@@ -92,6 +103,7 @@ export const ReviewQueuePage: React.FC = () => {
     if (domain === 'all') next.delete('domain');
     else next.set('domain', domain);
     setSearchParams(next, { replace: true });
+    setRuleFilter('all');
     setFocusedIdx(0);
   };
 
@@ -108,33 +120,117 @@ export const ReviewQueuePage: React.FC = () => {
   );
 
   // Filter items by active tab
-  const filteredItems = domainScopedItems.filter((item) => {
+  const tabItems = domainScopedItems.filter((item) => {
     if (activeTab === 'tier3') return item.tier === 3 && item.status === 'PENDING';
     if (activeTab === 'tier2') return item.tier === 2 && item.status === 'PENDING';
     return activeTab === 'resolved' && item.status !== 'PENDING';
   });
 
+  const ruleCountMap = new Map<string, { key: string; label: string; count: number }>();
+  for (const item of tabItems) {
+    const key = getRuleFilterKey(item);
+    const existing = ruleCountMap.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      ruleCountMap.set(key, { key, label: getRuleLabel(item.rule_id, item.entity_table), count: 1 });
+    }
+  }
+  const ruleOptions = Array.from(ruleCountMap.values());
+  const activeRuleFilter = ruleFilter === 'all' || ruleCountMap.has(ruleFilter) ? ruleFilter : 'all';
+
+  const ruleFilteredItems = activeRuleFilter === 'all'
+    ? tabItems
+    : tabItems.filter((item) => getRuleFilterKey(item) === activeRuleFilter);
+
+  const filteredItems = sortBy === 'default'
+    ? ruleFilteredItems
+    : [...ruleFilteredItems].sort((a, b) => {
+        if (sortBy === 'dollar_desc') {
+          return Math.abs(Number(b.dollar_delta || 0)) - Math.abs(Number(a.dollar_delta || 0));
+        }
+        if (sortBy === 'error_asc') {
+          return getRuleLabel(a.rule_id, a.entity_table).localeCompare(getRuleLabel(b.rule_id, b.entity_table));
+        }
+        return (b.touches_money ? 1 : 0) - (a.touches_money ? 1 : 0);
+      });
+
   const tier3Count = domainScopedItems.filter((i) => i.tier === 3 && i.status === 'PENDING').length;
   const tier2Count = domainScopedItems.filter((i) => i.tier === 2 && i.status === 'PENDING').length;
   const resolvedCount = domainScopedItems.filter((i) => i.status !== 'PENDING').length;
+  const investigationKey = `${migrationId ?? ''}:${domainFilter}:${tier3Count}:${tier2Count}`;
+  const activeInvestigation = investigationState?.key === investigationKey ? investigationState.data : undefined;
+  const canInvestigate = Boolean(migrationId) && (user?.role === 'controller' || user?.role === 'admin') && (tier3Count + tier2Count > 0);
+
+  useEffect(() => {
+    if (viewMode !== 'grouped' || !canInvestigate || !migrationId || activeInvestigation) return;
+    let cancelled = false;
+    reviewApi.investigate(migrationId, domainFilter)
+      .then((data) => {
+        if (!cancelled) {
+          setInvestigationState({ key: investigationKey, data });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, canInvestigate, migrationId, domainFilter, investigationKey, activeInvestigation]);
+
+  const groupMap = new Map<string, {
+    key: string;
+    ruleId: string | null;
+    entityTable: string;
+    label: string;
+    items: ReviewItem[];
+    totalDollarImpact: number;
+  }>();
+  for (const item of filteredItems) {
+    const groupKey = `${getRuleFilterKey(item)}::${item.entity_table}`;
+    const existing = groupMap.get(groupKey);
+    const impact = Math.abs(Number(item.dollar_delta || 0));
+    if (existing) {
+      existing.items.push(item);
+      existing.totalDollarImpact += impact;
+    } else {
+      groupMap.set(groupKey, {
+        key: groupKey,
+        ruleId: item.rule_id ?? null,
+        entityTable: item.entity_table,
+        label: getRuleLabel(item.rule_id, item.entity_table),
+        items: [item],
+        totalDollarImpact: impact,
+      });
+    }
+  }
+  const groupedSections = Array.from(groupMap.values()).map((group) => {
+    const matched = group.ruleId
+      ? activeInvestigation?.groups.find((g) => g.rule === group.ruleId && g.entity_table === group.entityTable)
+      : undefined;
+    return { ...group, investigationGroup: matched };
+  });
+
+  const navigableItems = viewMode === 'grouped'
+    ? groupedSections.flatMap((group) => group.items)
+    : filteredItems;
 
   // Clamp focused index
   useEffect(() => {
-    if (focusedIdx >= filteredItems.length) {
-      setFocusedIdx(Math.max(0, filteredItems.length - 1));
+    if (focusedIdx >= navigableItems.length) {
+      setFocusedIdx(Math.max(0, navigableItems.length - 1));
     }
-  }, [filteredItems.length, focusedIdx]);
+  }, [navigableItems.length, focusedIdx]);
 
-  const focusedId = filteredItems[focusedIdx]?.review_id;
+  const focusedId = navigableItems[focusedIdx]?.review_id;
   const [investigationTarget, setInvestigationTarget] = useState<string>();
   useEffect(() => {
     if (!investigationTarget) return;
-    const index = filteredItems.findIndex(item => item.review_id === investigationTarget);
+    const index = navigableItems.findIndex(item => item.review_id === investigationTarget);
     if (index === -1) return;
     setFocusedIdx(index);
-    containerRef.current?.querySelector(`[data-review-id="${investigationTarget}"]`)?.scrollIntoView({ block: 'nearest' });
+    containerRef.current?.querySelector(`[data-review-id="${investigationTarget}"]`)?.scrollIntoView?.({ block: 'nearest' });
     setInvestigationTarget(undefined);
-  }, [filteredItems, investigationTarget]);
+  }, [navigableItems, investigationTarget]);
   const handleDecide = async (reviewId: string, decision: ReviewDecision) => {
     if (!migrationId) return;
     await reviewApi.decide(reviewId, decision);
@@ -155,10 +251,10 @@ export const ReviewQueuePage: React.FC = () => {
 
       event.preventDefault();
       if (key === 'j' || key === 'k') {
-        const next = Math.max(0, Math.min(filteredItems.length - 1, focusedIdx + (key === 'j' ? 1 : -1)));
+        const next = Math.max(0, Math.min(navigableItems.length - 1, focusedIdx + (key === 'j' ? 1 : -1)));
         setFocusedIdx(next);
-        containerRef.current?.querySelector(`[data-review-id="${filteredItems[next].review_id}"]`)
-          ?.scrollIntoView({ block: 'nearest' });
+        containerRef.current?.querySelector(`[data-review-id="${navigableItems[next].review_id}"]`)
+          ?.scrollIntoView?.({ block: 'nearest' });
         return;
       }
 
@@ -169,7 +265,7 @@ export const ReviewQueuePage: React.FC = () => {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [filteredItems, focusedId, focusedIdx]);
+  }, [navigableItems, focusedId, focusedIdx]);
 
   return (
     <div className="space-y-5" ref={containerRef}>
@@ -252,32 +348,92 @@ export const ReviewQueuePage: React.FC = () => {
       )}
 
       {migrationId && (user?.role === 'controller' || user?.role === 'admin') && (tier3Count + tier2Count > 0) &&
-        <ExceptionInvestigator key={`${migrationId}:${domainFilter}:${tier3Count}:${tier2Count}`}
+        <ExceptionInvestigator key={investigationKey}
           migrationId={migrationId} domain={domainFilter} items={domainScopedItems}
+          externalResult={activeInvestigation}
+          onResult={data => setInvestigationState({ key: investigationKey, data })}
           onOpen={item => {
             setSelection({ tab: item.tier === 3 ? 'tier3' : 'tier2', locationKey: location.key });
+            setRuleFilter('all');
+            const gKey = `${getRuleFilterKey(item)}::${item.entity_table}`;
+            setCollapsedGroups(prev => ({ ...prev, [gKey]: false }));
             setInvestigationTarget(item.review_id);
           }} />}
 
-      {/* Domain Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {DOMAIN_FILTER_OPTIONS.map((opt) => {
-          const count = items.filter((item) => matchesItemDomain(item, opt.key)).length;
-          return (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => setDomainFilter(opt.key)}
-              className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${
-                domainFilter === opt.key
-                  ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
-                  : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
-              }`}
+      {/* Domain Filter Pills & Error-Type / Sort / View Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {DOMAIN_FILTER_OPTIONS.map((opt) => {
+            const count = items.filter((item) => matchesItemDomain(item, opt.key)).length;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setDomainFilter(opt.key)}
+                className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${
+                  domainFilter === opt.key
+                    ? 'border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]'
+                    : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {opt.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab !== 'tier1' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Filter by error type"
+              value={activeRuleFilter}
+              onChange={(e) => { setRuleFilter(e.target.value); setFocusedIdx(0); }}
+              className="rounded border border-[#243554] bg-[#192744] px-2.5 py-1 text-xs text-[#F1F5F9] focus:border-[#14B8A6] outline-none"
             >
-              {opt.label} ({count})
-            </button>
-          );
-        })}
+              <option value="all">All error types</option>
+              {ruleOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label} ({opt.count})
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Sort review items"
+              value={sortBy}
+              onChange={(e) => { setSortBy(e.target.value as SortKey); setFocusedIdx(0); }}
+              className="rounded border border-[#243554] bg-[#192744] px-2.5 py-1 text-xs text-[#F1F5F9] focus:border-[#14B8A6] outline-none"
+            >
+              <option value="default">Default</option>
+              <option value="dollar_desc">Dollar impact (high → low)</option>
+              <option value="error_asc">Error type (A → Z)</option>
+              <option value="money_first">Money items first</option>
+            </select>
+
+            <div className="inline-flex rounded border border-[#243554] bg-[#192744] p-0.5" role="group" aria-label="Queue view mode">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => { setViewMode('list'); setFocusedIdx(0); }}
+                className={`rounded px-2.5 py-0.5 text-xs font-semibold transition ${
+                  viewMode === 'list' ? 'bg-[#14B8A6] text-[#0A1120]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'grouped'}
+                onClick={() => { setViewMode('grouped'); setFocusedIdx(0); }}
+                className={`rounded px-2.5 py-0.5 text-xs font-semibold transition ${
+                  viewMode === 'grouped' ? 'bg-[#14B8A6] text-[#0A1120]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                Grouped by root cause
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Tabs */}
@@ -293,6 +449,7 @@ export const ReviewQueuePage: React.FC = () => {
             aria-pressed={activeTab === tab.key}
             onClick={() => {
               setSelection({ tab: tab.key, locationKey: location.key });
+              setRuleFilter('all');
               setFocusedIdx(0);
             }}
             className={`px-4 py-2 text-xs font-semibold border-b-2 transition ${
@@ -362,18 +519,85 @@ export const ReviewQueuePage: React.FC = () => {
       )}
 
       {/* DiffCards */}
-      {!loading && (
+      {!loading && activeTab !== 'tier1' && viewMode === 'list' && (
         <div className="space-y-4">
-          {filteredItems.map((item, idx) => (
+          {filteredItems.map((item) => (
             <DiffCard
               key={item.review_id}
               item={item}
               userRole={user?.role || 'viewer'}
               onDecide={handleDecide}
               onSwitchToController={openDemoRoleSwitcher}
-              isFocused={idx === focusedIdx}
+              isFocused={item.review_id === focusedId}
             />
           ))}
+        </div>
+      )}
+
+      {!loading && activeTab !== 'tier1' && viewMode === 'grouped' && groupedSections.length > 0 && (
+        <div className="space-y-4">
+          {groupedSections.map((group) => {
+            const collapsed = Boolean(collapsedGroups[group.key]);
+            return (
+              <section key={group.key} className="rounded-xl border border-[#243554] bg-[#111C33] p-4 space-y-3">
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  onClick={() => setCollapsedGroups((prev) => ({ ...prev, [group.key]: !collapsed }))}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+                >
+                  <div className="flex items-center gap-2">
+                    {collapsed ? <ChevronRight className="h-4 w-4 text-[#94A3B8]" /> : <ChevronDown className="h-4 w-4 text-[#94A3B8]" />}
+                    <span className="text-sm font-semibold text-[#F1F5F9]">{group.label}</span>
+                    <span className="rounded-full bg-[#192744] px-2 py-0.5 font-mono text-[11px] text-[#CBD5E1]">
+                      {group.items.length}
+                    </span>
+                    <span className="text-xs text-[#94A3B8]">{group.entityTable.replace(/_/g, ' ')}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono text-[#F87171]">
+                      Impact: {formatDollars(group.totalDollarImpact.toFixed(2))}
+                    </span>
+                    {group.investigationGroup && activeInvestigation && (
+                      <span className="rounded border border-[#14B8A6]/40 bg-[#14B8A6]/10 px-2 py-0.5 text-[11px] text-[#5EEAD4]">
+                        {activeInvestigation.source === 'live' ? 'AI-ranked checks' : 'Rule-based checks'}
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                {!collapsed && group.investigationGroup && (
+                  <div className="rounded-lg border border-[#243554] bg-[#0A1120] p-3 text-xs text-[#CBD5E1] space-y-1.5">
+                    {group.investigationGroup.source_fields.length > 0 && (
+                      <p className="break-words text-[#94A3B8]">
+                        Shared source mappings: {group.investigationGroup.source_fields.join(', ')}
+                      </p>
+                    )}
+                    <ol className="list-decimal pl-5 space-y-0.5">
+                      {group.investigationGroup.checks.map((check) => (
+                        <li key={check}>{check}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
+                {!collapsed && (
+                  <div className="space-y-4">
+                    {group.items.map((item) => (
+                      <DiffCard
+                        key={item.review_id}
+                        item={item}
+                        userRole={user?.role || 'viewer'}
+                        onDecide={handleDecide}
+                        onSwitchToController={openDemoRoleSwitcher}
+                        isFocused={item.review_id === focusedId}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

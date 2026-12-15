@@ -152,6 +152,13 @@ CREATE TABLE IF NOT EXISTS quarantined_columns (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS column_suggestions (
+    quarantine_id VARCHAR PRIMARY KEY,
+    migration_id VARCHAR NOT NULL,
+    suggestion_json JSON NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS validation_findings (
     finding_id VARCHAR PRIMARY KEY,
     migration_id VARCHAR NOT NULL,

@@ -400,6 +400,26 @@ export interface paths {
         patch: operations["resolve_quarantine_api_mapping__migration_id__quarantine__quarantine_id__patch"];
         trace?: never;
     };
+    "/api/mapping/{migration_id}/quarantine/{quarantine_id}/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Quarantine Column
+         * @description Suggest a custom column name and metadata for a quarantined column (read-only).
+         */
+        post: operations["suggest_quarantine_column_api_mapping__migration_id__quarantine__quarantine_id__suggest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mapping/{migration_id}/run": {
         parameters: {
             query?: never;
@@ -525,6 +545,26 @@ export interface paths {
         put?: never;
         /** Assist Review */
         post: operations["assist_review_api_review__migration_id___review_id__assist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review/{migration_id}/{review_id}/draft-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Review Note
+         * @description Draft a read-only audit decision note for a pending review item.
+         */
+        post: operations["draft_review_note_api_review__migration_id___review_id__draft_note_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -822,6 +862,27 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ColumnSuggestion */
+        ColumnSuggestion: {
+            /** Confidence */
+            confidence: number;
+            /** Description */
+            description: string;
+            /** Looks Like Money */
+            looks_like_money: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "deterministic";
+            /** Suggested Name */
+            suggested_name: string;
+            /**
+             * Suggested Type
+             * @enum {string}
+             */
+            suggested_type: "text" | "integer" | "decimal" | "date" | "boolean";
+        };
         /** ConfirmDomainsResponse */
         ConfirmDomainsResponse: {
             /**
@@ -1006,6 +1067,18 @@ export interface components {
             resolved_amount?: string | null;
             /** Review Id */
             review_id: string;
+        };
+        /** DecisionNoteDraft */
+        DecisionNoteDraft: {
+            /** Note */
+            note: string;
+            /** Numbers Grounded */
+            numbers_grounded: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "live" | "deterministic";
         };
         /** DecisionPreview */
         DecisionPreview: {
@@ -1340,6 +1413,16 @@ export interface components {
             migration_id: string;
         } & {
             [key: string]: unknown;
+        };
+        /** DraftNoteRequest */
+        DraftNoteRequest: {
+            /** Action Type */
+            action_type?: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "APPROVED" | "REJECTED";
         };
         /** DuplicateAdvice */
         DuplicateAdvice: {
@@ -3132,6 +3215,38 @@ export interface operations {
             };
         };
     };
+    suggest_quarantine_column_api_mapping__migration_id__quarantine__quarantine_id__suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                quarantine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnSuggestion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_mapping_api_mapping__migration_id__run_post: {
         parameters: {
             query?: never;
@@ -3343,6 +3458,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewAssistance"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_review_note_api_review__migration_id___review_id__draft_note_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migration_id: string;
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionNoteDraft"];
                 };
             };
             /** @description Validation Error */

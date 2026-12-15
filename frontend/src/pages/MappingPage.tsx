@@ -474,6 +474,7 @@ export const MappingPage: React.FC = () => {
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         column={selectedQuarantineCol}
+        migrationId={activeMigrationId ?? undefined}
         onResolve={handleResolveQuarantine}
       />
     </div>

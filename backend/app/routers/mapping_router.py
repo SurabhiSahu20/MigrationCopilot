@@ -8,6 +8,7 @@ from app.models.api import MappingTransformPreview, MappingResponse, StatusRespo
 from app.models.auth import User
 from app.services.workspace import active_workspace, invalidate_downstream, require_domains_confirmed, require_writable_workspace
 from app.services.ai_mapper import run_ai_mapping_all_tables
+from app.services.column_suggester import ColumnSuggestion, suggest_custom_column
 from app.services.materializer import (
     get_decimal_fields, get_money_fields, get_target_tables, projected_field, quote_identifier, transform,
 )
@@ -233,3 +234,21 @@ async def confirm_all_high_confidence(
         """, [eligible])
         invalidate_downstream(conn, migration_id)
     return {"status": "confirmed_all_high_confidence"}
+
+
+@router.post("/{migration_id}/quarantine/{quarantine_id}/suggest", response_model=ColumnSuggestion)
+async def suggest_quarantine_column(
+    migration_id: str,
+    quarantine_id: str,
+    user: User = Depends(require_role(["specialist", "controller", "admin"])),
+):
+    """Suggest a custom column name and metadata for a quarantined column (read-only)."""
+    conn = active_workspace(migration_id)
+    require_domains_confirmed(conn, migration_id)
+    exists = conn.execute(
+        "SELECT 1 FROM quarantined_columns WHERE migration_id = ? AND quarantine_id = ?",
+        [migration_id, quarantine_id],
+    ).fetchone()
+    if exists is None:
+        raise HTTPException(404, "Quarantined column not found.")
+    return await suggest_custom_column(conn, migration_id, quarantine_id)

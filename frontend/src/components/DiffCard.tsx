@@ -98,6 +98,11 @@ const LineItemTable: React.FC<{ items: any[]; type: 'ro' | 'gl' }> = ({ items, t
 export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, onSwitchToController, isFocused }) => {
   const [note, setNote] = useState('');
   const noteInput = useRef<HTMLTextAreaElement>(null);
+  const [selectedDecision, setSelectedDecision] = useState<'APPROVED' | 'REJECTED' | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftSource, setDraftSource] = useState<'live' | 'deterministic' | null>(null);
+  const [draftError, setDraftError] = useState('');
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [assistance, setAssistance] = useState<ReviewAssistance | null>(null);
   const [assisting, setAssisting] = useState(false);
   const [assistError, setAssistError] = useState('');
@@ -173,6 +178,7 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
 
   const handleDecide = async (decision: ReviewDecision['decision']) => {
     if (!canDecide || submitting || (decision === 'REJECTED' ? !canReject : !canApplyFix)) return;
+    setSelectedDecision(decision);
     if ((requiresController || decision === 'REJECTED') && !noteValid) {
       setDecisionError('Enter a decision note of at least 5 characters.');
       noteInput.current?.focus();
@@ -192,6 +198,30 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
       setSubmitting(false);
     }
   };
+
+  async function requestDraft(forceReplace = false) {
+    if (!selectedDecision || drafting) return;
+    if (note.trim().length > 0 && !forceReplace) {
+      setConfirmReplace(true);
+      return;
+    }
+    setConfirmReplace(false);
+    setDraftError('');
+    setDrafting(true);
+    try {
+      const res = await reviewApi.draftNote(item.migration_id, item.review_id, {
+        decision: selectedDecision,
+        ...(isGL && selectedDecision === 'APPROVED' && { action_type: actionType }),
+      });
+      setNote(res.note);
+      setDraftSource(res.source);
+      setDecisionError('');
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : 'Note draft unavailable.');
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   const tierColor =
     item.tier === 3
@@ -434,17 +464,87 @@ export const DiffCard: React.FC<DiffCardProps> = ({ item, userRole, onDecide, on
           {/* Decision note */}
           <div className="flex items-start space-x-3">
             <div className="flex-1">
+              {canDecide && (
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#94A3B8]">Draft for:</span>
+                    {canApplyFix && (
+                      <button
+                        type="button"
+                        aria-pressed={selectedDecision === 'APPROVED'}
+                        onClick={() => setSelectedDecision('APPROVED')}
+                        className={`rounded border px-2 py-0.5 font-medium transition ${
+                          selectedDecision === 'APPROVED'
+                            ? 'border-[#22C55E] bg-[#22C55E]/20 text-[#4ADE80]'
+                            : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                        }`}
+                      >
+                        Approve
+                      </button>
+                    )}
+                    {canReject && (
+                      <button
+                        type="button"
+                        aria-pressed={selectedDecision === 'REJECTED'}
+                        onClick={() => setSelectedDecision('REJECTED')}
+                        className={`rounded border px-2 py-0.5 font-medium transition ${
+                          selectedDecision === 'REJECTED'
+                            ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#F87171]'
+                            : 'border-[#243554] bg-[#192744] text-[#94A3B8] hover:text-[#F1F5F9]'
+                        }`}
+                      >
+                        Reject
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!selectedDecision || drafting}
+                    onClick={() => void requestDraft(false)}
+                    className="rounded border border-[#14B8A6]/40 bg-[#14B8A6]/10 px-2 py-0.5 font-semibold text-[#5EEAD4] hover:bg-[#14B8A6]/20 disabled:opacity-40"
+                  >
+                    {drafting ? 'Drafting…' : '✨ Draft note'}
+                  </button>
+                </div>
+              )}
+              {confirmReplace && (
+                <div role="status" className="mb-1.5 flex items-center justify-between gap-2 rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1 text-[11px] text-[#FBBF24]">
+                  <span>Replace your note?</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void requestDraft(true)}
+                      className="font-semibold underline hover:text-[#F1F5F9]"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReplace(false)}
+                      className="text-[#94A3B8] hover:text-[#F1F5F9]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {draftError && <p role="alert" className="mb-1 text-[11px] text-[#F87171]">{draftError}</p>}
               <textarea
                 ref={noteInput}
                 aria-label="Decision note"
                 disabled={!canDecide}
                 value={note}
-                onChange={(e) => { setNote(e.target.value); setDecisionError(''); }}
+                onChange={(e) => { setNote(e.target.value); setDecisionError(''); setConfirmReplace(false); }}
                 maxLength={2000}
                 placeholder={requiresController ? 'Decision note (required)' : canReject ? 'Decision note (required to reject)' : 'Optional decision note'}
                 rows={2}
                 className="w-full bg-[#0A1120] border border-[#243554] rounded-lg px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#14B8A6] outline-none resize-none"
               />
+              {draftSource && (
+                <p className="text-[10px] text-[#94A3B8] mt-0.5">
+                  {draftSource === 'live' ? 'AI draft — edit before submitting' : 'Template draft — edit before submitting'}
+                </p>
+              )}
               {requiresController && note.length > 0 && !noteValid && (
                 <p className="text-[10px] text-[#F87171] mt-0.5">At least 5 characters required</p>
               )}

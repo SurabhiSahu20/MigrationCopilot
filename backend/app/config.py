@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     LEXICAL_CONFIDENT_THRESHOLD: float = Field(default=0.85, ge=0.5, le=1.0)
     AI_ADJUDICATION_ENABLED: bool = False
     AI_REVIEW_ASSIST_ENABLED: bool = False
+    AI_COLUMN_SUGGEST_ENABLED: bool = True
+    AI_NOTE_DRAFT_ENABLED: bool = True
     AI_ADJUDICATION_LIMIT: int = Field(default=25, ge=0, le=100)
     AI_MAX_CALLS_PER_MIGRATION: int = Field(default=48, ge=1, le=300)
     AI_MAX_RESERVED_TOKENS: int = Field(default=320000, ge=1000)

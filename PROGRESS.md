@@ -1,5 +1,11 @@
 # Migration Copilot progress
 
+## Quarantine suggestions, drafted review notes, and queue grouping · 2026-12-15
+
+- Quarantine resolution can request a read-only custom column name, type, and money check (`POST /api/mapping/{id}/quarantine/{qid}/suggest`) with per-column caching and deterministic snake_case fallback.
+- Review Queue cards can draft a grounded audit note (`POST /api/review/{id}/{rid}/draft-note`) after the reviewer selects Approve or Reject, keeping the textarea editable and leaving all submit and validation gates unchanged.
+- Review Queue adds client-side error-type filtering, sorting, and collapsible root-cause grouping backed by the Exception Investigator when available.
+
 ## Review Queue tab order
 
 - Review Queue tabs display Tier 1, Tier 2, Tier 3, then Resolved History.

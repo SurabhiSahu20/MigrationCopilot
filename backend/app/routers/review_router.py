@@ -17,6 +17,7 @@ from app.services.workspace import active_workspace, require_writable_workspace
 from app.services.workspace import active_workspace, require_domains_confirmed, require_writable_workspace
 from app.services.router import build_three_tier_review_queue
 from app.services.exception_investigator import Investigation, investigate
+from app.services.note_drafter import DecisionNoteDraft, DraftNoteRequest, draft_decision_note
 from app.services.reviewer_assist import ReviewAssistance, suggest_review
 
 router = APIRouter(tags=["Review Queue"])
@@ -209,6 +210,38 @@ async def investigate_queue(
     if conn.execute("SELECT current_step FROM migrations").fetchone()[0] < 6:
         raise HTTPException(409, "Complete routing before investigating exceptions.")
     return await investigate(conn, migration_id, domain)
+
+
+@router.post("/api/review/{migration_id}/{review_id}/draft-note", response_model=DecisionNoteDraft)
+async def draft_review_note(
+    migration_id: str,
+    review_id: str,
+    req: DraftNoteRequest,
+    user: User = Depends(require_role(["specialist", "controller", "admin"])),
+):
+    """Draft a read-only audit decision note for a pending review item."""
+    conn = active_workspace(migration_id)
+    row = conn.execute("""
+        SELECT item_type, entity_table, record_ref, rule_id, tier, touches_money
+        FROM review_queue
+        WHERE migration_id = ? AND review_id = ? AND status = 'PENDING'
+    """, [migration_id, review_id]).fetchone()
+    if row is None:
+        raise HTTPException(404, "Pending review item not found.")
+    item_type, entity_table, record_ref, rule_id, tier, touches_money = row
+    return await draft_decision_note(
+        conn,
+        migration_id,
+        review_id,
+        item_type=item_type,
+        table=entity_table,
+        ref=record_ref,
+        rule=rule_id,
+        tier=tier,
+        touches_money=bool(touches_money),
+        decision=req.decision,
+        action_type=req.action_type,
+    )
 
 
 @router.post("/api/review/{migration_id}/{review_id}/preview", response_model=DecisionPreview)

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { X, ShieldAlert, CheckCircle, Archive } from 'lucide-react';
+import { X, ShieldAlert, CheckCircle, Archive, Sparkles, Loader2, AlertTriangle } from 'lucide-react';
 
-import type { QuarantinedColumn, ResolveQuarantineRequest } from '../api/types';
+import { mappingApi } from '../api/client';
+import type { ColumnSuggestion, QuarantinedColumn, ResolveQuarantineRequest } from '../api/types';
 
 interface QuarantineDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   column: QuarantinedColumn | null;
+  migrationId?: string;
   onResolve: (quarantineId: string, action: ResolveQuarantineRequest['action'], targetTable?: string, targetColumn?: string, customColumn?: string) => Promise<void>;
 }
 
@@ -14,14 +16,31 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
   isOpen,
   onClose,
   column,
+  migrationId,
   onResolve,
 }) => {
   const [selectedTarget, setSelectedTarget] = useState('');
   const [loading, setLoading] = useState(false);
   const [customColumn, setCustomColumn] = useState(column?.resolution_status === 'MAPPED_CUSTOM' ? column.resolved_target ?? '' : '');
   const [error, setError] = useState('');
+  const [suggestion, setSuggestion] = useState<ColumnSuggestion | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState('');
 
   if (!isOpen || !column) return null;
+
+  const suggestCustom = async () => {
+    if (!migrationId) return;
+    setSuggestError('');
+    setSuggesting(true);
+    try {
+      setSuggestion(await mappingApi.suggestQuarantine(migrationId, column.quarantine_id));
+    } catch (err) {
+      setSuggestError(err instanceof Error ? err.message : 'Suggestion unavailable.');
+    } finally {
+      setSuggesting(false);
+    }
+  };
 
   const targetOptions = [
     { label: 'customers_unified.address', table: 'customers_unified', col: 'address' },
@@ -116,8 +135,45 @@ export const QuarantineDrawer: React.FC<QuarantineDrawerProps> = ({
 
               <form className="p-4 bg-[#192744]/40 border border-[#243554] rounded-xl space-y-2"
                 onSubmit={event => { event.preventDefault(); void resolve('MAPPED_CUSTOM'); }}>
-                <label htmlFor="custom-column-name" className="text-xs font-bold text-[#F1F5F9]">Map to a custom column</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="custom-column-name" className="text-xs font-bold text-[#F1F5F9]">Map to a custom column</label>
+                  <button
+                    type="button"
+                    onClick={() => void suggestCustom()}
+                    disabled={suggesting || !migrationId}
+                    className="inline-flex items-center gap-1 rounded border border-[#14B8A6]/40 bg-[#14B8A6]/10 px-2 py-1 text-[11px] font-semibold text-[#5EEAD4] hover:bg-[#14B8A6]/20 disabled:opacity-50"
+                  >
+                    {suggesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                    <span>Suggest with AI</span>
+                  </button>
+                </div>
                 <p className="text-[11px] text-[#94A3B8]">Use lowercase letters, numbers and underscores. The signed reconciliation report JSON preserves its original values.</p>
+                {suggestError && <p role="alert" className="text-[11px] text-[#F87171]">{suggestError}</p>}
+                {suggestion && (
+                  <div className="rounded-lg border border-[#14B8A6]/40 bg-[#0A1120] p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[#F1F5F9]">{suggestion.suggested_name}</span>
+                      <span className="rounded border border-[#243554] bg-[#192744] px-1.5 py-0.5 text-[10px] text-[#5EEAD4]">
+                        {suggestion.source === 'live' ? 'AI suggestion' : 'Rule-based suggestion'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#94A3B8]">Type: <span className="font-mono text-[#CBD5E1]">{suggestion.suggested_type}</span></p>
+                    <p className="text-[11px] text-[#CBD5E1]">{suggestion.description}</p>
+                    {suggestion.looks_like_money && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-[#FBBF24]">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>This looks like a money field. A controller should review it before export.</span>
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCustomColumn(suggestion.suggested_name)}
+                      className="rounded border border-[#14B8A6]/40 bg-[#14B8A6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#5EEAD4] hover:bg-[#14B8A6]/25"
+                    >
+                      Use this name
+                    </button>
+                  </div>
+                )}
                 <input id="custom-column-name" value={customColumn} placeholder="legacy_note"
                   onChange={event => setCustomColumn(event.target.value)} maxLength={63}
                   className="w-full bg-[#0A1120] border border-[#243554] text-xs rounded p-2" />

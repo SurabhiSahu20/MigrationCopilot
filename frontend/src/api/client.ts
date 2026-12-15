@@ -6,7 +6,10 @@ import {
   ProfileResponse,
   MappingResponse,
   MappingTransformPreview,
+  ColumnSuggestion,
   DecisionPreview,
+  DraftNoteRequest,
+  DecisionNoteDraft,
   Investigation,
   ValidationResponse,
   DedupResponse,
@@ -151,6 +154,10 @@ export const mappingApi = {
       method: 'PATCH',
       body: JSON.stringify({ action, target_table: targetTable, target_column: targetColumn, custom_column: customColumn } satisfies ResolveQuarantineRequest),
     }),
+  suggestQuarantine: (migrationId: string, quarantineId: string) =>
+    apiRequest<ColumnSuggestion>(`/api/mapping/${migrationId}/quarantine/${quarantineId}/suggest`, {
+      method: 'POST',
+    }),
 };
 
 export const validationApi = {
@@ -233,6 +240,11 @@ export const reviewApi = {
       { method: 'POST', body: JSON.stringify(decision) }),
   assist: (migrationId: string, reviewId: string) =>
     apiRequest<ReviewAssistance>(`/api/review/${migrationId}/${reviewId}/assist`, { method: 'POST' }),
+  draftNote: (migrationId: string, reviewId: string, req: DraftNoteRequest) =>
+    apiRequest<DecisionNoteDraft>(`/api/review/${migrationId}/${reviewId}/draft-note`, {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
   decide: (reviewId: string, decision: ReviewDecision) =>
     apiRequest<ReviewDecisionResponse>(
       `/api/review/${reviewId}/decide`,
