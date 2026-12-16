@@ -98,6 +98,181 @@ Beyond the core pipeline, the prototype organizes validation, control totals, an
 
 ---
 
+## Architecture
+
+### High-level design: system architecture
+
+One FastAPI process owns all state. Each migration gets its own in-memory DuckDB workspace, and the only route to an LLM is through the privacy wall.
+
+```mermaid
+flowchart TB
+  subgraph Client["Browser"]
+    SPA["React 18 SPA<br/>Vite · Tailwind · React Router<br/>AuthContext · typed api/client.ts"]
+  end
+  subgraph Host["Backend host · Python 3.11 · uvicorn"]
+    MW["Middleware<br/>RequestLimits · CORS<br/>in-flight workspace guard"]
+    AUTH["auth.py<br/>scrypt accounts · revocable sessions<br/>RBAC · CSRF · login rate limit"]
+    API["FastAPI routers<br/>upload · domains · profile · mapping<br/>validation · dedup · review · report<br/>evaluate · workspace · migrations · auth"]
+    SVC["Service layer<br/>ingestion · masking · ai_mapper · materializer<br/>rule_engine · dedup · router · reconciliation<br/>report_generator · workspace"]
+    DOM["Domain packs<br/>core · service · accounting<br/>inventory · cross_domain"]
+    PW{{"Privacy wall<br/>masked profiles +<br/>assert_no_pii_in_payload"}}
+    WS[("DuckDB :memory:<br/>one workspace per migration<br/>raw_* · canonical · workflow tables")]
+    CACHE[("SQLite mapping cache<br/>schema.sqlite3")]
+    FS[("Filesystem<br/>tmp_workspaces<br/>exports · Fernet encrypted")]
+    SWEEP["Lifespan task<br/>idle workspace sweeper"]
+  end
+  subgraph LLM["External LLM providers"]
+    ANT["Anthropic Claude<br/>tool-use"]
+    GEM["Google Gemini<br/>gemini_transport"]
+  end
+  SPA -- "HTTPS JSON · session cookie · CSRF header" --> MW
+  MW --> API
+  API -- "Depends(require_role)" --> AUTH
+  API --> SVC
+  SVC -- "rules, targets, control totals" --> DOM
+  SVC -- "SQL read/write" --> WS
+  SVC -- "masked metadata only" --> PW
+  PW -- "tool-use request" --> ANT
+  PW -- "tool-use request" --> GEM
+  SVC -- "get / put replayable responses" --> CACHE
+  SVC -- "signed ZIP" --> FS
+  SWEEP -- "evict after idle TTL" --> WS
+```
+
+### High-level design: migration pipeline
+
+Eight steps, from file upload to a signed release. The release gate blocks export until every dollar is explained.
+
+```mermaid
+flowchart TB
+  U["1 · Ingest<br/>CSV / XLSX or synthetic bundle<br/>→ raw_* tables"] --> D["2 · Domains<br/>header classification<br/>confirm active packs"]
+  D --> P["3 · Profile & mask<br/>types · null rates · patterns"]
+  P --> M["4 · AI mapping<br/>lexical first, then LLM tool-use"]
+  M --> Q{"confidence and<br/>money field?"}
+  Q -- "over 0.60, non-money" --> AC["auto-confirmed"]
+  Q -- "0.60 or less, or money" --> HC["specialist confirms"]
+  Q -- "unknown column" --> QU["Quarantine<br/>optional custom column"]
+  AC --> V["5 · Materialize + rules<br/>canonical tables · findings"]
+  HC --> V
+  V --> DD["6 · Dedup<br/>rapidfuzz · Soundex · phone · email<br/>CUST-U ids · merge_lineage"]
+  DD --> R["Routing<br/>build_three_tier_review_queue"]
+  R --> T1["Tier 1 · auto-apply<br/>→ reconciliation_ledger"]
+  R --> T2["Tier 2 · one-click approve"]
+  R --> T3["Tier 3 · blocked<br/>controller / admin"]
+  T2 --> RV["7 · Review queue<br/>decision note · ledger entry"]
+  T3 --> RV
+  T1 --> G{"Release gate<br/>unexplained $ = 0.00<br/>Tier 3 pending = 0<br/>all domains signed"}
+  RV --> G
+  G -- "fails" --> X["HTTP 409"]
+  G -- "passes" --> S["8 · Sign-off<br/>Ed25519 signed ZIP + PDF + JSON"]
+  S --> W["Download → wipe workspace"]
+```
+
+### Low-level design: AI mapping and provider classes
+
+Every model call goes through `GuardedProvider`, which applies the PII guard, the per-workspace budget, replay and caching. The model can only propose mappings; it has no SQL or write tools.
+
+```mermaid
+classDiagram
+  direction LR
+  class ai_mapper {
+    <<module>>
+    +run_ai_mapping_all_tables(conn, migration_id)
+    +map_single_table_with_sources(...)
+    +validate_mapping_proposal(...)
+    +generate_fallback_mapping(...)
+    +sanitize_header_for_ai(header) str
+    -_store_mapping_results(...)
+  }
+  class lexical_mapping {
+    <<module>>
+    +lexical_match_table(...) LexicalTableResult
+    +lexical_score(src, tgt) float
+    +infer_lexical_transform_hint(...)
+  }
+  class GuardedProvider {
+    +mode: str
+    +scope
+    +raw_tokens: set
+    +record: bool
+    +guard: assert_no_pii_in_payload
+    +validate(request)
+    +send(request, before_send) response
+    -_coalesce_mapping(key)
+    -_stage_mapping(key, blocks, stop_reason)
+    +discard_pending_mapping_cache()
+    +save()
+  }
+  class MappingCachePolicy
+  class MappingCacheRuntime {
+    +enabled() bool
+    +claim(key) Future
+    +finish(key, entry)
+    +disable() bool
+  }
+  class MappingCacheStore {
+    <<Protocol>>
+    +get(key) dict
+    +hit(key)
+    +put_many(entries, ttl)
+  }
+  class SQLiteMappingCache {
+    +path
+    +get(key) dict
+    +hit(key)
+    +put_many(entries, ttl)
+    +clear(account_id, prompt_version) int
+  }
+  class MappingCacheKey {
+    +digest: str
+    +scope: str
+    +model: str
+    +prompt_version: str
+  }
+  class MaskedTableProfile {
+    +table_name: str
+    +row_count: int
+    +columns: list~MaskedColumnProfile~
+  }
+  class MaskedColumnProfile {
+    +column_name / inferred_type
+    +null_rate / distinct_ratio
+    +min_length / max_length
+    +masked_sample_patterns: list
+  }
+  class TableMappingResponse {
+    +legacy_table: str
+    +mappings: list~ColumnMappingProposal~
+    +quarantined: list~QuarantinedColumnProposal~
+  }
+  class ColumnMappingProposal {
+    +legacy_table / legacy_column
+    +target_table / target_column
+    +confidence: 0..1
+    +reasoning: 10..500 chars
+    +transform_hint
+  }
+  class QuarantinedColumnProposal {
+    +legacy_table / legacy_column
+    +reason
+    +sample_pattern
+  }
+  ai_mapper ..> lexical_mapping : resolves easy columns first
+  ai_mapper ..> GuardedProvider : sends tool-use turns
+  ai_mapper ..> MaskedTableProfile : tool get_masked_table_profile
+  ai_mapper ..> TableMappingResponse : tool submit_mapping_proposal
+  GuardedProvider ..> MappingCachePolicy
+  GuardedProvider ..> MappingCacheRuntime
+  MappingCacheRuntime ..> MappingCacheKey
+  SQLiteMappingCache ..|> MappingCacheStore
+  GuardedProvider ..> MappingCacheStore
+  MaskedTableProfile *-- MaskedColumnProfile
+  TableMappingResponse *-- ColumnMappingProposal
+  TableMappingResponse *-- QuarantinedColumnProposal
+```
+
+---
+
 ## Repository Structure
 
 ```text
